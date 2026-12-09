@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v198'; // v198: en Obsequios la lista de clientes filtrados ya no se recorta
+const CACHE_NAME = 'ventas-app-cache-v199'; // v199: CXC: la lupa de ventas ya no suma la consignación del mismo cliente
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
