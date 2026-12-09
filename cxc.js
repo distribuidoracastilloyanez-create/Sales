@@ -1004,12 +1004,16 @@
             const candidatos = [];
 
             const procesarGrupo = (ventasGrupo, meta) => {
-                // Agrupa por nombre de cliente normalizado
+                // Agrupa por nombre de cliente normalizado Y por tipo de operación.
+                // Una venta y una consignación del mismo cliente en el mismo cierre son
+                // operaciones distintas: si se suman, el total no coincide con ninguna de
+                // las dos y el recibo "no aparece".
                 const grupos = {};
                 ventasGrupo.forEach(v => {
                     const punt = _puntajeNombre(v.clienteNombre);
                     if (punt < PUNTAJE_MINIMO_NOMBRE) return;
-                    const k = normalizeStr(v.clienteNombre);
+                    const tipo = (v.tipoOperacion === 'consignacion' || v.origen === 'Consignación') ? 'consignacion' : 'venta';
+                    const k = normalizeStr(v.clienteNombre) + '|' + tipo;
                     if (!grupos[k]) grupos[k] = { ventas: [], total: 0, puntaje: punt, nombre: v.clienteNombre };
                     grupos[k].ventas.push(v);
                     grupos[k].total += (v.total || 0);
