@@ -766,121 +766,263 @@
     }
     const PUNTAJE_MINIMO_NOMBRE = 60;
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // LUPA DE CONSIGNACIONES
+    // ─────────────────────────────────────────────────────────────────────────
+    // El CXC y el sistema no siempre registran las consignaciones igual:
+    //   · A veces el CXC ACUMULA en una sola fila varias consignaciones que en el
+    //     sistema son tickets distintos (ej. VERIHUZKA ARELLANO: fila C del 08/07
+    //     por $77.97 = ticket 08/07 $42.00 + ticket 23/07 $35.97).
+    //   · A veces el ticket se guardó como VENTA y el CXC lo marca como C.
+    //   · A veces el monto del CXC no coincide con ningún ticket (devolución
+    //     parcial, cambio de producto, error de transcripción).
+    // Antes se buscaba cada fila C por su monto exacto (±$1) y ±2 días; si no
+    // aparecía se descartaba en silencio y, si ninguna aparecía, se mostraba un
+    // aviso genérico. Ahora se CONCILIA: monto exacto → suma de varios tickets →
+    // ticket marcado como venta, y se muestra el desglose de lo que cuadró y lo
+    // que no, para que la diferencia se vea en vez de "no se consigue".
+
+    const _aFecha = (x) => {
+        if (!x) return null;
+        if (typeof x.toDate === 'function') return x.toDate();
+        if (x instanceof Date) return x;
+        if (typeof x.seconds === 'number') return new Date(x.seconds * 1000);
+        const d = new Date(x);
+        return isNaN(d.getTime()) ? null : d;
+    };
+    const _fmtFecha = (d) => d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '—';
+    const _esConsignacion = (v) => v && (v.tipoOperacion === 'consignacion' || v.origen === 'Consignación');
+    const DIA_MS = 86400000;
+    const TOLERANCIA_MONTO = 1.0;
+
+    // Busca el subconjunto MÁS PEQUEÑO de registros cuya suma cuadra con el monto.
+    // La cantidad de consignaciones por cliente es pequeña, así que la búsqueda
+    // exhaustiva es instantánea; por seguridad se limita a 14 registros.
+    function _subconjuntoQueSuma(registros, monto) {
+        const lista = registros.slice(0, 14);
+        let mejor = null;
+        const total = 1 << lista.length;
+        for (let mask = 1; mask < total; mask++) {
+            let suma = 0, n = 0;
+            for (let i = 0; i < lista.length; i++) if (mask & (1 << i)) { suma += lista[i].total; n++; }
+            if (Math.abs(suma - monto) <= TOLERANCIA_MONTO && (!mejor || n < mejor.n)) mejor = { mask, n };
+        }
+        if (!mejor) return null;
+        return lista.filter((_, i) => mejor.mask & (1 << i));
+    }
+
+    // filasC: transacciones C del CXC. registros: [{ total, fecha(Date), esConsig, ... }]
+    // Devuelve, por cada fila, los registros del sistema que la explican.
+    function _conciliarConsignaciones(filasC, registros) {
+        const usados = new Set();
+        const libres = (pred) => registros.filter(r => !usados.has(r) && pred(r));
+        const filas = filasC
+            .map(t => ({ tx: t, fecha: _fechaTx(t), monto: Math.abs(t.amount || 0), registros: [], modo: null }))
+            .sort((a, b) => (a.fecha || 0) - (b.fecha || 0));
+        const distanciaDias = (r, f) => (r.fecha && f) ? Math.abs(r.fecha - f) / DIA_MS : 9999;
+
+        // 1) Un ticket de consignación con el mismo monto y fecha cercana (±10 días)
+        filas.forEach(fila => {
+            const cand = libres(r => r.esConsig && Math.abs(r.total - fila.monto) <= TOLERANCIA_MONTO && distanciaDias(r, fila.fecha) <= 10)
+                .sort((a, b) => distanciaDias(a, fila.fecha) - distanciaDias(b, fila.fecha));
+            if (cand.length) { fila.registros = [cand[0]]; fila.modo = 'exacto'; usados.add(cand[0]); }
+        });
+
+        // 2) Varios tickets de consignación que juntos suman el monto de la fila
+        //    (el CXC acumula en la fila más antigua las consignaciones posteriores).
+        filas.filter(f => !f.modo).forEach(fila => {
+            const desde = fila.fecha ? fila.fecha.getTime() - 10 * DIA_MS : 0;
+            const cand = libres(r => r.esConsig && (!r.fecha || r.fecha.getTime() >= desde))
+                .sort((a, b) => distanciaDias(a, fila.fecha) - distanciaDias(b, fila.fecha));
+            const sub = _subconjuntoQueSuma(cand, fila.monto);
+            if (sub) { fila.registros = sub; fila.modo = sub.length > 1 ? 'suma' : 'otra_fecha'; sub.forEach(r => usados.add(r)); }
+        });
+
+        // 3) Un ticket guardado como VENTA con el mismo monto y casi la misma fecha
+        filas.filter(f => !f.modo).forEach(fila => {
+            const cand = libres(r => !r.esConsig && Math.abs(r.total - fila.monto) <= TOLERANCIA_MONTO && distanciaDias(r, fila.fecha) <= 3)
+                .sort((a, b) => distanciaDias(a, fila.fecha) - distanciaDias(b, fila.fecha));
+            if (cand.length) { fila.registros = [cand[0]]; fila.modo = 'como_venta'; usados.add(cand[0]); }
+        });
+
+        const sobrantes = registros.filter(r => r.esConsig && !usados.has(r));
+        return { filas, sobrantes };
+    }
+
     // Igual que la lupa de ventas: consulta datos de otros vendedores.
     async function searchConsolidatedConsignments(clientName) {
         if (window.requiereConexion && !window.requiereConexion('La búsqueda de consignaciones')) return;
         _showModal('Buscando', 'Consolidando inventario en consignación...', null, '', null, false);
         try {
             const client = _cxcDataCache.find(c => c.name === clientName);
-            if(!client || !client.transactions) return;
+            if (!client || !client.transactions) { _showModal('Aviso', 'No se encontró el cliente en el CXC cargado.'); return; }
             const cTxs = client.transactions.filter(t => t.type === 'C');
-            if(cTxs.length === 0) {
+            if (cTxs.length === 0) {
                 _showModal('Aviso', 'No hay consignaciones registradas para este cliente.');
                 return;
             }
+            const personName = client.personName || '';
+            const puntaje = (nombreVenta) => Math.max(
+                puntajeNombreCliente(clientName, nombreVenta),
+                personName ? puntajeNombreCliente(personName, nombreVenta) : 0
+            );
 
-            let userIds = [_userId]; 
+            let usuarios = [{ id: _userId, nombre: '' }];
             try {
                 const usersSnap = await (window.getUsuariosSnapshot ? window.getUsuariosSnapshot() : _getDocs(_collection(_db, "users")));
-                if (!usersSnap.empty) userIds = usersSnap.docs.map(d => d.id);
-            } catch(e) {
-                // Sin la lista de vendedores solo se revisa el propio usuario
+                if (!usersSnap.empty) usuarios = usersSnap.docs.map(d => {
+                    const u = d.data() || {};
+                    return { id: d.id, nombre: `${u.nombre || ''} ${u.apellido || ''}`.trim() };
+                });
+            } catch (e) {
                 console.error('CXC: no se pudo leer la lista de vendedores; la búsqueda queda limitada a este usuario.', e);
             }
 
-            let allProducts = {};
-            let aggregatedTotal = 0;
+            const fechasC = cTxs.map(_fechaTx).filter(Boolean);
+            const minC = fechasC.length ? Math.min(...fechasC.map(d => d.getTime())) : Date.now() - 90 * DIA_MS;
+            const maxC = fechasC.length ? Math.max(...fechasC.map(d => d.getTime())) : Date.now();
 
-            for(const tx of cTxs) {
-                const parts = tx.date.trim().split(/[\/\-]/);
-                let year=2000, month=0, day=1;
-                if(parts.length===3){
-                    day = parseInt(parts[0], 10);
-                    month = parseInt(parts[1], 10) - 1;
-                    year = parseInt(parts[2], 10);
-                    if (parts[0].length === 4) { year = parseInt(parts[0], 10); month = parseInt(parts[1], 10) - 1; day = parseInt(parts[2], 10); } 
-                    else if (year < 100) { year += 2000; }
-                }
-                const searchDate = new Date(year, month, day);
-                const startRange = new Date(searchDate); startRange.setDate(startRange.getDate() - 2); startRange.setHours(0,0,0,0);
-                const endRange = new Date(searchDate); endRange.setDate(endRange.getDate() + 2); endRange.setHours(23,59,59,999);
+            let fuentesFallidas = 0;
+            const registros = [];
+            const vistos = new Set();
+            // Un mismo ticket puede aparecer dos veces si el cierre se guardó duplicado:
+            // se descarta por vendedor + fecha/hora del ticket + monto.
+            const agregar = (v, uid, fechaCierre) => {
+                if (!v) return;
+                if (puntaje(v.clienteNombre) < PUNTAJE_MINIMO_NOMBRE) return;
+                const fecha = _aFecha(v.fecha) || _aFecha(fechaCierre);
+                const total = Math.abs(v.total || 0);
+                const clave = `${uid}|${fecha ? fecha.getTime() : ''}|${total.toFixed(2)}`;
+                if (vistos.has(clave)) return;
+                vistos.add(clave);
+                registros.push({ venta: v, total, fecha, esConsig: _esConsignacion(v), uid });
+            };
 
-                let foundVenta = null;
-                // Igual que en la lupa de ventas: se recogen TODOS los candidatos y se
-                // elige el mejor (nombre más parecido; a igual nombre, monto más cercano),
-                // en vez de quedarse con el primero que aparezca.
-                const candidatosC = [];
-
-                for (const uid of userIds) {
+            const leerRango = async (desde, hasta) => {
+                for (const u of usuarios) {
                     try {
-                        const cierresRef = _collection(_db, `artifacts/${_appId}/users/${uid}/cierres`);
-                        const q = _query(cierresRef, _where("fecha", ">=", startRange), _where("fecha", "<=", endRange));
-                        const cierresSnap = await _getDocs(q);
-                        for (const doc of cierresSnap.docs) {
-                            const cierre = doc.data();
-                            (cierre.ventas || []).forEach(v => {
-                                const difMonto = Math.abs(Math.abs(v.total || 0) - Math.abs(tx.amount));
-                                if (difMonto > 1.0) return;
-                                const puntaje = puntajeNombreCliente(clientName, v.clienteNombre);
-                                if (puntaje < PUNTAJE_MINIMO_NOMBRE) return;
-                                candidatosC.push({ venta: v, puntaje, difMonto });
-                            });
-                        }
-                    } catch(e){ console.error('CXC: fallo al revisar un cierre al consolidar consignaciones.', e); }
-                }
-
-                if (!candidatosC.length) {
-                    for (const uid of userIds) {
-                        try {
-                            const ventasActivasSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${uid}/ventas`));
-                            for (const doc of ventasActivasSnap.docs) {
-                                const vData = doc.data();
-                                const difMonto = Math.abs(Math.abs(vData.total || 0) - Math.abs(tx.amount));
-                                if (difMonto > 1.0) continue;
-                                const puntaje = puntajeNombreCliente(clientName, vData.clienteNombre);
-                                if (puntaje < PUNTAJE_MINIMO_NOMBRE) continue;
-                                candidatosC.push({ venta: vData, puntaje, difMonto });
-                            }
-                        } catch(e){ console.error('CXC: fallo al revisar ventas activas al consolidar consignaciones.', e); }
+                        const ref = _collection(_db, `artifacts/${_appId}/users/${u.id}/cierres`);
+                        const snap = await _getDocs(_query(ref, _where("fecha", ">=", desde), _where("fecha", "<=", hasta)));
+                        snap.docs.forEach(d => {
+                            const c = d.data();
+                            (c.ventas || []).forEach(v => agregar(v, u.id, c.fecha));
+                        });
+                    } catch (e) {
+                        fuentesFallidas++;
+                        console.error('CXC: fallo al revisar los cierres de un vendedor al consolidar consignaciones.', u.id, e);
                     }
                 }
+            };
 
-                if (candidatosC.length) {
-                    candidatosC.sort((a, b) => (b.puntaje - a.puntaje) || (a.difMonto - b.difMonto));
-                    foundVenta = candidatosC[0].venta;
-                }
-
-                if(foundVenta && foundVenta.productos) {
-                    aggregatedTotal += foundVenta.total;
-                    foundVenta.productos.forEach(p => {
-                        if(!allProducts[p.id]) {
-                            allProducts[p.id] = { ...p, cantidadVendida: {cj:0,paq:0,und:0}, totalUnidadesVendidas:0 };
-                        }
-                        allProducts[p.id].cantidadVendida.cj += (p.cantidadVendida?.cj || 0);
-                        allProducts[p.id].cantidadVendida.paq += (p.cantidadVendida?.paq || 0);
-                        allProducts[p.id].cantidadVendida.und += (p.cantidadVendida?.und || 0);
-                        allProducts[p.id].totalUnidadesVendidas += (p.totalUnidadesVendidas || 0);
-                    });
+            // Ventas activas (aún sin cierre) de todos los vendedores
+            for (const u of usuarios) {
+                try {
+                    const snap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${u.id}/ventas`));
+                    snap.docs.forEach(d => agregar(d.data(), u.id, null));
+                } catch (e) {
+                    fuentesFallidas++;
+                    console.error('CXC: fallo al revisar ventas activas al consolidar consignaciones.', u.id, e);
                 }
             }
 
+            // Paso 1: alrededor de las fechas del CXC (±10 días). Rápido.
+            const desde = new Date(minC - 10 * DIA_MS);
+            let hastaLeido = new Date(maxC + 11 * DIA_MS);
+            await leerRango(desde, hastaLeido);
+            let resultado = _conciliarConsignaciones(cTxs, registros);
+
+            // Paso 2: si alguna fila no cuadró, puede que el CXC haya sumado en ella
+            // consignaciones posteriores. Se amplía la búsqueda hasta hoy.
+            if (resultado.filas.some(f => !f.modo) && hastaLeido < new Date()) {
+                _showModal('Buscando', 'Ampliando la búsqueda de consignaciones posteriores...', null, '', null, false);
+                await leerRango(new Date(hastaLeido.getTime() + 1), new Date());
+                hastaLeido = new Date();
+                resultado = _conciliarConsignaciones(cTxs, registros);
+            }
+
+            // ── Desglose para el usuario ──
+            const nombreVendedor = (uid) => (usuarios.find(u => u.id === uid) || {}).nombre || 'Vendedor';
+            const totalCXC = cTxs.reduce((s, t) => s + Math.abs(t.amount || 0), 0);
+            const encontrados = resultado.filas.flatMap(f => f.registros);
+            const totalSistema = encontrados.reduce((s, r) => s + r.total, 0);
+            const pendientes = resultado.filas.filter(f => !f.modo);
+
+            const etiquetaModo = {
+                exacto:     '<span class="text-green-700 font-bold">✓ Cuadra</span>',
+                suma:       '<span class="text-amber-700 font-bold">✓ Cuadra sumando varios tickets</span>',
+                otra_fecha: '<span class="text-amber-700 font-bold">✓ Mismo monto, pero en otra fecha</span>',
+                como_venta: '<span class="text-amber-700 font-bold">⚠ En el sistema está como VENTA</span>'
+            };
+            const filasHTML = resultado.filas.map(f => {
+                const detalle = f.registros.length
+                    ? f.registros.map(r => `${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${nombreVendedor(r.uid)}`).join('<br>')
+                    : '<span class="text-red-600 font-bold">✗ Ningún ticket del sistema cuadra con este monto</span>';
+                return `<tr class="border-b align-top">
+                    <td class="py-1.5 px-2 whitespace-nowrap">${_fmtFecha(f.fecha)}<br><b>$${f.monto.toFixed(2)}</b></td>
+                    <td class="py-1.5 px-2">${f.modo ? etiquetaModo[f.modo] + '<br>' : ''}${detalle}</td>
+                </tr>`;
+            }).join('');
+            const sobrantesHTML = resultado.sobrantes.length ? `
+                <p class="mt-3 text-[11px] text-gray-600 font-bold uppercase">Otras consignaciones de este cliente en el sistema (no reflejadas como C en el CXC)</p>
+                <p class="text-[11px] text-gray-500 mb-1">Pueden ser consignaciones ya facturadas o devueltas, o una diferencia con el CXC.</p>
+                <ul class="text-xs text-gray-700 list-disc pl-5">
+                    ${resultado.sobrantes.sort((a, b) => (a.fecha || 0) - (b.fecha || 0)).map(r => `<li>${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${nombreVendedor(r.uid)}</li>`).join('')}
+                </ul>` : '';
+            const avisoFallos = fuentesFallidas
+                ? `<p class="mt-2 text-xs text-red-700"><strong>Atención:</strong> no se pudieron revisar ${fuentesFallidas} fuente(s) de datos; puede faltar algún ticket. Revise la conexión y vuelva a intentarlo.</p>`
+                : '';
+            const resumenHTML = `
+                <div class="text-left mt-3">
+                    <div class="flex justify-between text-sm mb-1">
+                        <span class="font-bold text-gray-700">Consignación en el CXC:</span><span class="font-black text-orange-600">$${totalCXC.toFixed(2)}</span>
+                    </div>
+                    <div class="flex justify-between text-sm mb-2">
+                        <span class="font-bold text-gray-700">Encontrado en el sistema:</span>
+                        <span class="font-black ${Math.abs(totalCXC - totalSistema) <= TOLERANCIA_MONTO ? 'text-green-700' : 'text-red-600'}">$${totalSistema.toFixed(2)}</span>
+                    </div>
+                    <div class="overflow-y-auto max-h-[30vh] border rounded">
+                        <table class="w-full text-xs">
+                            <thead class="bg-gray-100"><tr><th class="py-1 px-2 text-left">Fila C del CXC</th><th class="py-1 px-2 text-left">Ticket(s) en el sistema</th></tr></thead>
+                            <tbody>${filasHTML}</tbody>
+                        </table>
+                    </div>
+                    ${sobrantesHTML}
+                    ${avisoFallos}
+                </div>`;
+
+            // Sin ningún ticket que cuadre: se muestra el desglose (no un aviso genérico)
+            if (!encontrados.length) {
+                _showModal(fuentesFallidas ? 'Búsqueda incompleta' : 'Consignación sin ticket que cuadre',
+                    `<p class="text-sm text-gray-600 text-left">No se encontró ningún ticket del sistema que cuadre con la consignación del CXC de <b>${clientName}</b>.</p>${resumenHTML}`,
+                    null, 'Cerrar');
+                return;
+            }
+
+            // Productos consolidados de los tickets encontrados
+            const allProducts = {};
+            encontrados.forEach(r => {
+                (r.venta.productos || []).forEach(p => {
+                    if (!allProducts[p.id]) {
+                        allProducts[p.id] = { ...p, cantidadVendida: { cj: 0, paq: 0, und: 0 }, totalUnidadesVendidas: 0 };
+                    }
+                    allProducts[p.id].cantidadVendida.cj  += (p.cantidadVendida?.cj  || 0);
+                    allProducts[p.id].cantidadVendida.paq += (p.cantidadVendida?.paq || 0);
+                    allProducts[p.id].cantidadVendida.und += (p.cantidadVendida?.und || 0);
+                    allProducts[p.id].totalUnidadesVendidas += (p.totalUnidadesVendidas || 0);
+                });
+            });
             const finalProductsArray = Object.values(allProducts);
-
-            if(finalProductsArray.length === 0) {
-                 _showModal('Aviso', `No se pudieron cargar los detalles de los productos consignados para este cliente. Los tickets originales pueden no coincidir en fecha o haber sido eliminados del sistema.`);
-                 return;
-            }
 
             const ventaFicticia = {
                 cliente: { nombreComercial: clientName, nombrePersonal: '' },
                 fecha: new Date(),
-                total: aggregatedTotal
+                total: totalSistema
             };
 
             const ticketHTML = window.ventasUI.getTicketHTML(
-                ventaFicticia, 
-                finalProductsArray, 
-                {}, 
+                ventaFicticia,
+                finalProductsArray,
+                {},
                 'Resumen de Consignaciones Activas',
                 'consignacion'
             );
@@ -893,44 +1035,53 @@
             document.body.appendChild(tempDiv);
 
             const ticketElement = tempDiv.querySelector('#temp-ticket-for-image') || tempDiv.firstElementChild;
-            if(ticketElement) {
-                setTimeout(async () => {
-                    try {
-                        const canvas = await html2canvas(ticketElement, { scale: 2 }); 
-                        const dataUrl = canvas.toDataURL('image/png');
-                        
-                        const modalWrapper = `
-                            <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
-                                <img src="${dataUrl}" class="w-full max-h-[60vh] object-contain shadow-sm rounded" alt="Recibo Consignaciones" />
-                            </div>
-                            <button id="btnCompartirReciboConsignacion" class="w-full py-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
-                                Compartir Resumen
-                            </button>
-                        `;
-                        _showModal('Inventario a Consignación', modalWrapper, null, 'Cerrar');
-
-                        const shareBtn = document.getElementById('btnCompartirReciboConsignacion');
-                        if(shareBtn) {
-                            shareBtn.onclick = async () => {
-                                canvas.toBlob(async (blob) => {
-                                    if (!blob) return;
-                                    if (navigator.share) {
-                                        try { await navigator.share({ files: [new File([blob], `Consignacion_${clientName.replace(/[\s/]/g,'_')}.png`, {type:"image/png"})], title: 'Consignación' }); } catch(e) { if (e && e.name !== 'AbortError') console.error('CXC: no se pudo compartir la imagen.', e); }
-                                    } else {
-                                        const url = URL.createObjectURL(blob);
-                                        const a = document.createElement('a'); a.href = url; a.download = "Consignacion.png"; a.click();
-                                    }
-                                });
-                            };
-                        }
-                    } catch(e) {
-                         console.error(e);
-                         _showModal('Error', 'No se pudo generar la imagen del resumen.');
-                    } finally { document.body.removeChild(tempDiv); }
-                }, 250);
+            if (!ticketElement) {
+                document.body.removeChild(tempDiv);
+                _showModal('Inventario a Consignación', resumenHTML, null, 'Cerrar');
+                return;
             }
-        } catch(err) {
+            setTimeout(async () => {
+                try {
+                    const canvas = await html2canvas(ticketElement, { scale: 2 });
+                    const dataUrl = canvas.toDataURL('image/png');
+                    const avisoPendientes = pendientes.length
+                        ? `<div class="mb-3 p-2 rounded bg-red-50 border border-red-200 text-xs text-red-800 text-left"><strong>Diferencia con el CXC:</strong> ${pendientes.length} fila(s) C no cuadran con ningún ticket. El resumen muestra solo lo encontrado ($${totalSistema.toFixed(2)} de $${totalCXC.toFixed(2)}).</div>`
+                        : '';
+
+                    const modalWrapper = `
+                        ${avisoPendientes}
+                        <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
+                            <img src="${dataUrl}" class="w-full max-h-[50vh] object-contain shadow-sm rounded" alt="Recibo Consignaciones" />
+                        </div>
+                        <button id="btnCompartirReciboConsignacion" class="w-full py-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+                            Compartir Resumen
+                        </button>
+                        ${resumenHTML}
+                    `;
+                    _showModal('Inventario a Consignación', modalWrapper, null, 'Cerrar');
+
+                    const shareBtn = document.getElementById('btnCompartirReciboConsignacion');
+                    if (shareBtn) {
+                        shareBtn.onclick = async () => {
+                            canvas.toBlob(async (blob) => {
+                                if (!blob) return;
+                                if (navigator.share) {
+                                    try { await navigator.share({ files: [new File([blob], `Consignacion_${clientName.replace(/[\s/]/g, '_')}.png`, { type: "image/png" })], title: 'Consignación' }); } catch (e) { if (e && e.name !== 'AbortError') console.error('CXC: no se pudo compartir la imagen.', e); }
+                                } else {
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a'); a.href = url; a.download = "Consignacion.png"; a.click();
+                                }
+                            });
+                        };
+                    }
+                } catch (e) {
+                    console.error(e);
+                    _showModal('Error', 'No se pudo generar la imagen del resumen.');
+                } finally { document.body.removeChild(tempDiv); }
+            }, 250);
+        } catch (err) {
+            console.error('CXC: error al consultar las consignaciones.', err);
             _showModal('Error', 'Error al consultar las consignaciones en la base de datos.');
         }
     }
