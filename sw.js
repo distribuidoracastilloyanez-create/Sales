@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v200'; // v200: CXC: la lupa de consignaciones concilia el CXC con los tickets (montos acumulados en una fila, tickets guardados como venta) y muestra el desglose
+const CACHE_NAME = 'ventas-app-cache-v203'; // v203: CXC: estado de cuenta a pantalla completa (estilo corporativo), Transferencias No Reportadas, conciliación de meses anteriores (varios archivos a la vez); incluye v200-v202
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
