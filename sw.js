@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v204'; // v204: CXC: No Reportadas lista el mes completo (más recientes primero) con filtro solo por mes; carga de CXC, conciliación y tasas BCV bloqueadas para no administradores; incluye v200-v203
+const CACHE_NAME = 'ventas-app-cache-v205'; // v205: CXC: No Reportadas en tabla estilo conciliación (fecha, banco, Bs, tasa BCV, dólar, total); incluye v200-v204
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
