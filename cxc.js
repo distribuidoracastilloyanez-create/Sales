@@ -86,6 +86,7 @@
     };
 
     window.showCXCView = async function() {
+        if (document.getElementById('cxcPantalla')) cerrarPantalla();
         if (_floatingControls) _floatingControls.classList.add('hidden');
         
         _mainContent.innerHTML = `
@@ -109,13 +110,24 @@
                         <button id="manageTasasBtn" class="flex-1 px-3 py-2 text-white rounded-md shadow hover:opacity-90 text-xs font-semibold flex items-center justify-center gap-1 transition" style="background:#16305C">
                             Tasas BCV
                         </button>
-                        <button id="updateCXCBtn" class="flex-1 px-3 py-2 text-white rounded-md shadow hover:opacity-90 text-xs font-semibold flex items-center justify-center gap-1 transition" style="background:#16305C">
+                        <button id="updateCXCBtn" title="Cargar el CXC: PDF original o Excel" class="flex-1 px-3 py-2 text-white rounded-md shadow hover:opacity-90 text-xs font-semibold flex items-center justify-center gap-1 transition" style="background:#16305C">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                            Cargar Excel CXC
+                            Cargar CXC
                         </button>
-                        <input type="file" id="fileInput" accept=".xlsx, .xls" class="hidden">
+                        <input type="file" id="fileInput" accept=".pdf, .xlsx, .xls" class="hidden">
+                        <button id="updateConciliacionBtn" class="flex-1 px-3 py-2 text-white rounded-md shadow hover:opacity-90 text-xs font-semibold flex items-center justify-center gap-1 transition" style="background:#1C6B4A" title="Cargar la conciliación bancaria del mes (PDF o Excel) para mostrar los Bs exactos de cada transferencia">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                            Conciliación
+                        </button>
+                        <input type="file" id="conciliacionInput" accept=".pdf, .xlsx, .xls" multiple class="hidden">
                     </div>
                     ` : ''}
+
+                    <button id="noReportadasBtn" class="mb-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 border border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-100 transition" title="Buscar transferencias que llegaron al banco sin cliente identificado">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                        Transferencias No Reportadas
+                        <span id="noReportadasCount" class="hidden min-w-[1.5rem] px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold leading-none"></span>
+                    </button>
 
                     <div class="mb-4 relative">
                         <input type="text" id="clientSearch" placeholder="Buscar cliente..." class="w-full px-4 py-2.5 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-orange-500 outline-none pl-10 text-base">
@@ -131,6 +143,8 @@
         `;
 
         document.getElementById('backToMenuBtn').addEventListener('click', _showMainMenu);
+        document.getElementById('noReportadasBtn').addEventListener('click', abrirNoReportadas);
+        _actualizarBotonNoReportadas();
 
         // Mostrar la tasa BCV de hoy bajo el título + clic abre el calendario (solo lectura)
         (async () => {
@@ -153,6 +167,14 @@
                 input.click();
             });
             input.addEventListener('change', handleFileUpload);
+            const concBtn = document.getElementById('updateConciliacionBtn');
+            const concInput = document.getElementById('conciliacionInput');
+            concBtn.addEventListener('click', () => {
+                if (window.requiereConexion && !window.requiereConexion('La carga de la conciliación bancaria')) return;
+                concInput.value = '';
+                concInput.click();
+            });
+            concInput.addEventListener('change', handleConciliacionUpload);
         }
 
         let _cxcSearchDebounce = null;
@@ -162,6 +184,7 @@
         });
 
         loadTasasBCV();
+        loadConciliacion();
         await syncAndLoadData();
     };
 
@@ -408,6 +431,629 @@
     }
 
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // CONCILIACIÓN BANCARIA → MONTO EN BS EXACTO DE CADA TRANSFERENCIA
+    // ═══════════════════════════════════════════════════════════════════════
+    // El CXC solo trae el monto en $ redondeado a 2 decimales. Reconvertirlo
+    // con la tasa del día da un monto en Bs aproximado que no coincide con lo
+    // que el cliente transfirió. La conciliación bancaria del mes trae el monto
+    // REAL en Bs de cada transferencia (fecha, cliente, banco, Bs, tasa, $).
+    // Aquí se carga ese archivo y se cruza cada fila T del CXC con su
+    // transferencia para mostrar los Bs exactos. Los pagos en efectivo, pesos o
+    // dólares no están en la conciliación y siguen mostrando el cálculo
+    // referencial.
+    //
+    // Se guarda un documento por mes en la colección del CXC:
+    //   artifacts/{PUBLIC_DATA_ID}/public/data/cxc/conciliacion_AAAA-MM
+    // con { rows: [{ f:'d/m/aaaa', c:cliente, b:banco, bs, t:tasa, u:$ }] }.
+
+    // Índice de meses cargados: cxc/conciliacion_indice
+    //   { meses: { '2026-12': { updatedAt: ms, n, archivo } } }
+    // Permite cargar meses anteriores y bajar solo los que cambiaron.
+    const IDB_KEY_CONCILIACION = 'conciliacion_data';
+    let _conciliacionPorMes = {};      // { '2026-12': [rows...] }
+    let _conciliacionInfo = {};        // { '2026-12': { updatedAt, n, archivo } }
+    let _mapaConciliacion = null;      // { mapa: Map(transacción CXC → { modo, items }), asignadaA, ... }
+    const _esNoReportada = (r) => !r.c || /NO\s*REPORTAD/i.test(r.c);
+
+    async function _idbPut(clave, valor) {
+        try {
+            const db = await openDB();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction([STORE_NAME], 'readwrite');
+                const req = tx.objectStore(STORE_NAME).put(valor, clave);
+                req.onsuccess = () => resolve();
+                req.onerror = (e) => reject(e.target.error);
+            });
+        } catch (e) { console.warn('CXC: no se pudo guardar en el almacenamiento local.', clave, e); }
+    }
+    async function _idbGet(clave) {
+        try {
+            const db = await openDB();
+            return await new Promise((resolve, reject) => {
+                const tx = db.transaction([STORE_NAME], 'readonly');
+                const req = tx.objectStore(STORE_NAME).get(clave);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = (e) => reject(e.target.error);
+            });
+        } catch (e) { return null; }
+    }
+
+    const _mesClave = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const _fmtBs = (n) => Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const _fmtTasa = (n) => Number(n).toLocaleString('es-VE', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+
+    // "1.938.709,67" → 1938709.67 · "16087.68" → 16087.68 · admite espacios sueltos
+    // entre cifras, que aparecen al leer algunos PDF ("1 6.087,68").
+    function _numeroVE(v) {
+        if (typeof v === 'number') return v;
+        let s = (v == null ? '' : v.toString()).replace(/Bs\.?S?\.?|\$|\s/gi, '');
+        if (!s) return NaN;
+        if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+        else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+        const n = parseFloat(s);
+        return isNaN(n) ? NaN : n;
+    }
+
+    function _fechaTexto(v) {
+        if (v instanceof Date && !isNaN(v.getTime())) {
+            // Excel guarda la fecha como número; al convertirla puede quedar unos
+            // segundos antes o después de la medianoche (o en hora UTC). Se lleva al
+            // mediodía para que nunca salte al día anterior.
+            const d = new Date(v.getTime() + 12 * 3600 * 1000);
+            return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+        }
+        const s = (v == null ? '' : v.toString()).trim();
+        let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+        if (m) { let a = +m[3]; if (a < 100) a += 2000; return `${+m[1]}/${+m[2]}/${a}`; }
+        m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return `${+m[3]}/${+m[2]}/${+m[1]}`;
+        return null;
+    }
+
+    // Una línea de texto del PDF: "7/12/2026 VERIHUZCA ARELLANO MERCANTIL Bs.S 188.375,27 936,3518 201,18"
+    function _parsearLineaConciliacion(linea) {
+        const l = (linea || '').replace(/\s+/g, ' ').trim();
+        const m = l.match(/^(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.+?)\s+Bs\.?S?\.?\s*([\d.,\s]*\d,\d{2})\s+([\d.]*\d,\d{3,})\s+([\d.]*\d,\d{2})$/i);
+        if (!m) return null;
+        const resto = m[2].trim().split(' ');
+        const banco = resto.length > 1 ? resto.pop() : '';
+        return _filaConciliacion(m[1], resto.join(' '), banco, m[3], m[4], m[5]);
+    }
+
+    // Una fila de Excel (celdas sueltas). Los montos pueden venir como número o texto.
+    function _parsearCeldasConciliacion(celdas) {
+        const cs = (celdas || []).filter(c => c !== null && c !== undefined && c.toString().trim() !== '');
+        if (cs.length < 4) return null;
+        const fecha = _fechaTexto(cs[0]);
+        if (!fecha) return null;
+        // Si todo viene como texto en pocas celdas, se trata como una línea.
+        const comoLinea = _parsearLineaConciliacion(cs.map(c => c instanceof Date ? fecha : c.toString()).join(' '));
+        if (comoLinea) return comoLinea;
+        const textos = [], numeros = [];
+        cs.slice(1).forEach(c => {
+            const s = c.toString().trim();
+            if (/^bs\.?s?\.?$/i.test(s)) return;
+            const n = _numeroVE(c);
+            if (typeof c === 'number' || (/^[\d.,\s]+$/.test(s.replace(/Bs\.?S?\.?|\$/gi, '')) && !isNaN(n))) numeros.push(n);
+            else textos.push(s);
+        });
+        if (numeros.length < 2 || !textos.length) return null;
+        let bs, tasa, usd;
+        if (numeros.length >= 3) [bs, tasa, usd] = numeros.slice(-3);
+        else { [bs, tasa] = numeros; usd = Math.round(bs / tasa * 100) / 100; }
+        const banco = textos.length > 1 ? textos.pop() : '';
+        return _filaConciliacion(fecha, textos.join(' '), banco, bs, tasa, usd);
+    }
+
+    function _filaConciliacion(fecha, cliente, banco, bs, tasa, usd) {
+        const f = _fechaTexto(fecha);
+        const nBs = _numeroVE(bs), nT = _numeroVE(tasa), nU = _numeroVE(usd);
+        if (!f || !(nBs > 0) || !(nT > 0) || !(nU > 0)) return null;
+        // Control: el $ de la conciliación es Bs ÷ tasa redondeado. Si no cuadra,
+        // la fila se leyó mal y se descarta.
+        if (Math.abs(nBs / nT - nU) > 0.02) return null;
+        return { f, c: (cliente || '').trim(), b: (banco || '').trim().toUpperCase(), bs: nBs, t: nT, u: nU };
+    }
+
+    let _pdfjsPromesa = null;
+    function _cargarPdfJs() {
+        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+        if (_pdfjsPromesa) return _pdfjsPromesa;
+        _pdfjsPromesa = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+            s.onload = () => {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                resolve(window.pdfjsLib);
+            };
+            s.onerror = () => { _pdfjsPromesa = null; reject(new Error('No se pudo cargar el lector de PDF (revise la conexión).')); };
+            document.head.appendChild(s);
+        });
+        return _pdfjsPromesa;
+    }
+
+    // Texto del PDF reconstruido en líneas (agrupando por altura en la página).
+    async function _lineasDePdf(buffer) {
+        const pdfjsLib = await _cargarPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const lineas = [];
+        for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            const filas = [];
+            tc.items.forEach(it => {
+                if (!it.str || !it.str.trim()) return;
+                const y = it.transform[5], x = it.transform[4];
+                let fila = filas.find(f => Math.abs(f.y - y) < 3);
+                if (!fila) { fila = { y, items: [] }; filas.push(fila); }
+                fila.items.push({ x, s: it.str });
+            });
+            filas.sort((a, b) => b.y - a.y).forEach(f => {
+                lineas.push(f.items.sort((a, b) => a.x - b.x).map(i => i.s).join(' '));
+            });
+        }
+        return lineas;
+    }
+
+    async function _leerArchivoConciliacion(file) {
+        const buffer = await file.arrayBuffer();
+        const esPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+        const filas = [];
+        let descartadas = 0;
+        if (esPdf) {
+            const lineas = await _lineasDePdf(buffer);
+            lineas.forEach(l => {
+                if (!/^\s*\d{1,2}\/\d{1,2}\/\d{2,4}/.test(l)) return;
+                const r = _parsearLineaConciliacion(l);
+                if (r) filas.push(r); else if (/Bs/i.test(l)) descartadas++;
+            });
+        } else {
+            const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true });
+            wb.SheetNames.forEach(n => {
+                XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true }).forEach(celdas => {
+                    if (!celdas || !celdas.length) return;
+                    const r = _parsearCeldasConciliacion(celdas);
+                    if (r) filas.push(r);
+                    else if (_fechaTexto(celdas.find(c => c != null && c !== '')) && celdas.some(c => typeof c === 'number' && c > 0)) descartadas++;
+                });
+            });
+        }
+        return { filas, descartadas };
+    }
+
+    async function handleConciliacionUpload(event) {
+        const files = Array.from((event.target.files) || []);
+        event.target.value = '';
+        if (!files.length) return;
+        try {
+            // Se pueden elegir VARIOS archivos (p. ej. los meses anteriores de una vez).
+            // Cada mes se guarda aparte. Si dos archivos traen el mismo mes, se queda
+            // el que tenga más transferencias de ese mes (el archivo es acumulado).
+            const porMes = {};       // mes → { rows, archivo }
+            let leidas = 0, descartadasTot = 0;
+            const sinDatos = [];
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                _showModal('Procesando', `Leyendo la conciliación bancaria${files.length > 1 ? ` (${i + 1} de ${files.length})` : ''}...<br><span class="text-xs text-gray-500">${file.name}</span>`, null, '', null, false);
+                const { filas, descartadas } = await _leerArchivoConciliacion(file);
+                descartadasTot += descartadas;
+                if (!filas.length) { sinDatos.push(file.name); continue; }
+                leidas += filas.length;
+                const delArchivo = {};
+                filas.forEach(r => {
+                    const p = r.f.split('/');
+                    const k = `${p[2]}-${String(p[1]).padStart(2, '0')}`;
+                    (delArchivo[k] = delArchivo[k] || []).push(r);
+                });
+                for (const mes in delArchivo) {
+                    if (!porMes[mes] || delArchivo[mes].length > porMes[mes].rows.length) porMes[mes] = { rows: delArchivo[mes], archivo: file.name };
+                }
+            }
+            const meses = Object.keys(porMes).sort();
+            if (!meses.length) {
+                _showModal('Sin datos', 'No se encontraron transferencias en el archivo. Debe ser la conciliación bancaria (PDF original o su Excel) con las columnas FECHA, CLIENTE, BANCO, MONTO, TASA y DÓLAR.');
+                return;
+            }
+            _showModal('Guardando', `Guardando ${meses.length} mes(es) de conciliación...`, null, '', null, false);
+            const ahora = Date.now();
+            const indice = {};
+            for (const mes of meses) {
+                const { rows, archivo } = porMes[mes];
+                await _setDoc(_doc(_db, CXC_COLLECTION_PATH, `conciliacion_${mes}`), {
+                    rows, archivo, updatedAt: new Date(ahora), updatedBy: _userId
+                });
+                indice[mes] = { updatedAt: ahora, n: rows.length, archivo };
+                _conciliacionPorMes[mes] = rows;
+                _conciliacionInfo[mes] = indice[mes];
+            }
+            await _setDoc(_doc(_db, CXC_COLLECTION_PATH, 'conciliacion_indice'), { meses: indice }, { merge: true });
+            await _guardarConciliacionLocal();
+            _mapaConciliacion = null;
+            _actualizarBotonNoReportadas();
+
+            const resumen = _resumenConciliacion(meses);
+            const noRep = meses.reduce((s, m) => s + porMes[m].rows.filter(_esNoReportada).length, 0);
+            _showModal('Conciliación cargada', `
+                <div class="text-left text-sm">
+                    <p><b>${leidas}</b> transferencias leídas · mes(es): <b>${meses.map(_nombreMes).join(', ')}</b>.
+                    ${descartadasTot ? `<br><span class="text-red-600">${descartadasTot} línea(s) no se pudieron leer y se omitieron.</span>` : ''}
+                    ${sinDatos.length ? `<br><span class="text-red-600">Sin transferencias: ${sinDatos.join(', ')}</span>` : ''}</p>
+                    <p class="mt-2">Cruzadas con una transferencia del CXC: <b class="text-green-700">${resumen.usadas}</b></p>
+                    <p>No reportadas (en amarillo): <b class="text-amber-700">${noRep}</b> — se consultan en el botón <b>No Reportadas</b>.</p>
+                    <p>Transferencias del CXC del período sin pareja en la conciliación: <b class="${resumen.filasSin.length ? 'text-amber-700' : ''}">${resumen.filasSin.length}</b></p>
+                    ${resumen.filasSin.length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-amber-50">${resumen.filasSin.map(x => `${x.fecha} · ${x.cliente} · $${x.monto.toFixed(2)}`).join('<br>')}</div>` : ''}
+                    <p class="mt-2">Transferencias con cliente que no aparecen en el CXC: <b>${resumen.concSin.filter(r => !_esNoReportada(r)).length}</b></p>
+                    ${resumen.concSin.filter(r => !_esNoReportada(r)).length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-gray-50">${resumen.concSin.filter(r => !_esNoReportada(r)).map(r => `${r.f} · ${r.c} · Bs. ${_fmtBs(r.bs)} ($${r.u.toFixed(2)})`).join('<br>')}</div>` : ''}
+                    <p class="mt-2 text-[11px] text-gray-500">Los pagos en efectivo, pesos o dólares no están en la conciliación: esos siguen mostrando el monto en Bs calculado con la tasa.</p>
+                </div>`, null, 'Cerrar');
+        } catch (e) {
+            console.error('CXC: error al cargar la conciliación bancaria.', e);
+            _showModal('Error', `No se pudo cargar la conciliación: ${e.message}`);
+        }
+    }
+
+    const _MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const _nombreMes = (mes) => { const [a, m] = mes.split('-'); return `${_MESES_ES[+m - 1]} ${a}`; };
+
+    async function _guardarConciliacionLocal() {
+        const meses = {};
+        Object.keys(_conciliacionPorMes).forEach(m => { meses[m] = { info: _conciliacionInfo[m] || {}, rows: _conciliacionPorMes[m] }; });
+        await _idbPut(IDB_KEY_CONCILIACION, { meses });
+    }
+
+    // Carga la conciliación de TODOS los meses del índice. Usa la copia local y
+    // solo baja del servidor los meses que cambiaron desde la última vez.
+    async function loadConciliacion() {
+        const local = await _idbGet(IDB_KEY_CONCILIACION);
+        if (local && local.meses) {
+            _conciliacionPorMes = {}; _conciliacionInfo = {};
+            Object.keys(local.meses).forEach(m => { _conciliacionPorMes[m] = local.meses[m].rows || []; _conciliacionInfo[m] = local.meses[m].info || {}; });
+            _mapaConciliacion = null;
+        }
+        try {
+            const idxSnap = await _getDoc(_doc(_db, CXC_COLLECTION_PATH, 'conciliacion_indice'));
+            const indice = idxSnap.exists() ? (idxSnap.data().meses || {}) : {};
+            const nuevoRows = {}, nuevoInfo = {};
+            for (const mes of Object.keys(indice)) {
+                const info = indice[mes] || {};
+                const ts = (x) => (x && typeof x.toMillis === 'function') ? x.toMillis() : x;
+                if (_conciliacionPorMes[mes] && ts(_conciliacionInfo[mes]?.updatedAt) === ts(info.updatedAt)) {
+                    nuevoRows[mes] = _conciliacionPorMes[mes];
+                } else {
+                    const snap = await _getDoc(_doc(_db, CXC_COLLECTION_PATH, `conciliacion_${mes}`));
+                    if (!snap.exists()) continue;
+                    nuevoRows[mes] = snap.data().rows || [];
+                }
+                nuevoInfo[mes] = { ...info, updatedAt: ts(info.updatedAt) };
+            }
+            _conciliacionPorMes = nuevoRows;
+            _conciliacionInfo = nuevoInfo;
+            await _guardarConciliacionLocal();
+        } catch (e) {
+            console.warn('CXC: no se pudo leer la conciliación bancaria del servidor; se usa la copia local.', e);
+        }
+        _mapaConciliacion = null;
+        _actualizarBotonNoReportadas();
+    }
+
+    // ── Comparación tolerante de nombres ──
+    // La conciliación usa nombres abreviados o mal escritos ("KOOP", "VERIHUZCA",
+    // "ABASATO LAS CUADRAS", "LIC TURENA"). Se comparan palabras significativas,
+    // aceptando prefijos y una letra de diferencia.
+    const _PALABRAS_VACIAS = new Set(['de', 'la', 'el', 'los', 'las', 'y', 'del', 'ca', 'fp', 'c', 'a', 'bodega', 'bodegon', 'abasto', 'comercializadora', 'inversiones', 'variedades', 'panaderia', 'licoreria', 'lic', 'licores', 'emprendimiento', 'minimarket', 'mini', 'market', 'tienda', 'kiosco', 'charcuteria', 'distribuidora', 'restaurant', 'restaurante', 'pasteleria', 'super']);
+    const _palabrasNombre = (s) => normalizeStr(s).split(' ').filter(t => t.length > 1 && !_PALABRAS_VACIAS.has(t));
+    function _distancia1(a, b) {
+        if (Math.abs(a.length - b.length) > 1) return false;
+        let i = 0, j = 0, dif = 0;
+        while (i < a.length && j < b.length) {
+            if (a[i] === b[j]) { i++; j++; continue; }
+            if (++dif > 1) return false;
+            if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+        }
+        return dif + (a.length - i) + (b.length - j) <= 1;
+    }
+    const _mismaPalabra = (x, y) => x === y
+        || (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x)))
+        || (x.length >= 5 && y.length >= 5 && _distancia1(x, y));
+    function _similitudNombre(nombreConc, palabrasCliente) {
+        const tc = _palabrasNombre(nombreConc);
+        if (!tc.length) return 0;
+        let mejor = 0;
+        palabrasCliente.forEach(tn => {
+            if (!tn.length) return;
+            const n = tc.filter(t => tn.some(u => _mismaPalabra(t, u))).length;
+            mejor = Math.max(mejor, n / tc.length);
+        });
+        return mejor;
+    }
+
+    // Cruza TODAS las transferencias (T) del CXC con la conciliación cargada.
+    // Se hace de forma global para que una transferencia del banco no se asigne
+    // a dos filas distintas. Usa índices por monto y por día para que siga siendo
+    // rápido con muchos meses cargados.
+    function _construirMapaConciliacion() {
+        const mapa = new Map();
+        const asignadaA = new Map();   // fila de la conciliación → { cliente, fecha }
+        const conc = [];
+        Object.values(_conciliacionPorMes).forEach(rows => (rows || []).forEach(r => {
+            const p = (r.f || '').split('/');
+            if (p.length !== 3) return;
+            conc.push({ ...r, ms: new Date(+p[2], +p[1] - 1, +p[0]).getTime(), centavos: Math.round(r.u * 100) });
+        }));
+        const vacio = { mapa, asignadaA, conc, filas: [], usados: new Set() };
+        if (!conc.length || !_cxcDataCache) return vacio;
+        const maxF = Math.max(...conc.map(x => x.ms));
+        const meses = new Set(Object.keys(_conciliacionPorMes));
+
+        const porCentavos = new Map(), porDia = new Map();
+        conc.forEach(x => {
+            if (!porCentavos.has(x.centavos)) porCentavos.set(x.centavos, []);
+            porCentavos.get(x.centavos).push(x);
+            if (!porDia.has(x.ms)) porDia.set(x.ms, []);
+            porDia.get(x.ms).push(x);
+        });
+        const DIA = 86400000;
+        const deMonto = (u, holgura) => { const c = Math.round(u * 100), out = []; for (let k = c - holgura; k <= c + holgura; k++) (porCentavos.get(k) || []).forEach(x => out.push(x)); return out; };
+        const deDias = (ms, dias) => { const out = []; for (let d = -dias; d <= dias; d++) { const k = new Date(ms + d * DIA); k.setHours(0, 0, 0, 0); (porDia.get(k.getTime()) || []).forEach(x => out.push(x)); } return out; };
+
+        const filas = [];
+        _cxcDataCache.forEach(c => {
+            const palabras = [_palabrasNombre(c.name), _palabrasNombre(c.personName || '')];
+            (c.transactions || []).forEach(t => {
+                if (t.type !== 'T') return;
+                const f = _fechaTx(t);
+                if (!f || !meses.has(_mesClave(f)) || f.getTime() > maxF) return;
+                filas.push({ c, t, ms: f.getTime(), u: Math.abs(t.amount || 0), palabras });
+            });
+        });
+
+        const usados = new Set();
+        const asignar = (fila, modo, items) => {
+            fila.hecho = true;
+            mapa.set(fila.t, { modo, items });
+            items.forEach(x => { usados.add(x); asignadaA.set(x, { cliente: fila.c.name, fecha: fila.t.date, modo }); });
+        };
+        const cerca = (fila) => (a, b) => Math.abs(a.ms - fila.ms) - Math.abs(b.ms - fila.ms);
+        const nombreOk = (x, fila) => !_esNoReportada(x) && _similitudNombre(x.c, fila.palabras) >= 0.5;
+        const pend = () => filas.filter(f => !f.hecho);
+
+        // 1) Misma fecha, mismo monto en $ y nombre parecido
+        pend().forEach(fila => {
+            const c = deMonto(fila.u, 1).filter(x => !usados.has(x) && x.ms === fila.ms && nombreOk(x, fila));
+            if (c.length) asignar(fila, 'exacto', [c[0]]);
+        });
+        // 2) Mismo monto y nombre, fecha a ±3 días (pago reportado otro día)
+        pend().forEach(fila => {
+            const c = deMonto(fila.u, 1).filter(x => !usados.has(x) && Math.abs(x.ms - fila.ms) <= 3 * DIA && nombreOk(x, fila)).sort(cerca(fila));
+            if (c.length) asignar(fila, 'fecha_cercana', [c[0]]);
+        });
+        // 3) Varias transferencias del mismo cliente que suman la fila del CXC
+        pend().forEach(fila => {
+            const c = deDias(fila.ms, 3).filter(x => !usados.has(x) && nombreOk(x, fila)).sort(cerca(fila)).slice(0, 10);
+            let mejor = null;
+            for (let m = 1; m < (1 << c.length); m++) {
+                const sub = c.filter((_, k) => m & (1 << k));
+                if (sub.length < 2 || sub.length > 4) continue;
+                const suma = sub.reduce((s, x) => s + x.u, 0);
+                if (Math.abs(suma - fila.u) <= 0.011 * sub.length && (!mejor || sub.length < mejor.length)) mejor = sub;
+            }
+            if (mejor) asignar(fila, 'suma', mejor);
+        });
+        // 4) Misma fecha y monto, sin nombre reconocible, pero única en ambos lados
+        //    (incluye las NO REPORTADAS: si cuadran exacto y sin otra opción, se asocian).
+        pend().forEach(fila => {
+            const c = deMonto(fila.u, 1).filter(x => !usados.has(x) && x.ms === fila.ms);
+            const otras = pend().filter(g => g !== fila && g.ms === fila.ms && Math.abs(g.u - fila.u) <= 0.011);
+            if (c.length === 1 && !otras.length) asignar(fila, 'sin_nombre', c);
+        });
+        // 5) Mismo monto y nombre pero la fecha del CXC difiere hasta 10 días
+        pend().forEach(fila => {
+            const c = deMonto(fila.u, 1).filter(x => !usados.has(x) && Math.abs(x.ms - fila.ms) <= 10 * DIA && nombreOk(x, fila)).sort(cerca(fila));
+            if (c.length) asignar(fila, 'fecha_distinta', [c[0]]);
+        });
+        // 6) Mismo nombre y fecha, diferencia de pocos centavos en $
+        pend().forEach(fila => {
+            const c = deDias(fila.ms, 1).filter(x => !usados.has(x) && Math.abs(x.u - fila.u) <= 0.05 && nombreOk(x, fila)).sort((a, b) => Math.abs(a.u - fila.u) - Math.abs(b.u - fila.u));
+            if (c.length) asignar(fila, 'centavos', [c[0]]);
+        });
+
+        return { mapa, asignadaA, conc, filas, usados };
+    }
+
+    function _obtenerMapaConciliacion() {
+        if (!_mapaConciliacion) _mapaConciliacion = _construirMapaConciliacion();
+        return _mapaConciliacion;
+    }
+
+    function _resumenConciliacion(mesesCargados) {
+        const r = _obtenerMapaConciliacion();
+        const enMeses = (x) => mesesCargados.some(m => (x.f || '').endsWith(`/${+m.split('-')[1]}/${m.split('-')[0]}`));
+        return {
+            usadas: r.usados.size,
+            filasSin: r.filas.filter(f => !f.hecho).map(f => ({ fecha: f.t.date, cliente: f.c.name, monto: f.u })),
+            concSin: r.conc.filter(x => !r.usados.has(x) && enMeses(x))
+        };
+    }
+
+    // HTML del monto en Bs de una transacción T/E para el estado de cuenta.
+    // compacto=false: modal de detalle · compacto=true: imagen compartida.
+    function _htmlBsTransaccion(t, compacto) {
+        if (t.type !== 'T' && t.type !== 'E') return '';
+        const cls = compacto
+            ? { nota: 'text-[10px] text-gray-500 font-normal', monto: 'text-xs text-gray-700 font-bold', alerta: 'text-[10px] text-amber-700' }
+            : { nota: 'text-[9px] text-gray-400 font-normal leading-none mt-1 text-right', monto: 'text-[11px] text-gray-800 font-bold leading-tight text-right', alerta: 'text-[9px] text-amber-700 leading-tight text-right' };
+
+        if (t.type === 'T') {
+            const r = _obtenerMapaConciliacion();
+            const m = r.mapa.get(t);
+            if (m) {
+                const bsTotal = m.items.reduce((s, x) => s + x.bs, 0);
+                const bancos = [...new Set(m.items.map(x => x.b).filter(Boolean))].join(' / ');
+                let extra = '';
+                if (m.modo === 'suma') extra = `<div class="${cls.nota}">${m.items.length} transferencias: ${m.items.map(x => 'Bs. ' + _fmtBs(x.bs)).join(' + ')}</div>`;
+                if (m.modo === 'fecha_cercana' || m.modo === 'fecha_distinta') extra += `<div class="${m.modo === 'fecha_distinta' ? cls.alerta : cls.nota}">En el banco: ${[...new Set(m.items.map(x => x.f))].join(', ')}</div>`;
+                if (m.modo === 'centavos') extra += `<div class="${cls.alerta}">En el banco: $${m.items[0].u.toFixed(2)} (CXC $${Math.abs(t.amount).toFixed(2)})</div>`;
+                if (m.modo === 'sin_nombre') extra += `<div class="${cls.nota}">En el banco: "${m.items[0].c || 'sin nombre'}"</div>`;
+                const tasa = m.items.length === 1 ? `Tasa: ${_fmtTasa(m.items[0].t)} · ` : '';
+                return `<div class="${cls.nota}"><span class="text-emerald-700 font-semibold">✓ Banco</span> ${tasa}${bancos}</div>`
+                    + `<div class="${cls.monto}">Bs. ${_fmtBs(bsTotal)}</div>${extra}`;
+            }
+        }
+
+        // Sin conciliación: monto referencial con la tasa del día
+        const f = _fechaTx(t);
+        const iso = f ? `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}` : '';
+        const rate = _tasasCache[iso];
+        if (!rate) return `<div class="${cls.nota} italic">Sin tasa registrada</div>`;
+        const bsVal = Math.abs(t.amount) * rate;
+        const periodoCargado = t.type === 'T' && f && _conciliacionPorMes[_mesClave(f)];
+        const nota = periodoCargado ? ' · no está en la conciliación' : '';
+        return `<div class="${cls.nota}">Tasa: ${_fmtTasa(rate)} · referencial${nota}</div>`
+            + `<div class="${compacto ? 'text-xs text-gray-500 font-bold' : 'text-[11px] text-gray-500 font-bold leading-tight text-right'}">≈ Bs. ${_fmtBs(bsVal)}</div>`;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CARGA DEL CXC DIRECTAMENTE DESDE EL PDF ORIGINAL
+    // ─────────────────────────────────────────────────────────────────────────
+    // El PDF del CXC tiene texto real (no es una imagen), así que se lee con
+    // pdf.js y se reconstruye cada fila por su posición en la página. Cada
+    // cliente empieza en una página con CLIENTE / NOMBRE / TOTALES y la tabla
+    // FECHA · F-E-T · DEUDA Y ABONOS · VACÍO 1/4 · 350 · 1.25 · RETENCIÓN; si el
+    // historial no cabe, sigue en la página siguiente sin encabezado.
+    // Produce exactamente la misma estructura que la carga desde Excel, así que
+    // el resto del sistema no cambia. Evita la conversión con ilovepdf, que a
+    // veces rompía nombres, fechas o celdas.
+
+    // Filas de texto de una página: [{ y, items:[{x, s}] }] de arriba hacia abajo.
+    async function _filasPaginaPdf(page) {
+        const tc = await page.getTextContent();
+        const filas = [];
+        tc.items.forEach(it => {
+            const s = (it.str || '').trim();
+            if (!s) return;
+            const x = it.transform[4], y = it.transform[5];
+            let fila = filas.find(f => Math.abs(f.y - y) < 3);
+            if (!fila) { fila = { y, items: [] }; filas.push(fila); }
+            fila.items.push({ x, s });
+        });
+        filas.forEach(f => f.items.sort((a, b) => a.x - b.x));
+        return filas.sort((a, b) => b.y - a.y);
+    }
+
+    async function _clientesDesdePdf(buffer, alAvanzar) {
+        const pdfjsLib = await _cargarPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const allClients = [];
+        const hojasSinNombre = [];
+        let actual = null;
+        // Límites de columnas (x). Se recalculan con el encabezado de cada página
+        // de cliente; las páginas de continuación usan los de la anterior.
+        let col = { tipoDesde: 95, montoDesde: 118, vacioDesde: 170, retDesde: 272, retHasta: 312 };
+        const esFecha = (s) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(s);
+        const valorCelda = (items) => {
+            // Solo cifras: a la derecha de la retención hay columnas de notas
+            // (fechas, "100.000 COP"...) que no son parte del CXC.
+            const txt = items.filter(i => /^[-$\d.,\s]+$/.test(i.s)).map(i => i.s).join('').replace(/[$\s]/g, '').trim();
+            if (!txt || /^-+$/.test(txt)) return 0;
+            const n = _numeroVE(txt);
+            return isNaN(n) ? 0 : n;
+        };
+
+        for (let p = 1; p <= pdf.numPages; p++) {
+            if (alAvanzar && p % 20 === 0) alAvanzar(p, pdf.numPages);
+            const filas = await _filasPaginaPdf(await pdf.getPage(p));
+            if (!filas.length) continue;
+
+            let filaCliente = filas.find(f => f.items[0].s.toUpperCase() === 'CLIENTE' && f.items.length > 1 && f.items[0].x < 90);
+            // A veces en el PDF original la celda "CLIENTE" sale dañada (p. ej. "3/7/1900"
+            // en LICORERIA TORCOROMA). Se reconoce la página por sus filas NOMBRE y
+            // TOTALES: la fila de arriba de NOMBRE es la del cliente.
+            if (!filaCliente) {
+                const iNombre = filas.findIndex(f => f.items[0].s.toUpperCase() === 'NOMBRE' && f.items[0].x < 90);
+                const hayTotales = filas.some(f => f.items[0].s.toUpperCase() === 'TOTALES');
+                if (iNombre > 0 && hayTotales) {
+                    const arriba = filas[iNombre - 1];
+                    const nombreItems = arriba.items.filter(i => i.x >= 95);
+                    if (nombreItems.length) filaCliente = { y: arriba.y, items: [{ x: 52, s: 'CLIENTE' }, ...nombreItems] };
+                }
+            }
+            if (filaCliente) {
+                const nombre = filaCliente.items.slice(1).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+                const filaNombre = filas.find(f => f.items[0].s.toUpperCase() === 'NOMBRE' && f.items[0].x < 90);
+                const personName = filaNombre ? filaNombre.items.slice(1).map(i => i.s).join(' ').replace(/\s+/g, ' ').trim() : '';
+                // Columnas a partir del encabezado de la tabla
+                const todos = filas.flatMap(f => f.items);
+                const xDe = (re) => { const it = todos.find(i => re.test(i.s.toUpperCase())); return it ? it.x : null; };
+                const xDeuda = xDe(/^DEUDA/), xRet = xDe(/^RETE[NC]/);
+                const xVacios = todos.filter(i => /^VAC[IÍ]O/.test(i.s.toUpperCase())).map(i => i.x).sort((a, b) => a - b);
+                const xTipo = xDe(/^F-$/);
+                if (xDeuda && xRet && xVacios.length) {
+                    col = {
+                        tipoDesde: (xTipo || 104) - 9,
+                        montoDesde: (xTipo || 104) + 14,
+                        vacioDesde: xVacios[0] - 5,
+                        retDesde: xRet - 2,
+                        retHasta: xRet + 40
+                    };
+                }
+                const filaTot = filas.find(f => f.items[0].s.toUpperCase() === 'TOTALES');
+                const monto = filaTot ? valorCelda(filaTot.items.filter(i => i.x >= col.montoDesde && i.x < col.vacioDesde)) : 0;
+                if (!nombre) { hojasSinNombre.push(`página ${p}`); actual = null; continue; }
+                actual = { name: nombre, personName, amount: monto, sheetName: `Página ${p}`, transactions: [] };
+                allClients.push(actual);
+            } else {
+                // Página de continuación: solo si sus filas parecen movimientos
+                // (fecha + letra de operación). Así no se pegan al último cliente
+                // las listas del final (consignaciones, vendedores, totales).
+                const pareceMovimientos = filas.slice(0, 6).some(f =>
+                    esFecha(f.items[0].s) && f.items[0].x < col.tipoDesde &&
+                    f.items.some(i => i.x >= col.tipoDesde && i.x < col.montoDesde && /^[A-Z%][A-Z. ]{0,3}$/i.test(i.s)));
+                if (!pareceMovimientos) continue;
+            }
+            if (!actual) continue;
+
+            filas.forEach(f => {
+                const primero = f.items[0];
+                if (!esFecha(primero.s) || primero.x >= col.tipoDesde) return;
+                const tipoRaw = f.items.filter(i => i.x >= col.tipoDesde && i.x < col.montoDesde && i.s !== '$').map(i => i.s).join(' ').trim().toUpperCase();
+                const montoDeuda = valorCelda(f.items.filter(i => i.x >= col.montoDesde && i.x < col.vacioDesde));
+                const montoReten = valorCelda(f.items.filter(i => i.x >= col.retDesde && i.x < col.retHasta));
+
+                // Misma clasificación que la carga desde Excel
+                let type;
+                if (tipoRaw.startsWith('C') || tipoRaw.includes('CONSIG')) type = 'C';
+                else if (montoDeuda === 0 && montoReten !== 0) type = 'R';
+                else if (!tipoRaw) type = 'F';
+                else type = tipoRaw;
+                if (montoDeuda === 0 && montoReten === 0) return;
+
+                const fecha = primero.s;
+                const esAbono = (type !== 'F' && type !== 'C' && type !== 'R');
+                if (esAbono && montoReten !== 0) {
+                    actual.transactions.push({ date: fecha, type: 'R', amount: montoReten, retencion: montoReten });
+                    actual.transactions.push({ date: fecha, type, amount: montoDeuda, retencion: 0 });
+                } else {
+                    actual.transactions.push({ date: fecha, type, amount: type === 'R' ? montoReten : montoDeuda, retencion: montoReten });
+                }
+            });
+        }
+        return { allClients, hojasSinNombre };
+    }
+
+    async function _subirCxcDesdePdf(file) {
+        _showModal('Procesando', 'Leyendo el PDF del CXC... (puede tardar un poco)', null, '', null, false);
+        const buffer = await file.arrayBuffer();
+        const { allClients, hojasSinNombre } = await _clientesDesdePdf(buffer, (p, n) => {
+            _showModal('Procesando', `Leyendo el PDF del CXC... página ${p} de ${n}`, null, '', null, false);
+        });
+        if (!allClients.length) {
+            _showModal('Error', 'No se encontraron clientes en el PDF. Verifique que sea el CXC original (con páginas CLIENTE / NOMBRE / TOTALES).');
+            return;
+        }
+        await uploadCXCToFirebase(allClients, hojasSinNombre);
+    }
+
     // --- SINCRONIZACIÓN Y CARGA DE DATOS ---
     async function syncAndLoadData() {
         const statusLabel = document.getElementById('dataStatusLabel');
@@ -460,6 +1106,7 @@
     }
 
     function updateUI(dateObj) {
+        _mapaConciliacion = null; // el cruce con la conciliación depende de los datos del CXC
         const label = document.getElementById('lastUpdateLabel');
         if (label && dateObj) label.textContent = `Fecha datos: ${dateObj.toLocaleDateString()} ${dateObj.toLocaleTimeString()}`;
         renderCXCList();
@@ -540,191 +1187,374 @@
         container.innerHTML = html;
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // PANTALLAS COMPLETAS DEL CXC (estado de cuenta y No Reportadas)
+    // ═══════════════════════════════════════════════════════════════════════
+    // En el teléfono el modal genérico deja márgenes y obliga a desplazar dentro
+    // de una caja pequeña. Estas pantallas ocupan todo el alto disponible
+    // (100dvh), con cabecera fija en azul corporativo y la lista desplazándose
+    // debajo. El botón "atrás" de Android también las cierra.
+    // Van por debajo del modal genérico (z 10000) para que las lupas y avisos
+    // se abran encima.
+
+    const _AZUL = '#16305C';
+    let _pantallaEnHistorial = false;
+
+    function _abrirPantalla(html) {
+        let el = document.getElementById('cxcPantalla');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'cxcPantalla';
+            el.className = 'fixed inset-0 z-[9000] bg-slate-100 flex flex-col text-left';
+            el.style.height = '100dvh';
+            document.body.appendChild(el);
+            document.body.style.overflow = 'hidden';
+            try { history.pushState({ cxcPantalla: true }, ''); _pantallaEnHistorial = true; } catch (e) { _pantallaEnHistorial = false; }
+        }
+        el.innerHTML = html;
+        return el;
+    }
+
+    function cerrarPantalla(desdeHistorial) {
+        const el = document.getElementById('cxcPantalla');
+        if (!el) return;
+        el.remove();
+        document.body.style.overflow = '';
+        if (_pantallaEnHistorial && desdeHistorial !== true) {
+            _pantallaEnHistorial = false;
+            try { history.back(); } catch (e) { /* sin historial */ }
+        }
+        _pantallaEnHistorial = false;
+    }
+    window.addEventListener('popstate', () => {
+        if (document.getElementById('cxcPantalla')) { _pantallaEnHistorial = false; cerrarPantalla(true); }
+    });
+
+    const _icono = {
+        atras: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7"/></svg>',
+        compartir: '<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>',
+        lupa: '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>',
+        calc: '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>'
+    };
+
+    const _fmtUSD = (n) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const _DIAS_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+    function _tasaMasReciente() {
+        const fechas = Object.keys(_tasasCache || {}).sort();
+        const f = fechas[fechas.length - 1];
+        return f ? { iso: f, rate: Number(_tasasCache[f]) } : null;
+    }
+
+    // Estilo de cada tipo de movimiento
+    const _TIPOS_MOV = {
+        F: { etiqueta: 'Venta', fondo: '#FDECEC', color: '#B42318', grupo: 'venta' },
+        C: { etiqueta: 'Consignación', fondo: '#FFF1E0', color: '#B54708', grupo: 'venta' },
+        T: { etiqueta: 'Transferencia', fondo: '#E7F6EC', color: '#067647', grupo: 'pago' },
+        E: { etiqueta: 'Efectivo', fondo: '#E7F6EC', color: '#067647', grupo: 'pago' },
+        R: { etiqueta: 'Retención', fondo: '#F1ECFB', color: '#6941C6', grupo: 'pago' },
+        '%': { etiqueta: 'Descuento', fondo: '#E8F1FB', color: '#175CD3', grupo: 'otro' },
+        D: { etiqueta: 'Descuento', fondo: '#E8F1FB', color: '#175CD3', grupo: 'otro' },
+        P: { etiqueta: 'Prestado', fondo: '#EEF0F3', color: '#475467', grupo: 'otro' },
+        O: { etiqueta: 'Obsequio', fondo: '#EEF0F3', color: '#475467', grupo: 'otro' }
+    };
+
+    // ─────────────────────────── ESTADO DE CUENTA ───────────────────────────
     function showClientDetailsByName(clientName) {
         const client = _cxcDataCache.find(c => c.name === clientName);
         if (!client) return;
 
-        const safeClientName = client.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const safePersonName = (client.personName || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        let rowsHTML = '';
-        
-        // 1. EXTRAER TRANSACCIONES
+        const safeClientName = client.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safePersonName = (client.personName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const allTxs = client.transactions || [];
-        
-        // 2. MATEMÁTICA EXACTA BASADA EN EXCEL
+
+        // Matemática igual al Excel: la deuda total incluye la consignación.
         const deudaTotal = client.amount || 0;
-        
-        // Extraemos las consignaciones para sumarlas. IMPORTANTE: Las dejamos también en el array 
-        // original (allTxs) para que el historial muestre EXACTAMENTE lo que dice el Excel en orden cronológico.
-        const consigTxs = allTxs.filter(t => t.type === 'C');
-        const totalConsignado = consigTxs.reduce((sum, t) => sum + t.amount, 0);
-        
+        const totalConsignado = allTxs.filter(t => t.type === 'C').reduce((s, t) => s + t.amount, 0);
         const totalFacturado = deudaTotal - totalConsignado;
-
-        // Retención pendiente = suma neta de toda la columna retención (todas las filas).
-        // Positivas (generadas en ventas) menos negativas (compensadas por el cliente).
-        // Solo se muestra si el cliente TIENE historial de retenciones.
         const tieneRetencion = allTxs.some(t => (t.retencion || 0) !== 0);
-        const retencionPendiente = allTxs.reduce((sum, t) => sum + (t.retencion || 0), 0);
+        const retencionPendiente = allTxs.reduce((s, t) => s + (t.retencion || 0), 0);
 
-        if (allTxs.length > 0) {
-            // Ordenadas por FECHA REAL, de la más reciente a la más antigua
-            const reversedTransactions = ordenarPorFechaDesc(allTxs);
-            
-            reversedTransactions.forEach(t => {
-                const reten = t.retencion || 0;
-                // Para ventas con retención, el monto FACTURADO es deuda + retención
-                const facturado = (t.type === 'F') ? (t.amount + reten) : t.amount;
-                const amountClass = facturado > 0 ? 'text-red-600' : 'text-green-600';
-                const sign = facturado > 0 ? '+' : '';
+        const ordenadas = ordenarPorFechaDesc(allTxs);
+        const ultimoPago = ordenadas.find(t => t.type === 'T' || t.type === 'E');
+        const tasa = _tasaMasReciente();
+        const etiquetaDeuda = deudaTotal < -0.004 ? 'SALDO A FAVOR' : (tieneRetencion ? 'DEUDA NETA' : 'DEUDA TOTAL');
+        const conteo = { todos: allTxs.length, venta: 0, pago: 0, otro: 0 };
+        allTxs.forEach(t => { conteo[(_TIPOS_MOV[t.type] || { grupo: 'otro' }).grupo]++; });
 
-                let typeLabel = t.type;
-                let actionButton = '';
-                let bsAmountHtml = '';
-                let retenHtml = '';
-
-                if (t.type === 'F') {
-                    typeLabel = 'Venta';
-                    // El botón busca por el FACTURADO (deuda + retención) para que el ticket coincida
-                    actionButton = `
-                        <button onclick="window.cxcModule.searchSaleDetails('${safeClientName}', '${t.date}', ${facturado}, '${safePersonName}')" 
-                            class="p-1 bg-blue-100 text-blue-700 rounded-full border border-blue-200 hover:bg-blue-200 flex-shrink-0 transition-colors ml-1" title="Ver Detalle de Venta">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                        </button>
-                    `;
-                    // Recuadro de detalle: retención y neto (el facturado ya se ve grande arriba)
-                    if (reten > 0) {
-                        const neto = t.amount;
-                        retenHtml = `<div class="text-[10px] text-gray-500 font-normal leading-snug mt-1 text-right bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200 inline-block">Retención: <span class="font-bold text-purple-700">-$${reten.toFixed(2)}</span> · Neto: <span class="font-bold text-gray-700">$${neto.toFixed(2)}</span></div>`;
-                    }
-                } else if (t.type === 'T') typeLabel = 'Transf';
-                else if (t.type === 'E') typeLabel = 'Efectivo';
-                else if (t.type === 'R') typeLabel = 'Retenc';
-                else if (t.type === '%') typeLabel = 'Dscto';
-                else if (t.type === 'C') { 
-                    typeLabel = 'Consignación';
-                    // Nota: Aquí quitamos la lupa individual para las consignaciones.
-                    // Ahora la lupa de consignación estará UNIFICADA arriba.
-                    actionButton = ``;
-                }
-
-                if (t.type === 'T' || t.type === 'E') {
-                    const parts = t.date.split('/');
-                    if (parts.length === 3) {
-                        const day = parts[0].padStart(2, '0');
-                        const month = parts[1].padStart(2, '0');
-                        const year = parts[2];
-                        const isoDate = `${year}-${month}-${day}`;
-                        
-                        const rate = _tasasCache[isoDate];
-                        if (rate) {
-                            const absAmount = Math.abs(t.amount);
-                            const bsVal = absAmount * rate;
-                            bsAmountHtml = `<div class="text-[9px] text-gray-400 font-normal leading-none mt-1 text-right">Tasa: ${rate.toFixed(4)}</div><div class="text-[11px] text-gray-500 font-bold leading-tight text-right">Bs. ${bsVal.toLocaleString('es-VE', {minimumFractionDigits: 2})}</div>`;
-                        } else {
-                            bsAmountHtml = `<div class="text-[9px] text-gray-400 italic mt-1 text-right">Sin tasa registrada</div>`;
-                        }
-                    }
-                }
-
-                rowsHTML += `
-                    <tr class="border-b hover:bg-gray-50 text-sm">
-                        <td class="py-2 px-2 text-gray-600 whitespace-nowrap align-top text-xs">${t.date}</td>
-                        <td class="py-2 px-2 font-medium align-top text-xs ${t.type === 'C' ? 'text-orange-700' : ''}">${typeLabel}</td>
-                        <td class="py-2 px-2 align-top text-right">
-                            <div class="flex justify-end items-center">
-                                <span class="${t.type === 'C' ? 'text-orange-600' : amountClass} font-bold text-sm">${sign}$${facturado.toFixed(2)}</span>
-                                ${actionButton}
-                            </div>
-                            ${retenHtml}
-                            ${bsAmountHtml}
-                        </td>
-                    </tr>
-                `;
-            });
-        } else {
-            // Cliente sin historial (nuevo punto de partida tras cuadre de cuentas).
-            // Puede tener deuda pero sin movimientos registrados.
-            const msgVacio = deudaTotal !== 0
+        // ── Movimientos agrupados por mes ──
+        let listaHTML = '';
+        let mesActual = null;
+        ordenadas.forEach(t => {
+            const f = _fechaTx(t);
+            const mes = f ? `${_MESES_ES[f.getMonth()]} ${f.getFullYear()}` : 'Sin fecha';
+            if (mes !== mesActual) {
+                mesActual = mes;
+                listaHTML += `<div class="cxc-mes sticky top-0 z-10 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100/95 backdrop-blur border-b border-slate-200">${mes}</div>`;
+            }
+            const tipo = _TIPOS_MOV[t.type] || { etiqueta: t.type || 'Otro', fondo: '#EEF0F3', color: '#475467', grupo: 'otro' };
+            const reten = t.retencion || 0;
+            // En ventas con retención el FACTURADO es deuda + retención (así cuadra el ticket)
+            const facturado = t.type === 'F' ? (t.amount + reten) : t.amount;
+            const esCargo = facturado > 0;
+            const colorMonto = t.type === 'C' ? 'text-orange-600' : (esCargo ? 'text-red-600' : 'text-emerald-700');
+            const signo = esCargo ? '+' : '−';
+            const lupa = t.type === 'F' ? `
+                <button onclick="window.cxcModule.searchSaleDetails('${safeClientName}', '${t.date}', ${facturado}, '${safePersonName}')"
+                    class="ml-1.5 w-8 h-8 rounded-full bg-blue-50 text-blue-700 border border-blue-200 active:bg-blue-100 flex items-center justify-center shrink-0" title="Ver el recibo de esta venta">${_icono.lupa}</button>` : '';
+            const detalleReten = (t.type === 'F' && reten > 0)
+                ? `<p class="text-[11px] text-slate-500 mt-0.5">Retención <b class="text-purple-700">−$${_fmtUSD(reten)}</b> · Neto <b class="text-slate-700">$${_fmtUSD(t.amount)}</b></p>` : '';
+            const bs = (t.type === 'T' || t.type === 'E') ? _htmlBsTransaccion(t, false) : '';
+            const diaSemana = f ? _DIAS_ES[f.getDay()] : '';
+            listaHTML += `
+                <div class="cxc-mov flex items-start gap-3 px-4 py-3 bg-white border-b border-slate-100" data-grupo="${tipo.grupo}">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0" style="background:${tipo.fondo};color:${tipo.color}">${(t.type || '?').slice(0, 2)}</div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[15px] font-semibold text-slate-800 leading-tight">${tipo.etiqueta}</p>
+                        <p class="text-xs text-slate-500 mt-0.5">${diaSemana} ${f ? _fmtFecha(f) : t.date}</p>
+                        ${detalleReten}
+                    </div>
+                    <div class="text-right shrink-0 max-w-[58%]">
+                        <div class="flex items-center justify-end">
+                            <span class="text-base font-bold tabular-nums ${colorMonto}">${signo}$${_fmtUSD(facturado)}</span>
+                            ${lupa}
+                        </div>
+                        ${bs}
+                    </div>
+                </div>`;
+        });
+        if (!allTxs.length) {
+            listaHTML = `<div class="p-8 text-center text-sm text-slate-500">${deudaTotal !== 0
                 ? 'Sin movimientos en el historial. La deuda mostrada es el saldo inicial (nuevo punto de partida).'
-                : 'Sin movimientos registrados.';
-            rowsHTML = `<tr><td colspan="3" class="p-4 text-center text-gray-500 text-sm">${msgVacio}</td></tr>`;
+                : 'Sin movimientos registrados.'}</div>`;
         }
 
-        const modalHTML = `
-            <div class="text-left">
-                <div class="bg-white border border-gray-200 p-4 rounded-lg mb-4 shadow-sm">
-                    <p class="text-[10px] text-gray-500 uppercase tracking-wider font-bold mb-1">Resumen de Cuenta</p>
-                    <h2 class="text-xl font-black text-gray-800 leading-tight mb-4">${client.name}</h2>
-                    
-                    <div class="space-y-3">
-                        <div class="flex justify-between items-center bg-gray-50 p-2 rounded border border-gray-200">
-                            <span class="font-bold text-gray-700 text-sm">${tieneRetencion ? 'DEUDA NETA:' : 'DEUDA TOTAL:'}</span>
-                            <span class="font-black text-xl ${deudaTotal > 0 ? 'text-red-600' : 'text-green-600'}">
-                                $${deudaTotal.toLocaleString('en-US', {minimumFractionDigits: 2})}
-                            </span>
-                        </div>
-                        ${tieneRetencion ? `
-                        <div class="flex justify-between items-center bg-purple-50 p-2 rounded border border-purple-200">
-                            <span class="font-bold text-purple-800 text-sm">Retención Pendiente:</span>
-                            <span class="font-black text-lg ${retencionPendiente > 0 ? 'text-purple-700' : (retencionPendiente < 0 ? 'text-green-600' : 'text-gray-500')}">
-                                $${retencionPendiente.toLocaleString('en-US', {minimumFractionDigits: 2})}
-                            </span>
-                        </div>` : ''}
-                        
-                        ${totalConsignado > 0 ? `
-                        <div class="flex justify-between items-center px-2">
-                            <span class="font-bold text-gray-600 text-sm">Venta Facturada:</span>
-                            <span class="font-bold text-lg text-slate-700">$${totalFacturado.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
-                        </div>
-                        
-                        <div class="flex justify-between items-center bg-orange-50 p-2 rounded border border-orange-200">
-                            <span class="font-bold text-orange-800 text-sm">Consignación:</span>
-                            <div class="flex items-center gap-2">
-                                <span class="font-black text-lg text-orange-600">$${totalConsignado.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
-                                <button onclick="window.cxcModule.searchConsolidatedConsignments('${safeClientName}')" class="bg-orange-200 hover:bg-orange-300 text-orange-800 rounded-full p-1.5 shadow-sm transition" title="Ver detalle de consignaciones">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                                </button>
-                            </div>
-                        </div>
-                        ` : ''}
-                    </div>
-                </div>
+        const tarjeta = (etiqueta, valor, extra = '', ancho = '') => `
+            <div class="rounded-xl bg-white/10 px-3 py-1.5 min-w-0 ${ancho}">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-blue-100/80 truncate">${etiqueta}</p>
+                <div class="flex items-center justify-between gap-1 mt-0.5"><p class="text-[15px] font-bold tabular-nums truncate">${valor}</p>${extra}</div>
+            </div>`;
+        const tarjetas = [];
+        if (totalConsignado > 0) {
+            tarjetas.push(tarjeta('Venta facturada', `$${_fmtUSD(totalFacturado)}`));
+            tarjetas.push(tarjeta('Consignación', `<span class="text-orange-200">$${_fmtUSD(totalConsignado)}</span>`,
+                `<button onclick="window.cxcModule.searchConsolidatedConsignments('${safeClientName}')" class="w-7 h-7 rounded-full bg-orange-400/90 text-white flex items-center justify-center shrink-0" title="Ver detalle de consignaciones">${_icono.lupa}</button>`));
+        }
+        if (tieneRetencion) tarjetas.push(tarjeta('Retención pendiente', `$${_fmtUSD(retencionPendiente)}`));
+        // La última tarjeta ocupa las dos columnas si quedan en número impar
+        tarjetas.push(tarjeta('Último pago', ultimoPago ? `${_fmtFecha(_fechaTx(ultimoPago))}` : '—', '', tarjetas.length % 2 === 0 ? 'col-span-2' : ''));
 
-                <!-- SIMULADOR DE ABONO -->
-                <div class="bg-emerald-50 border border-emerald-200 p-3 rounded-lg mb-4 shadow-sm">
-                    <div class="flex items-center justify-between mb-2">
-                        <p class="text-[11px] text-emerald-800 uppercase tracking-wider font-bold">Simulador de Pago</p>
-                        <span class="text-[9px] text-gray-400">solo cálculo, no modifica el CXC</span>
+        const filtro = (clave, texto) => `
+            <button data-filtro="${clave}" onclick="window.cxcModule.filtrarMovimientos('${clave}')"
+                class="cxc-filtro flex-1 py-2 text-xs font-semibold rounded-lg transition ${clave === 'todos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">${texto} <span class="opacity-60">${conteo[clave]}</span></button>`;
+
+        _abrirPantalla(`
+            <div class="shrink-0 text-white" style="background:${_AZUL};padding-top:env(safe-area-inset-top)">
+                <div class="flex items-center gap-2 px-2 pt-2">
+                    <button onclick="window.cxcModule.cerrarPantalla()" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Volver">${_icono.atras}</button>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[10px] uppercase tracking-widest text-blue-100/80 font-semibold">Estado de cuenta</p>
+                        <h2 class="text-base font-bold leading-tight truncate">${client.name}</h2>
+                        ${client.personName && client.personName !== client.name ? `<p class="text-xs text-blue-100/80 truncate">${client.personName}</p>` : ''}
                     </div>
-                    <div class="flex gap-2 items-stretch">
-                        <div class="flex-1">
-                            <input type="number" id="simAbonoBs" inputmode="decimal" placeholder="Monto en Bs."
-                                   oninput="window.cxcModule.simularAbono(${deudaTotal})"
-                                   class="w-full text-sm border border-emerald-300 rounded p-2 outline-none focus:ring-2 focus:ring-emerald-400">
-                        </div>
-                        <button onclick="document.getElementById('simAbonoBs').value='';window.cxcModule.simularAbono(${deudaTotal})"
-                                class="px-3 bg-gray-100 text-gray-500 rounded text-xs font-bold hover:bg-gray-200 transition">Limpiar</button>
-                    </div>
-                    <div id="simAbonoResultado" class="mt-2 text-xs text-gray-500">Ingresa el monto en bolívares del abono para ver cómo quedaría la deuda.</div>
+                    <button onclick="window.cxcModule.handleShareClientHistory('${safeClientName}')" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Compartir historial">${_icono.compartir}</button>
                 </div>
-                
-                <h3 class="font-bold text-gray-700 mb-1 px-1 text-xs uppercase tracking-wider">Historial del Excel</h3>
-                <div class="overflow-y-auto max-h-[45vh] border rounded bg-white shadow-sm">
-                    <table class="w-full text-left border-collapse">
-                        <thead class="bg-gray-200/80 backdrop-blur-sm sticky top-0 z-10">
-                            <tr>
-                                <th class="py-1.5 px-2 text-[10px] text-gray-600 font-bold uppercase w-1/4 border-b border-gray-300">FECHA</th>
-                                <th class="py-1.5 px-2 text-[10px] text-gray-600 font-bold uppercase w-1/4 border-b border-gray-300">TIPO</th>
-                                <th class="py-1.5 px-2 text-[10px] text-gray-600 font-bold uppercase text-right w-1/2 border-b border-gray-300">MONTO / DETALLE</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHTML}</tbody>
-                    </table>
+                <div class="px-4 pt-2 pb-3">
+                    <p class="text-[11px] font-semibold tracking-wider text-blue-100/80">${etiquetaDeuda}</p>
+                    <p class="text-[32px] leading-none font-extrabold tabular-nums mt-1 ${deudaTotal < -0.004 ? 'text-emerald-300' : ''}">$${_fmtUSD(deudaTotal)}</p>
+                    ${tasa && deudaTotal !== 0 ? `<p class="text-xs text-blue-100/80 mt-1">≈ Bs. ${_fmtBs(Math.abs(deudaTotal) * tasa.rate)} · tasa ${_fmtTasa(tasa.rate)}</p>` : ''}
+                    <div class="grid grid-cols-2 gap-2 mt-2.5">${tarjetas.join('')}</div>
                 </div>
             </div>
-        `;
-        _showModal('Estado de Cuenta', modalHTML, null, 'Cerrar');
+            <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2 space-y-2">
+                <div class="flex gap-1 bg-slate-100 rounded-xl p-1">
+                    ${filtro('todos', 'Todos')}${filtro('venta', 'Ventas')}${filtro('pago', 'Pagos')}${conteo.otro ? filtro('otro', 'Otros') : ''}
+                </div>
+                <details class="group">
+                    <summary class="list-none flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
+                        ${_icono.calc} Simular un pago en Bs.
+                        <span class="ml-auto text-slate-400 group-open:rotate-180 transition">▾</span>
+                    </summary>
+                    <div class="mt-2 pb-1">
+                        <div class="flex gap-2">
+                            <input type="number" id="simAbonoBs" inputmode="decimal" placeholder="Monto en Bs."
+                                oninput="window.cxcModule.simularAbono(${deudaTotal})"
+                                class="flex-1 text-base border border-emerald-300 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-400">
+                            <button onclick="document.getElementById('simAbonoBs').value='';window.cxcModule.simularAbono(${deudaTotal})"
+                                class="px-3 bg-slate-100 text-slate-500 rounded-lg text-xs font-bold">Limpiar</button>
+                        </div>
+                        <div id="simAbonoResultado" class="mt-2 text-xs text-slate-500">Ingresa el monto en bolívares del abono para ver cómo quedaría la deuda. Solo es un cálculo: no modifica el CXC.</div>
+                    </div>
+                </details>
+            </div>
+            <div id="cxcMovimientos" class="flex-1 overflow-y-auto overscroll-contain" style="padding-bottom:env(safe-area-inset-bottom)">
+                ${listaHTML}
+            </div>
+        `);
+    }
+
+    function filtrarMovimientos(grupo) {
+        const cont = document.getElementById('cxcMovimientos');
+        if (!cont) return;
+        cont.querySelectorAll('.cxc-mov').forEach(el => { el.style.display = (grupo === 'todos' || el.dataset.grupo === grupo) ? '' : 'none'; });
+        // Ocultar los títulos de mes que quedaron sin movimientos visibles
+        cont.querySelectorAll('.cxc-mes').forEach(h => {
+            let sig = h.nextElementSibling, hay = false;
+            while (sig && !sig.classList.contains('cxc-mes')) { if (sig.style.display !== 'none') { hay = true; break; } sig = sig.nextElementSibling; }
+            h.style.display = hay ? '' : 'none';
+        });
+        document.querySelectorAll('#cxcPantalla .cxc-filtro').forEach(b => {
+            const activo = b.dataset.filtro === grupo;
+            b.classList.toggle('bg-white', activo); b.classList.toggle('text-slate-900', activo); b.classList.toggle('shadow-sm', activo);
+            b.classList.toggle('text-slate-500', !activo);
+        });
+        cont.scrollTop = 0;
+    }
+
+    // ───────────────────────────── NO REPORTADAS ─────────────────────────────
+    // Transferencias de la conciliación marcadas en amarillo ("NO REPORTADA"):
+    // llegaron al banco pero nadie dijo de qué cliente son. Si un cliente asegura
+    // que pagó y su pago no aparece en el CXC, aquí se busca por día, banco y monto.
+
+    // Mismas filas que usa el cruce (así se sabe si alguna ya quedó asociada).
+    const _noReportadas = () => _obtenerMapaConciliacion().conc.filter(_esNoReportada);
+
+    function _actualizarBotonNoReportadas() {
+        const b = document.getElementById('noReportadasCount');
+        if (!b) return;
+        // Se cuenta el mes más reciente cargado (el que se está trabajando).
+        const meses = Object.keys(_conciliacionPorMes).sort();
+        const ultimo = meses[meses.length - 1];
+        const n = ultimo ? (_conciliacionPorMes[ultimo] || []).filter(_esNoReportada).length : 0;
+        b.textContent = n ? String(n) : '';
+        b.classList.toggle('hidden', !n);
+    }
+
+    function abrirNoReportadas() {
+        const lista = _noReportadas();
+        const meses = Object.keys(_conciliacionPorMes).sort();
+        const bancos = [...new Set(lista.map(r => r.b).filter(Boolean))].sort();
+        const ultimaFecha = _obtenerMapaConciliacion().conc.reduce((m, r) => r.ms > m ? r.ms : m, 0);
+        const sub = meses.length
+            ? `Conciliación: ${meses.map(_nombreMes).join(', ')}${ultimaFecha ? ` · hasta ${_fmtFecha(new Date(ultimaFecha))}` : ''}`
+            : 'Aún no se ha cargado ninguna conciliación bancaria';
+
+        _abrirPantalla(`
+            <div class="shrink-0 text-white" style="background:${_AZUL};padding-top:env(safe-area-inset-top)">
+                <div class="flex items-center gap-2 px-2 py-2">
+                    <button onclick="window.cxcModule.cerrarPantalla()" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Volver">${_icono.atras}</button>
+                    <div class="flex-1 min-w-0">
+                        <h2 class="text-base font-bold leading-tight">Transferencias No Reportadas</h2>
+                        <p class="text-[11px] text-blue-100/80 truncate">${sub}</p>
+                    </div>
+                </div>
+            </div>
+            <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-3 space-y-2">
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="block">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Fecha del pago</span>
+                        <input type="date" id="nrFecha" oninput="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
+                    </label>
+                    <label class="block">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Buscar en</span>
+                        <select id="nrRango" onchange="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
+                            <option value="0">Solo ese día</option>
+                            <option value="2" selected>± 2 días</option>
+                            <option value="5">± 5 días</option>
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Banco</span>
+                        <select id="nrBanco" onchange="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
+                            <option value="">Todos</option>
+                            ${bancos.map(b => `<option value="${b}">${b.charAt(0) + b.slice(1).toLowerCase()}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Monto</span>
+                        <div class="mt-0.5 flex rounded-lg border border-slate-300 overflow-hidden bg-white">
+                            <input type="text" id="nrMonto" inputmode="decimal" placeholder="0,00" oninput="window.cxcModule.filtrarNoReportadas()" class="flex-1 min-w-0 text-base px-2 py-2 outline-none">
+                            <select id="nrMoneda" onchange="window.cxcModule.filtrarNoReportadas()" class="text-sm font-bold bg-slate-100 px-1.5 outline-none">
+                                <option value="bs">Bs</option><option value="usd">$</option>
+                            </select>
+                        </div>
+                    </label>
+                </div>
+                <div class="flex items-center justify-between">
+                    <p id="nrConteo" class="text-xs text-slate-500"></p>
+                    <button onclick="['nrFecha','nrMonto'].forEach(i=>document.getElementById(i).value='');document.getElementById('nrBanco').value='';window.cxcModule.filtrarNoReportadas()" class="text-xs font-semibold text-blue-700 px-2 py-1">Limpiar filtros</button>
+                </div>
+            </div>
+            <div id="nrLista" class="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
+        `);
+        filtrarNoReportadas();
+    }
+
+    function filtrarNoReportadas() {
+        const cont = document.getElementById('nrLista');
+        if (!cont) return;
+        const fechaVal = document.getElementById('nrFecha').value;     // aaaa-mm-dd
+        const rango = +document.getElementById('nrRango').value || 0;
+        const banco = document.getElementById('nrBanco').value;
+        const montoTxt = document.getElementById('nrMonto').value.trim();
+        const moneda = document.getElementById('nrMoneda').value;
+        const monto = montoTxt ? _numeroVE(montoTxt) : NaN;
+        const DIA = 86400000;
+
+        let lista = _noReportadas();
+        if (fechaVal) {
+            const [a, m, d] = fechaVal.split('-').map(Number);
+            const base = new Date(a, m - 1, d).getTime();
+            lista = lista.filter(r => Math.abs(r.ms - base) <= rango * DIA + 1000);
+        }
+        if (banco) lista = lista.filter(r => r.b === banco);
+
+        const asignadas = _obtenerMapaConciliacion().asignadaA;
+        const conMonto = !isNaN(monto) && monto > 0;
+        const tolerancia = moneda === 'bs' ? 1 : 0.02;
+        lista.forEach(r => {
+            r._dif = conMonto ? Math.abs((moneda === 'bs' ? r.bs : r.u) - monto) : 0;
+            r._coincide = conMonto && r._dif <= tolerancia;
+            r._cerca = conMonto && !r._coincide && r._dif <= Math.max(tolerancia * 5, monto * 0.03);
+        });
+        if (conMonto) lista = lista.filter(r => r._coincide || r._cerca);
+        lista.sort((a, b) => conMonto ? (a._dif - b._dif) || (b.ms - a.ms) : (b.ms - a.ms) || (b.bs - a.bs));
+
+        const total = lista.reduce((s, r) => s + r.bs, 0);
+        document.getElementById('nrConteo').innerHTML = `<b>${lista.length}</b> transferencia(s)${lista.length ? ` · Bs. ${_fmtBs(total)}` : ''}`;
+
+        if (!Object.keys(_conciliacionPorMes).length) {
+            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Todavía no hay conciliación bancaria cargada. Un administrador debe cargarla con el botón <b>Conciliación Bancaria</b>.</div>`;
+            return;
+        }
+        if (!lista.length) {
+            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">${conMonto || fechaVal || banco
+                ? 'No hay transferencias no reportadas que coincidan con la búsqueda.'
+                : 'No hay transferencias no reportadas en la conciliación cargada.'}</div>`;
+            return;
+        }
+        cont.innerHTML = lista.slice(0, 300).map(r => {
+            const f = new Date(r.ms);
+            const asig = asignadas.get(r);
+            const insignia = r._coincide
+                ? '<span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white rounded px-1.5 py-0.5">Coincide</span>'
+                : (r._cerca ? `<span class="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 rounded px-1.5 py-0.5">Δ ${moneda === 'bs' ? 'Bs. ' + _fmtBs(r._dif) : '$' + r._dif.toFixed(2)}</span>` : '');
+            return `
+                <div class="bg-white rounded-xl border ${r._coincide ? 'border-emerald-400 ring-1 ring-emerald-300' : 'border-slate-200'} px-3 py-2.5 shadow-sm">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-slate-500">${_DIAS_ES[f.getDay()]} ${_fmtFecha(f)}</p>
+                            <span class="inline-block mt-1 text-[10px] font-bold tracking-wider rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">${r.b || 'BANCO'}</span>
+                            ${insignia}
+                        </div>
+                        <div class="text-right">
+                            <p class="text-lg font-extrabold tabular-nums text-slate-900 leading-tight">Bs. ${_fmtBs(r.bs)}</p>
+                            <p class="text-xs text-slate-500 tabular-nums">$${r.u.toFixed(2)} · tasa ${_fmtTasa(r.t)}</p>
+                        </div>
+                    </div>
+                    ${asig ? `<p class="mt-1.5 text-[11px] text-blue-800 bg-blue-50 rounded px-2 py-1">Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</p>` : ''}
+                </div>`;
+        }).join('') + (lista.length > 300 ? `<p class="text-center text-xs text-slate-500 py-2">Se muestran 300 de ${lista.length}. Use los filtros para acotar.</p>` : '');
     }
 
     // HELPER: Normalizador estricto para comparar textos ignorando acentos y mayúsculas
@@ -1450,22 +2280,7 @@
             else if (type === 'C') { typeLabel = 'Consignación'; rowColor = 'text-orange-600'; } 
 
             if (type === 'T' || type === 'E') {
-                const parts = t.date.split('/');
-                if (parts.length === 3) {
-                    const day = parts[0].padStart(2, '0');
-                    const month = parts[1].padStart(2, '0');
-                    const year = parts[2];
-                    const isoDate = `${year}-${month}-${day}`;
-                    
-                    const rate = _tasasCache[isoDate];
-                    if (rate) {
-                        const absAmount = Math.abs(t.amount);
-                        const bsVal = absAmount * rate;
-                        bsAmount = `<div class="text-[10px] text-gray-500 font-normal">Tasa: ${rate.toFixed(4)}</div><div class="text-xs text-gray-600 font-bold">Bs. ${bsVal.toLocaleString('es-VE', {minimumFractionDigits: 2})}</div>`;
-                    } else {
-                        bsAmount = `<div class="text-[10px] text-gray-400 italic">Sin tasa</div>`;
-                    }
-                }
+                bsAmount = _htmlBsTransaccion(t, true);
             }
 
             rows += `
@@ -1582,9 +2397,19 @@
     async function handleFileUpload(event) {
         const file = event.target.files[0];
         if (!file) return;
+        // PDF original del CXC: se lee directo, sin convertirlo a Excel.
+        if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+            event.target.value = '';
+            try { await _subirCxcDesdePdf(file); }
+            catch (e) {
+                console.error('CXC: error al leer el PDF.', e);
+                _showModal('Error', `No se pudo leer el PDF del CXC: ${e.message}`);
+            }
+            return;
+        }
         // Validar extensión
         if (!file.name.match(/\.(xlsx|xls)$/i)) {
-            _showModal('Error', 'El archivo debe ser un Excel (.xlsx o .xls).');
+            _showModal('Error', 'El archivo debe ser el PDF del CXC o su Excel (.xlsx o .xls).');
             return;
         }
 
@@ -1971,7 +2796,11 @@
         searchSaleDetails,
         handleShareClientHistory,
         searchConsolidatedConsignments,
-        simularAbono
+        simularAbono,
+        cerrarPantalla,
+        filtrarMovimientos,
+        abrirNoReportadas,
+        filtrarNoReportadas
     };
 
     // Acceso directo desde otros módulos: abre la vista CXC y muestra el detalle
