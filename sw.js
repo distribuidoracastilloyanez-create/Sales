@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v203'; // v203: CXC: estado de cuenta a pantalla completa (estilo corporativo), Transferencias No Reportadas, conciliación de meses anteriores (varios archivos a la vez); incluye v200-v202
+const CACHE_NAME = 'ventas-app-cache-v204'; // v204: CXC: No Reportadas lista el mes completo (más recientes primero) con filtro solo por mes; carga de CXC, conciliación y tasas BCV bloqueadas para no administradores; incluye v200-v203
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
