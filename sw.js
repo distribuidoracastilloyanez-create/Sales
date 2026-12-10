@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v206'; // v206: CXC: protección por fecha al cargar el CXC y la conciliación (avisa si el archivo es más viejo que lo cargado); incluye v200-v205
+const CACHE_NAME = 'ventas-app-cache-v207'; // v207: CXC: vista de la Conciliación Bancaria completa (todas las transferencias, filtro No reportadas, búsqueda por cliente o monto); incluye v200-v206
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
