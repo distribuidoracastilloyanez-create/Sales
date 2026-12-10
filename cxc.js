@@ -117,16 +117,16 @@
                         <input type="file" id="fileInput" accept=".pdf, .xlsx, .xls" class="hidden">
                         <button id="updateConciliacionBtn" class="flex-1 px-3 py-2 text-white rounded-md shadow hover:opacity-90 text-xs font-semibold flex items-center justify-center gap-1 transition" style="background:#1C6B4A" title="Cargar la conciliación bancaria del mes (PDF o Excel) para mostrar los Bs exactos de cada transferencia">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                            Conciliación
+                            Cargar Conciliación
                         </button>
                         <input type="file" id="conciliacionInput" accept=".pdf, .xlsx, .xls" multiple class="hidden">
                     </div>
                     ` : ''}
 
-                    <button id="noReportadasBtn" class="mb-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 border border-amber-300 bg-amber-50 text-amber-900 active:bg-amber-100 transition" title="Buscar transferencias que llegaron al banco sin cliente identificado">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
-                        Transferencias No Reportadas
-                        <span id="noReportadasCount" class="hidden min-w-[1.5rem] px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold leading-none"></span>
+                    <button id="noReportadasBtn" class="mb-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 border border-slate-300 bg-white text-[#16305C] shadow-sm active:bg-slate-50 transition" title="Ver todas las transferencias recibidas según la conciliación bancaria">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M5 10V20m4-10v10m6-10v10m4-10v10M3 20h18M12 3l9 5H3l9-5z"/></svg>
+                        Conciliación Bancaria
+                        <span id="noReportadasCount" class="hidden px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[11px] font-bold leading-none"></span>
                     </button>
 
                     <div class="mb-4 relative">
@@ -143,7 +143,7 @@
         `;
 
         document.getElementById('backToMenuBtn').addEventListener('click', _showMainMenu);
-        document.getElementById('noReportadasBtn').addEventListener('click', abrirNoReportadas);
+        document.getElementById('noReportadasBtn').addEventListener('click', () => abrirConciliacion('todas'));
         _actualizarBotonNoReportadas();
 
         // Mostrar la tasa BCV de hoy bajo el título + clic abre el calendario (solo lectura)
@@ -697,7 +697,7 @@
                     ${descartadasTot ? `<br><span class="text-red-600">${descartadasTot} línea(s) no se pudieron leer y se omitieron.</span>` : ''}
                     ${sinDatos.length ? `<br><span class="text-red-600">Sin transferencias: ${sinDatos.join(', ')}</span>` : ''}</p>
                     <p class="mt-2">Cruzadas con una transferencia del CXC: <b class="text-green-700">${resumen.usadas}</b></p>
-                    <p>No reportadas (en amarillo): <b class="text-amber-700">${noRep}</b> — se consultan en el botón <b>No Reportadas</b>.</p>
+                    <p>No reportadas (en amarillo): <b class="text-amber-700">${noRep}</b> — se consultan en <b>Conciliación Bancaria</b> → No reportadas.</p>
                     <p>Transferencias del CXC del período sin pareja en la conciliación: <b class="${resumen.filasSin.length ? 'text-amber-700' : ''}">${resumen.filasSin.length}</b></p>
                     ${resumen.filasSin.length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-amber-50">${resumen.filasSin.map(x => `${x.fecha} · ${x.cliente} · $${x.monto.toFixed(2)}`).join('<br>')}</div>` : ''}
                     <p class="mt-2">Transferencias con cliente que no aparecen en el CXC: <b>${resumen.concSin.filter(r => !_esNoReportada(r)).length}</b></p>
@@ -1434,12 +1434,14 @@
         cont.scrollTop = 0;
     }
 
-    // ───────────────────────────── NO REPORTADAS ─────────────────────────────
-    // Transferencias de la conciliación marcadas en amarillo ("NO REPORTADA"):
-    // llegaron al banco pero nadie dijo de qué cliente son. Si un cliente asegura
-    // que pagó y su pago no aparece en el CXC, aquí se busca por día, banco y monto.
+    // ───────────────────────── CONCILIACIÓN BANCARIA ─────────────────────────
+    // Vista de la conciliación completa del mes, con las mismas columnas del PDF
+    // (fecha, cliente, banco, monto Bs, tasa BCV, dólar). Las transferencias
+    // "NO REPORTADA" (amarillas en el PDF) se resaltan igual y se pueden ver
+    // solas con el filtro "No reportadas". Si un cliente asegura que pagó y su
+    // pago no aparece en el CXC, aquí se ubica por día, banco y monto.
 
-    // Mismas filas que usa el cruce (así se sabe si alguna ya quedó asociada).
+    // Mismas filas que usa el cruce (así se sabe cuáles ya quedaron asociadas al CXC).
     const _noReportadas = () => _obtenerMapaConciliacion().conc.filter(_esNoReportada);
 
     function _actualizarBotonNoReportadas() {
@@ -1449,90 +1451,153 @@
         const meses = Object.keys(_conciliacionPorMes).sort();
         const ultimo = meses[meses.length - 1];
         const n = ultimo ? (_conciliacionPorMes[ultimo] || []).filter(_esNoReportada).length : 0;
-        b.textContent = n ? String(n) : '';
+        b.textContent = n ? `${n} no reportada${n === 1 ? '' : 's'}` : '';
         b.classList.toggle('hidden', !n);
     }
 
-    function abrirNoReportadas() {
+    // Abreviatura del banco para que la tabla quepa en el teléfono
+    const _BANCOS_CORTOS = { MERCANTIL: 'MERC', VENEZUELA: 'BDV', BANESCO: 'BANE', PROVINCIAL: 'PROV', BNC: 'BNC', BICENTENARIO: 'BICE', TESORO: 'TESO', EXTERIOR: 'EXTE', BANCAMIGA: 'BAMI', SOFITASA: 'SOFI', PLAZA: 'PLAZ', CARONI: 'CARO', ACTIVO: 'ACTI' };
+    const _bancoCorto = (b) => _BANCOS_CORTOS[b] || (b || '—').slice(0, 4);
+
+    let _concFiltro = 'todas';
+
+    function abrirConciliacion(filtroInicial) {
+        _concFiltro = filtroInicial === 'noreport' ? 'noreport' : 'todas';
         const meses = Object.keys(_conciliacionPorMes).sort().reverse();   // más reciente primero
         const ultimaFecha = _obtenerMapaConciliacion().conc.reduce((m, r) => r.ms > m ? r.ms : m, 0);
         const sub = meses.length
-            ? `Según la conciliación bancaria${ultimaFecha ? ` · actualizada al ${_fmtFecha(new Date(ultimaFecha))}` : ''}`
+            ? `Transferencias recibidas${ultimaFecha ? ` · actualizada al ${_fmtFecha(new Date(ultimaFecha))}` : ''}`
             : 'Aún no se ha cargado ninguna conciliación bancaria';
-        const nPorMes = (m) => (_conciliacionPorMes[m] || []).filter(_esNoReportada).length;
+        const nPorMes = (m) => (_conciliacionPorMes[m] || []).length;
+        const segmento = (clave, texto) => `
+            <button data-filtro="${clave}" onclick="window.cxcModule.cambiarFiltroConciliacion('${clave}')"
+                class="conc-filtro flex-1 py-1.5 text-xs font-semibold rounded-lg transition">${texto} <span class="conc-cuenta opacity-60" data-cuenta="${clave}"></span></button>`;
 
         _abrirPantalla(`
             <div class="shrink-0 text-white" style="background:${_AZUL};padding-top:env(safe-area-inset-top)">
                 <div class="flex items-center gap-2 px-2 py-2">
                     <button onclick="window.cxcModule.cerrarPantalla()" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Volver">${_icono.atras}</button>
                     <div class="flex-1 min-w-0">
-                        <h2 class="text-base font-bold leading-tight">Transferencias No Reportadas</h2>
+                        <h2 class="text-base font-bold leading-tight">Conciliación Bancaria</h2>
                         <p class="text-[11px] text-blue-100/80 truncate">${sub}</p>
                     </div>
                 </div>
             </div>
+            ${meses.length ? `
             <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2.5">
-                ${meses.length ? `
-                <div class="flex items-center gap-2 max-w-3xl mx-auto">
-                    <label for="nrMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
-                    <select id="nrMes" onchange="window.cxcModule.filtrarNoReportadas()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white capitalize">
-                        ${meses.map(m => `<option value="${m}">${_nombreMes(m)} (${nPorMes(m)})</option>`).join('')}
-                    </select>
+                <div class="max-w-4xl mx-auto space-y-2">
+                    <div class="flex items-center gap-2">
+                        <label for="concMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
+                        <select id="concMes" onchange="window.cxcModule.filtrarConciliacion()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white">
+                            ${meses.map(m => `<option value="${m}">${_nombreMes(m).replace(/^./, c => c.toUpperCase())} (${nPorMes(m)})</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="flex gap-1 bg-slate-100 rounded-xl p-1">
+                        ${segmento('todas', 'Todas')}${segmento('noreport', 'No reportadas')}
+                    </div>
+                    <div class="relative">
+                        <input type="search" id="concBuscar" oninput="window.cxcModule.filtrarConciliacion()" placeholder="Buscar cliente o monto..."
+                            class="w-full text-base border border-slate-300 rounded-lg pl-9 pr-3 py-2 outline-none focus:ring-2 focus:ring-blue-300">
+                        <span class="absolute left-3 top-2.5 text-slate-400">${_icono.lupa}</span>
+                    </div>
+                    <p id="concConteo" class="text-xs text-slate-500"></p>
                 </div>
-                <p id="nrConteo" class="text-xs text-slate-500 mt-2 max-w-3xl mx-auto"></p>` : ''}
-            </div>
-            <div id="nrLista" class="flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
+            </div>` : ''}
+            <div id="concLista" class="flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
         `);
-        filtrarNoReportadas();
+        cambiarFiltroConciliacion(_concFiltro);
     }
 
-    // Lista las no reportadas del mes elegido, de la más reciente a la más antigua.
-    function filtrarNoReportadas() {
-        const cont = document.getElementById('nrLista');
+    function cambiarFiltroConciliacion(filtro) {
+        _concFiltro = filtro;
+        document.querySelectorAll('#cxcPantalla .conc-filtro').forEach(b => {
+            const activo = b.dataset.filtro === filtro;
+            b.classList.toggle('bg-white', activo); b.classList.toggle('text-slate-900', activo); b.classList.toggle('shadow-sm', activo);
+            b.classList.toggle('text-slate-500', !activo);
+            b.classList.toggle('text-amber-800', !activo && b.dataset.filtro === 'noreport');
+        });
+        filtrarConciliacion();
+    }
+
+    // Lista las transferencias del mes elegido, de la más reciente a la más antigua.
+    function filtrarConciliacion() {
+        const cont = document.getElementById('concLista');
         if (!cont) return;
         if (!Object.keys(_conciliacionPorMes).length) {
             cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Todavía no hay conciliación bancaria cargada. Un administrador debe cargarla con el botón <b>Conciliación</b>.</div>`;
             return;
         }
-        const mes = document.getElementById('nrMes').value;     // aaaa-mm
-        const lista = _noReportadas()
+        const mes = document.getElementById('concMes').value;     // aaaa-mm
+        const buscar = (document.getElementById('concBuscar').value || '').trim();
+        const delMes = _obtenerMapaConciliacion().conc
             .filter(r => _mesClave(new Date(r.ms)) === mes)
-            .sort((a, b) => (b.ms - a.ms) || (b.bs - a.bs));
+            .sort((a, b) => (b.ms - a.ms));
+        // Contadores de los filtros (sobre el mes completo)
+        const nNoRep = delMes.filter(_esNoReportada).length;
+        document.querySelectorAll('#cxcPantalla .conc-cuenta').forEach(s => {
+            s.textContent = s.dataset.cuenta === 'noreport' ? nNoRep : delMes.length;
+        });
+
+        let lista = _concFiltro === 'noreport' ? delMes.filter(_esNoReportada) : delMes;
+        if (buscar) {
+            // Busca por cliente o por monto (Bs o $), aceptando "1.138,04", "1138,04" o "1138.04"
+            const texto = normalizeStr(buscar);
+            const num = _numeroVE(buscar);
+            const digitos = buscar.replace(/[^\d]/g, '');
+            lista = lista.filter(r =>
+                normalizeStr(r.c).includes(texto) ||
+                (!isNaN(num) && num > 0 && (Math.abs(r.bs - num) <= 1 || Math.abs(r.u - num) <= 0.02)) ||
+                (digitos.length >= 3 && (String(Math.round(r.bs * 100)).includes(digitos) || String(Math.round(r.u * 100)).includes(digitos))));
+        }
+
         const asignadas = _obtenerMapaConciliacion().asignadaA;
         const total = lista.reduce((s, r) => s + r.bs, 0);
         const totalUsd = lista.reduce((s, r) => s + r.u, 0);
-        document.getElementById('nrConteo').innerHTML = lista.length
+        document.getElementById('concConteo').innerHTML = lista.length
             ? `<b>${lista.length}</b> transferencia(s) · Bs. ${_fmtBs(total)} · $${_fmtUSD(totalUsd)}`
             : '';
         if (!lista.length) {
-            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">No hay transferencias no reportadas en ${_nombreMes(mes)}.</div>`;
+            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">${buscar
+                ? 'Ninguna transferencia coincide con la búsqueda.'
+                : (_concFiltro === 'noreport' ? `No hay transferencias no reportadas en ${_nombreMes(mes)}.` : `No hay transferencias en ${_nombreMes(mes)}.`)}</div>`;
             return;
         }
-        // Tabla al estilo de la conciliación bancaria (PDF): una fila por transferencia.
-        // En el teléfono: letra y márgenes más pequeños y fecha sin año (el mes ya
-        // está elegido arriba), para que las cinco columnas quepan sin desplazar.
-        const th = 'px-1.5 sm:px-2 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-wide text-white whitespace-nowrap';
-        const td = 'px-1.5 sm:px-2 py-2 text-[11px] sm:text-sm tabular-nums whitespace-nowrap';
+
+        // Tabla al estilo del PDF. En el teléfono: letra y márgenes más pequeños,
+        // fecha sin año (el mes ya está elegido), banco abreviado y el cliente
+        // encima de la fecha, para que todo quepa sin desplazar de lado.
+        const th = 'px-1 sm:px-2 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-wide text-white whitespace-nowrap';
+        const td = 'px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm tabular-nums whitespace-nowrap';
+        const MAX = 600;
         let filasHTML = '';
-        lista.forEach((r, k) => {
+        lista.slice(0, MAX).forEach(r => {
             const f = new Date(r.ms);
+            const noRep = _esNoReportada(r);
             const asig = asignadas.get(r);
+            const fecha = `<span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}<span class="hidden sm:inline">/${f.getFullYear()}</span>`;
+            const marca = asig && !noRep ? `<span class="text-emerald-600 font-bold" title="Cruzada con el CXC: ${asig.cliente} (${asig.fecha})">✓</span> ` : '';
+            const cliente = noRep ? '<span class="font-bold text-amber-800">NO REPORTADA</span>' : `${marca}${r.c}`;
             filasHTML += `
-                <tr class="${k % 2 ? 'bg-amber-50' : 'bg-amber-100/60'} border-b border-amber-200/70">
-                    <td class="${td} text-slate-700"><span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}<span class="hidden sm:inline">/${f.getFullYear()}</span></td>
-                    <td class="${td} text-slate-700 font-semibold">${r.b || '—'}</td>
+                <tr class="${noRep ? 'bg-amber-100' : 'bg-white even:bg-slate-50'} border-b ${noRep ? 'border-amber-200' : 'border-slate-100'}">
+                    <td class="${td} text-slate-600 hidden sm:table-cell">${fecha}</td>
+                    <td class="px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm text-slate-800 max-w-[7.5rem] sm:max-w-[16rem]">
+                        <div class="truncate font-semibold" title="${(r.c || '').replace(/"/g, '&quot;')}">${cliente}</div>
+                        <div class="sm:hidden text-[10px] text-slate-500 tabular-nums">${fecha}</div>
+                    </td>
+                    <td class="${td} text-slate-700 font-semibold"><span class="sm:hidden">${_bancoCorto(r.b)}</span><span class="hidden sm:inline">${r.b || '—'}</span></td>
                     <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}</td>
                     <td class="${td} text-right text-slate-600">${_fmtTasa(r.t)}</td>
                     <td class="${td} text-right font-semibold text-slate-900">${_fmtUSD(r.u)}</td>
                 </tr>
-                ${asig ? `<tr class="bg-blue-50 border-b border-blue-100"><td colspan="5" class="px-2 py-1 text-[11px] text-blue-800">↳ Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</td></tr>` : ''}`;
+                ${asig && noRep ? `<tr class="bg-blue-50 border-b border-blue-100"><td colspan="6" class="px-2 py-1 text-[11px] text-blue-800">↳ Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</td></tr>` : ''}`;
         });
-        const html = `
-            <div class="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        cont.innerHTML = `
+            <div class="max-w-4xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
                 <table class="w-full border-collapse">
                     <thead class="sticky top-0 z-10" style="background:${_AZUL}">
                         <tr>
-                            <th class="${th} text-left">Fecha</th>
+                            <th class="${th} text-left hidden sm:table-cell">Fecha</th>
+                            <th class="${th} text-left">Cliente</th>
                             <th class="${th} text-left">Banco</th>
                             <th class="${th} text-right"><span class="sm:hidden">Bs.S</span><span class="hidden sm:inline">Monto Bs.S</span></th>
                             <th class="${th} text-right"><span class="sm:hidden">Tasa</span><span class="hidden sm:inline">Tasa BCV</span></th>
@@ -1542,6 +1607,7 @@
                     <tbody>${filasHTML}</tbody>
                     <tfoot>
                         <tr class="bg-slate-100 border-t-2 border-slate-300">
+                            <td class="${td} font-bold text-slate-700 hidden sm:table-cell"></td>
                             <td colspan="2" class="${td} font-bold text-slate-700">TOTAL <span class="font-semibold text-slate-500">(${lista.length})</span></td>
                             <td class="${td} text-right font-extrabold text-slate-900">${_fmtBs(total)}</td>
                             <td class="${td}"></td>
@@ -1549,8 +1615,8 @@
                         </tr>
                     </tfoot>
                 </table>
-            </div>`;
-        cont.innerHTML = html;
+            </div>
+            ${lista.length > MAX ? `<p class="text-center text-xs text-slate-500 py-2">Se muestran ${MAX} de ${lista.length}. Use la búsqueda para acotar (el total sí incluye todas).</p>` : ''}`;
     }
 
     // HELPER: Normalizador estricto para comparar textos ignorando acentos y mayúsculas
@@ -2843,8 +2909,10 @@
         simularAbono,
         cerrarPantalla,
         filtrarMovimientos,
-        abrirNoReportadas,
-        filtrarNoReportadas
+        abrirConciliacion,
+        abrirNoReportadas: () => abrirConciliacion('noreport'),
+        cambiarFiltroConciliacion,
+        filtrarConciliacion
     };
 
     // Acceso directo desde otros módulos: abre la vista CXC y muestra el detalle
