@@ -208,7 +208,8 @@
 
     async function showTasasBCVManagementView(opciones) {
         opciones = opciones || {};
-        _calSoloLectura = !!opciones.soloLectura;
+        // Registrar o editar tasas es solo de administradores, venga de donde venga la llamada.
+        _calSoloLectura = !!opciones.soloLectura || !window.esAdmin();
         _calVolverFn = opciones.volver || null;
         const hoy = new Date();
         _calYear  = hoy.getFullYear();
@@ -626,6 +627,7 @@
         const files = Array.from((event.target.files) || []);
         event.target.value = '';
         if (!files.length) return;
+        if (!window.esAdmin()) { _showModal('Acceso denegado', 'Solo un administrador puede cargar la conciliación bancaria.'); return; }
         try {
             // Se pueden elegir VARIOS archivos (p. ej. los meses anteriores de una vez).
             // Cada mes se guarda aparte. Si dos archivos traen el mismo mes, se queda
@@ -1431,13 +1433,12 @@
     }
 
     function abrirNoReportadas() {
-        const lista = _noReportadas();
-        const meses = Object.keys(_conciliacionPorMes).sort();
-        const bancos = [...new Set(lista.map(r => r.b).filter(Boolean))].sort();
+        const meses = Object.keys(_conciliacionPorMes).sort().reverse();   // más reciente primero
         const ultimaFecha = _obtenerMapaConciliacion().conc.reduce((m, r) => r.ms > m ? r.ms : m, 0);
         const sub = meses.length
-            ? `Conciliación: ${meses.map(_nombreMes).join(', ')}${ultimaFecha ? ` · hasta ${_fmtFecha(new Date(ultimaFecha))}` : ''}`
+            ? `Según la conciliación bancaria${ultimaFecha ? ` · actualizada al ${_fmtFecha(new Date(ultimaFecha))}` : ''}`
             : 'Aún no se ha cargado ninguna conciliación bancaria';
+        const nPorMes = (m) => (_conciliacionPorMes[m] || []).filter(_esNoReportada).length;
 
         _abrirPantalla(`
             <div class="shrink-0 text-white" style="background:${_AZUL};padding-top:env(safe-area-inset-top)">
@@ -1449,112 +1450,64 @@
                     </div>
                 </div>
             </div>
-            <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-3 space-y-2">
-                <div class="grid grid-cols-2 gap-2">
-                    <label class="block">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Fecha del pago</span>
-                        <input type="date" id="nrFecha" oninput="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
-                    </label>
-                    <label class="block">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Buscar en</span>
-                        <select id="nrRango" onchange="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
-                            <option value="0">Solo ese día</option>
-                            <option value="2" selected>± 2 días</option>
-                            <option value="5">± 5 días</option>
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Banco</span>
-                        <select id="nrBanco" onchange="window.cxcModule.filtrarNoReportadas()" class="mt-0.5 w-full text-base border border-slate-300 rounded-lg px-2 py-2 bg-white">
-                            <option value="">Todos</option>
-                            ${bancos.map(b => `<option value="${b}">${b.charAt(0) + b.slice(1).toLowerCase()}</option>`).join('')}
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Monto</span>
-                        <div class="mt-0.5 flex rounded-lg border border-slate-300 overflow-hidden bg-white">
-                            <input type="text" id="nrMonto" inputmode="decimal" placeholder="0,00" oninput="window.cxcModule.filtrarNoReportadas()" class="flex-1 min-w-0 text-base px-2 py-2 outline-none">
-                            <select id="nrMoneda" onchange="window.cxcModule.filtrarNoReportadas()" class="text-sm font-bold bg-slate-100 px-1.5 outline-none">
-                                <option value="bs">Bs</option><option value="usd">$</option>
-                            </select>
-                        </div>
-                    </label>
+            <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2.5">
+                ${meses.length ? `
+                <div class="flex items-center gap-2">
+                    <label for="nrMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
+                    <select id="nrMes" onchange="window.cxcModule.filtrarNoReportadas()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white capitalize">
+                        ${meses.map(m => `<option value="${m}">${_nombreMes(m)} (${nPorMes(m)})</option>`).join('')}
+                    </select>
                 </div>
-                <div class="flex items-center justify-between">
-                    <p id="nrConteo" class="text-xs text-slate-500"></p>
-                    <button onclick="['nrFecha','nrMonto'].forEach(i=>document.getElementById(i).value='');document.getElementById('nrBanco').value='';window.cxcModule.filtrarNoReportadas()" class="text-xs font-semibold text-blue-700 px-2 py-1">Limpiar filtros</button>
-                </div>
+                <p id="nrConteo" class="text-xs text-slate-500 mt-2"></p>` : ''}
             </div>
             <div id="nrLista" class="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
         `);
         filtrarNoReportadas();
     }
 
+    // Lista las no reportadas del mes elegido, de la más reciente a la más antigua.
     function filtrarNoReportadas() {
         const cont = document.getElementById('nrLista');
         if (!cont) return;
-        const fechaVal = document.getElementById('nrFecha').value;     // aaaa-mm-dd
-        const rango = +document.getElementById('nrRango').value || 0;
-        const banco = document.getElementById('nrBanco').value;
-        const montoTxt = document.getElementById('nrMonto').value.trim();
-        const moneda = document.getElementById('nrMoneda').value;
-        const monto = montoTxt ? _numeroVE(montoTxt) : NaN;
-        const DIA = 86400000;
-
-        let lista = _noReportadas();
-        if (fechaVal) {
-            const [a, m, d] = fechaVal.split('-').map(Number);
-            const base = new Date(a, m - 1, d).getTime();
-            lista = lista.filter(r => Math.abs(r.ms - base) <= rango * DIA + 1000);
-        }
-        if (banco) lista = lista.filter(r => r.b === banco);
-
-        const asignadas = _obtenerMapaConciliacion().asignadaA;
-        const conMonto = !isNaN(monto) && monto > 0;
-        const tolerancia = moneda === 'bs' ? 1 : 0.02;
-        lista.forEach(r => {
-            r._dif = conMonto ? Math.abs((moneda === 'bs' ? r.bs : r.u) - monto) : 0;
-            r._coincide = conMonto && r._dif <= tolerancia;
-            r._cerca = conMonto && !r._coincide && r._dif <= Math.max(tolerancia * 5, monto * 0.03);
-        });
-        if (conMonto) lista = lista.filter(r => r._coincide || r._cerca);
-        lista.sort((a, b) => conMonto ? (a._dif - b._dif) || (b.ms - a.ms) : (b.ms - a.ms) || (b.bs - a.bs));
-
-        const total = lista.reduce((s, r) => s + r.bs, 0);
-        document.getElementById('nrConteo').innerHTML = `<b>${lista.length}</b> transferencia(s)${lista.length ? ` · Bs. ${_fmtBs(total)}` : ''}`;
-
         if (!Object.keys(_conciliacionPorMes).length) {
-            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Todavía no hay conciliación bancaria cargada. Un administrador debe cargarla con el botón <b>Conciliación Bancaria</b>.</div>`;
+            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Todavía no hay conciliación bancaria cargada. Un administrador debe cargarla con el botón <b>Conciliación</b>.</div>`;
             return;
         }
+        const mes = document.getElementById('nrMes').value;     // aaaa-mm
+        const lista = _noReportadas()
+            .filter(r => _mesClave(new Date(r.ms)) === mes)
+            .sort((a, b) => (b.ms - a.ms) || (b.bs - a.bs));
+        const asignadas = _obtenerMapaConciliacion().asignadaA;
+        const total = lista.reduce((s, r) => s + r.bs, 0);
+        const totalUsd = lista.reduce((s, r) => s + r.u, 0);
+        document.getElementById('nrConteo').innerHTML = lista.length
+            ? `<b>${lista.length}</b> transferencia(s) · Bs. ${_fmtBs(total)} · $${_fmtUSD(totalUsd)}`
+            : '';
         if (!lista.length) {
-            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">${conMonto || fechaVal || banco
-                ? 'No hay transferencias no reportadas que coincidan con la búsqueda.'
-                : 'No hay transferencias no reportadas en la conciliación cargada.'}</div>`;
+            cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">No hay transferencias no reportadas en ${_nombreMes(mes)}.</div>`;
             return;
         }
-        cont.innerHTML = lista.slice(0, 300).map(r => {
+        let html = '', diaActual = null;
+        lista.forEach(r => {
             const f = new Date(r.ms);
+            if (r.f !== diaActual) {
+                diaActual = r.f;
+                html += `<p class="pt-2 px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">${_DIAS_ES[f.getDay()]} ${_fmtFecha(f)}</p>`;
+            }
             const asig = asignadas.get(r);
-            const insignia = r._coincide
-                ? '<span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white rounded px-1.5 py-0.5">Coincide</span>'
-                : (r._cerca ? `<span class="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 rounded px-1.5 py-0.5">Δ ${moneda === 'bs' ? 'Bs. ' + _fmtBs(r._dif) : '$' + r._dif.toFixed(2)}</span>` : '');
-            return `
-                <div class="bg-white rounded-xl border ${r._coincide ? 'border-emerald-400 ring-1 ring-emerald-300' : 'border-slate-200'} px-3 py-2.5 shadow-sm">
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                            <p class="text-xs font-semibold text-slate-500">${_DIAS_ES[f.getDay()]} ${_fmtFecha(f)}</p>
-                            <span class="inline-block mt-1 text-[10px] font-bold tracking-wider rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">${r.b || 'BANCO'}</span>
-                            ${insignia}
-                        </div>
+            html += `
+                <div class="bg-white rounded-xl border border-slate-200 px-3 py-2.5 shadow-sm">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold tracking-wider rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">${r.b || 'BANCO'}</span>
                         <div class="text-right">
                             <p class="text-lg font-extrabold tabular-nums text-slate-900 leading-tight">Bs. ${_fmtBs(r.bs)}</p>
-                            <p class="text-xs text-slate-500 tabular-nums">$${r.u.toFixed(2)} · tasa ${_fmtTasa(r.t)}</p>
+                            <p class="text-xs text-slate-500 tabular-nums">$${_fmtUSD(r.u)} · tasa ${_fmtTasa(r.t)}</p>
                         </div>
                     </div>
                     ${asig ? `<p class="mt-1.5 text-[11px] text-blue-800 bg-blue-50 rounded px-2 py-1">Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</p>` : ''}
                 </div>`;
-        }).join('') + (lista.length > 300 ? `<p class="text-center text-xs text-slate-500 py-2">Se muestran 300 de ${lista.length}. Use los filtros para acotar.</p>` : '');
+        });
+        cont.innerHTML = html;
     }
 
     // HELPER: Normalizador estricto para comparar textos ignorando acentos y mayúsculas
@@ -2397,6 +2350,7 @@
     async function handleFileUpload(event) {
         const file = event.target.files[0];
         if (!file) return;
+        if (!window.esAdmin()) { event.target.value = ''; _showModal('Acceso denegado', 'Solo un administrador puede cargar el CXC.'); return; }
         // PDF original del CXC: se lee directo, sin convertirlo a Excel.
         if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
             event.target.value = '';
