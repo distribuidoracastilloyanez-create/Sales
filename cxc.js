@@ -1452,15 +1452,15 @@
             </div>
             <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2.5">
                 ${meses.length ? `
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 max-w-3xl mx-auto">
                     <label for="nrMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
                     <select id="nrMes" onchange="window.cxcModule.filtrarNoReportadas()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white capitalize">
                         ${meses.map(m => `<option value="${m}">${_nombreMes(m)} (${nPorMes(m)})</option>`).join('')}
                     </select>
                 </div>
-                <p id="nrConteo" class="text-xs text-slate-500 mt-2"></p>` : ''}
+                <p id="nrConteo" class="text-xs text-slate-500 mt-2 max-w-3xl mx-auto"></p>` : ''}
             </div>
-            <div id="nrLista" class="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
+            <div id="nrLista" class="flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4" style="padding-bottom:calc(0.75rem + env(safe-area-inset-bottom))"></div>
         `);
         filtrarNoReportadas();
     }
@@ -1487,26 +1487,48 @@
             cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">No hay transferencias no reportadas en ${_nombreMes(mes)}.</div>`;
             return;
         }
-        let html = '', diaActual = null;
-        lista.forEach(r => {
+        // Tabla al estilo de la conciliación bancaria (PDF): una fila por transferencia.
+        // En el teléfono: letra y márgenes más pequeños y fecha sin año (el mes ya
+        // está elegido arriba), para que las cinco columnas quepan sin desplazar.
+        const th = 'px-1.5 sm:px-2 py-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-wide text-white whitespace-nowrap';
+        const td = 'px-1.5 sm:px-2 py-2 text-[11px] sm:text-sm tabular-nums whitespace-nowrap';
+        let filasHTML = '';
+        lista.forEach((r, k) => {
             const f = new Date(r.ms);
-            if (r.f !== diaActual) {
-                diaActual = r.f;
-                html += `<p class="pt-2 px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">${_DIAS_ES[f.getDay()]} ${_fmtFecha(f)}</p>`;
-            }
             const asig = asignadas.get(r);
-            html += `
-                <div class="bg-white rounded-xl border border-slate-200 px-3 py-2.5 shadow-sm">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-[11px] font-bold tracking-wider rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">${r.b || 'BANCO'}</span>
-                        <div class="text-right">
-                            <p class="text-lg font-extrabold tabular-nums text-slate-900 leading-tight">Bs. ${_fmtBs(r.bs)}</p>
-                            <p class="text-xs text-slate-500 tabular-nums">$${_fmtUSD(r.u)} · tasa ${_fmtTasa(r.t)}</p>
-                        </div>
-                    </div>
-                    ${asig ? `<p class="mt-1.5 text-[11px] text-blue-800 bg-blue-50 rounded px-2 py-1">Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</p>` : ''}
-                </div>`;
+            filasHTML += `
+                <tr class="${k % 2 ? 'bg-amber-50' : 'bg-amber-100/60'} border-b border-amber-200/70">
+                    <td class="${td} text-slate-700"><span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}<span class="hidden sm:inline">/${f.getFullYear()}</span></td>
+                    <td class="${td} text-slate-700 font-semibold">${r.b || '—'}</td>
+                    <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}</td>
+                    <td class="${td} text-right text-slate-600">${_fmtTasa(r.t)}</td>
+                    <td class="${td} text-right font-semibold text-slate-900">${_fmtUSD(r.u)}</td>
+                </tr>
+                ${asig ? `<tr class="bg-blue-50 border-b border-blue-100"><td colspan="5" class="px-2 py-1 text-[11px] text-blue-800">↳ Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</td></tr>` : ''}`;
         });
+        const html = `
+            <div class="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+                <table class="w-full border-collapse">
+                    <thead class="sticky top-0 z-10" style="background:${_AZUL}">
+                        <tr>
+                            <th class="${th} text-left">Fecha</th>
+                            <th class="${th} text-left">Banco</th>
+                            <th class="${th} text-right"><span class="sm:hidden">Bs.S</span><span class="hidden sm:inline">Monto Bs.S</span></th>
+                            <th class="${th} text-right"><span class="sm:hidden">Tasa</span><span class="hidden sm:inline">Tasa BCV</span></th>
+                            <th class="${th} text-right">Dólar</th>
+                        </tr>
+                    </thead>
+                    <tbody>${filasHTML}</tbody>
+                    <tfoot>
+                        <tr class="bg-slate-100 border-t-2 border-slate-300">
+                            <td colspan="2" class="${td} font-bold text-slate-700">TOTAL <span class="font-semibold text-slate-500">(${lista.length})</span></td>
+                            <td class="${td} text-right font-extrabold text-slate-900">${_fmtBs(total)}</td>
+                            <td class="${td}"></td>
+                            <td class="${td} text-right font-extrabold text-slate-900">${_fmtUSD(totalUsd)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>`;
         cont.innerHTML = html;
     }
 
