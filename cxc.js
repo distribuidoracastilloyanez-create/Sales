@@ -657,6 +657,21 @@
                 _showModal('Sin datos', 'No se encontraron transferencias en el archivo. Debe ser la conciliación bancaria (PDF original o su Excel) con las columnas FECHA, CLIENTE, BANCO, MONTO, TASA y DÓLAR.');
                 return;
             }
+            // Protección por fecha: si para algún mes el archivo llega a una fecha
+            // anterior a la que ya está guardada, se pide confirmación.
+            const hastaDe = (rows) => (rows || []).reduce((m, r) => Math.max(m, _msDeFecha(r.f) || 0), 0);
+            const masViejos = meses
+                .map(m => ({ mes: m, nuevo: hastaDe(porMes[m].rows), actual: hastaDe(_conciliacionPorMes[m]) }))
+                .filter(x => x.actual && x.nuevo < x.actual);
+            if (masViejos.length) {
+                const ok = await _confirmar('Archivo más viejo',
+                    `<div class="text-left text-sm">${masViejos.map(x =>
+                        `<p class="mb-1"><b class="capitalize">${_nombreMes(x.mes)}</b>: el archivo llega hasta el <b>${_fmtFecha(new Date(x.nuevo))}</b>, ` +
+                        `pero el sistema ya tiene hasta el <b class="text-green-700">${_fmtFecha(new Date(x.actual))}</b>.</p>`).join('')}` +
+                    `<p class="mt-2">Si continúas, se pierden del sistema las transferencias posteriores hasta que vuelvas a cargar el archivo más reciente.</p></div>`,
+                    'Reemplazar de todas formas');
+                if (!ok) { _showModal('Carga cancelada', 'No se hizo ningún cambio. El sistema conserva la conciliación más reciente.'); return; }
+            }
             _showModal('Guardando', `Guardando ${meses.length} mes(es) de conciliación...`, null, '', null, false);
             const ahora = Date.now();
             const indice = {};
@@ -962,10 +977,16 @@
             return isNaN(n) ? 0 : n;
         };
 
+        let fechaArchivo = null;
         for (let p = 1; p <= pdf.numPages; p++) {
             if (alAvanzar && p % 20 === 0) alAvanzar(p, pdf.numPages);
             const filas = await _filasPaginaPdf(await pdf.getPage(p));
             if (!filas.length) continue;
+            // La fecha del CXC va arriba en la primera página (junto a "FACTURA").
+            if (!fechaArchivo) {
+                const it = filas.slice(0, 6).flatMap(f => f.items).find(i => esFecha(i.s));
+                if (it) fechaArchivo = _msDeFecha(it.s);
+            }
 
             let filaCliente = filas.find(f => f.items[0].s.toUpperCase() === 'CLIENTE' && f.items.length > 1 && f.items[0].x < 90);
             // A veces en el PDF original la celda "CLIENTE" sale dañada (p. ej. "3/7/1900"
@@ -1040,20 +1061,20 @@
                 }
             });
         }
-        return { allClients, hojasSinNombre };
+        return { allClients, hojasSinNombre, fechaArchivo };
     }
 
     async function _subirCxcDesdePdf(file) {
         _showModal('Procesando', 'Leyendo el PDF del CXC... (puede tardar un poco)', null, '', null, false);
         const buffer = await file.arrayBuffer();
-        const { allClients, hojasSinNombre } = await _clientesDesdePdf(buffer, (p, n) => {
+        const { allClients, hojasSinNombre, fechaArchivo } = await _clientesDesdePdf(buffer, (p, n) => {
             _showModal('Procesando', `Leyendo el PDF del CXC... página ${p} de ${n}`, null, '', null, false);
         });
         if (!allClients.length) {
             _showModal('Error', 'No se encontraron clientes en el PDF. Verifique que sea el CXC original (con páginas CLIENTE / NOMBRE / TOTALES).');
             return;
         }
-        await uploadCXCToFirebase(allClients, hojasSinNombre);
+        await uploadCXCToFirebase(allClients, hojasSinNombre, fechaArchivo);
     }
 
     // --- SINCRONIZACIÓN Y CARGA DE DATOS ---
@@ -2645,7 +2666,7 @@
                 });
 
                 if (allClients.length === 0) { _showModal('Error', 'No se encontraron clientes.'); return; }
-                await uploadCXCToFirebase(allClients, hojasSinNombre);
+                await uploadCXCToFirebase(allClients, hojasSinNombre, _fechaArchivoExcel(workbook));
 
             } catch (error) { console.error("Excel Error:", error); _showModal('Error', 'Error crítico al procesar Excel: ' + error.message); }
         };
@@ -2653,7 +2674,54 @@
         event.target.value = '';
     }
 
-    async function uploadCXCToFirebase(clients, hojasSinNombre) {
+    // ── PROTECCIÓN POR FECHA AL CARGAR ARCHIVOS ──
+    // Evita reemplazar por error datos más nuevos con un archivo más viejo.
+    // Devuelve true si el usuario confirma.
+    function _confirmar(titulo, html, textoSi) {
+        return new Promise(resolve => {
+            _showModal(titulo, html, () => resolve(true), textoSi, () => resolve(false));
+        });
+    }
+    function _msDeFecha(texto) {
+        const t = _fechaTexto(texto);
+        if (!t) return null;
+        const [d, m, a] = t.split('/').map(Number);
+        return new Date(a, m - 1, d).getTime();
+    }
+
+    // Fecha del CXC en un Excel convertido: la primera fecha de las primeras
+    // filas de la primera hoja (en el original va arriba, junto a "FACTURA").
+    function _fechaArchivoExcel(workbook) {
+        try {
+            const hoja = workbook.Sheets[workbook.SheetNames[0]];
+            const filas = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: true }).slice(0, 8);
+            for (const fila of filas) for (const c of (fila || [])) {
+                if (c instanceof Date || (typeof c === 'string' && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(c.trim()))) {
+                    const ms = _msDeFecha(c);
+                    if (ms) return ms;
+                }
+            }
+        } catch (e) { /* sin fecha legible: no se compara */ }
+        return null;
+    }
+
+    async function uploadCXCToFirebase(clients, hojasSinNombre, fechaArchivo) {
+        // Comparar la fecha del archivo con la del CXC que ya está cargado
+        if (fechaArchivo) {
+            let fechaActual = null;
+            try {
+                const meta = await _getDoc(_doc(_db, CXC_COLLECTION_PATH, 'metadata'));
+                fechaActual = meta.exists() ? (meta.data().fechaArchivo || null) : null;
+            } catch (e) { /* sin conexión: no se puede comparar */ }
+            if (fechaActual && fechaArchivo < fechaActual) {
+                const ok = await _confirmar('Archivo más viejo',
+                    `<div class="text-left text-sm">El archivo que vas a cargar es del <b>${_fmtFecha(new Date(fechaArchivo))}</b>, ` +
+                    `pero el sistema ya tiene el CXC del <b class="text-green-700">${_fmtFecha(new Date(fechaActual))}</b>.<br><br>` +
+                    `Si continúas, el CXC <b>más nuevo se reemplaza</b> por el más viejo.</div>`,
+                    'Reemplazar de todas formas');
+                if (!ok) { _showModal('Carga cancelada', 'No se hizo ningún cambio. El sistema conserva el CXC más reciente.'); return; }
+            }
+        }
         _showModal('Subiendo', `Guardando historial de ${clients.length} clientes...`);
         try {
             const updateDate = new Date();
@@ -2684,7 +2752,7 @@
             }
 
             const metaRef = _doc(_db, CXC_COLLECTION_PATH, 'metadata');
-            await _setDoc(metaRef, { updatedAt: updateDate, updatedBy: _userId, recordCount: clients.length });
+            await _setDoc(metaRef, { updatedAt: updateDate, updatedBy: _userId, recordCount: clients.length, fechaArchivo: fechaArchivo || null });
 
             // Si alguna hoja parecía de cliente pero no se pudo leer su nombre comercial,
             // se avisa para que se pueda corregir el archivo (en vez de perderla en silencio).
