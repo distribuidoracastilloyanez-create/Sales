@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v205'; // v205: CXC: No Reportadas en tabla estilo conciliación (fecha, banco, Bs, tasa BCV, dólar, total); incluye v200-v204
+const CACHE_NAME = 'ventas-app-cache-v206'; // v206: CXC: protección por fecha al cargar el CXC y la conciliación (avisa si el archivo es más viejo que lo cargado); incluye v200-v205
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
