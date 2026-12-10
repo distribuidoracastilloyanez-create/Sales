@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v207'; // v207: CXC: vista de la Conciliación Bancaria completa (todas las transferencias, filtro No reportadas, búsqueda por cliente o monto); incluye v200-v206
+const CACHE_NAME = 'ventas-app-cache-v208'; // v208: CXC: carga del Excel ORIGINAL de la conciliación (todo el año), notas solo para administradores, pagos en efectivo/Zelle/otros cruzados con el CXC indicando el tipo; incluye v200-v207
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
