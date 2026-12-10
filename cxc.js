@@ -4,6 +4,10 @@
     const PUBLIC_DATA_ID = window.AppConfig.PUBLIC_DATA_ID;
     const CXC_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/cxc`;
     const TASAS_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/tasas_bcv`;
+    // Notas de la conciliación (columnas G en adelante del Excel: referencia,
+    // teléfono, cédula, cuenta...). Colección aparte porque SOLO los administradores
+    // pueden leerla (lo hacen cumplir las reglas de Firestore).
+    const NOTAS_CONC_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/conciliacion_notas`;
     
     const LS_KEY_DATE = 'cxc_local_date'; // Mantenemos la fecha en LocalStorage (es pequeña)
 
@@ -454,6 +458,8 @@
     const IDB_KEY_CONCILIACION = 'conciliacion_data';
     let _conciliacionPorMes = {};      // { '2026-12': [rows...] }
     let _conciliacionInfo = {};        // { '2026-12': { updatedAt, n, archivo } }
+    let _conciliacionNotas = {};       // SOLO admin: { '2026-12': { índiceFila: 'nota' } }
+    const IDB_KEY_NOTAS = 'conciliacion_notas';
     let _mapaConciliacion = null;      // { mapa: Map(transacción CXC → { modo, items }), asignadaA, ... }
     const _esNoReportada = (r) => !r.c || /NO\s*REPORTAD/i.test(r.c);
 
@@ -550,7 +556,8 @@
     function _filaConciliacion(fecha, cliente, banco, bs, tasa, usd) {
         const f = _fechaTexto(fecha);
         const nBs = _numeroVE(bs), nT = _numeroVE(tasa), nU = _numeroVE(usd);
-        if (!f || !(nBs > 0) || !(nT > 0) || !(nU > 0)) return null;
+        // nU puede ser 0,00: transferencias de prueba de Bs 1 que en $ redondean a cero
+        if (!f || !(nBs > 0) || !(nT > 0) || !(nU >= 0)) return null;
         // Control: el $ de la conciliación es Bs ÷ tasa redondeado. Si no cuadra,
         // la fila se leyó mal y se descarta.
         if (Math.abs(nBs / nT - nU) > 0.02) return null;
@@ -610,15 +617,84 @@
                 if (r) filas.push(r); else if (/Bs/i.test(l)) descartadas++;
             });
         } else {
-            const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true });
-            wb.SheetNames.forEach(n => {
-                XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true }).forEach(celdas => {
-                    if (!celdas || !celdas.length) return;
-                    const r = _parsearCeldasConciliacion(celdas);
-                    if (r) filas.push(r);
-                    else if (_fechaTexto(celdas.find(c => c != null && c !== '')) && celdas.some(c => typeof c === 'number' && c > 0)) descartadas++;
+            // sheetRows: el formato del Excel original llega hasta la fila 1.048.576;
+            // sin este límite el teléfono se congela recorriendo filas vacías.
+            const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true, sheetRows: 5000 });
+            const hojasMes = wb.SheetNames.filter(_esHojaDeMes);
+            if (hojasMes.length) {
+                // Excel ORIGINAL: una hoja por mes. Las demás hojas ("TRANSF SIN
+                // CAPTURE", "CONSOLIDADO"...) repiten transferencias y se ignoran.
+                hojasMes.forEach(n => {
+                    const r = _leerHojaMesConciliacion(wb.Sheets[n]);
+                    r.filas.forEach(f => filas.push(f));
+                    descartadas += r.descartadas;
                 });
-            });
+            } else {
+                // Excel convertido desde el PDF (ilovepdf)
+                wb.SheetNames.forEach(n => {
+                    XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true }).forEach(celdas => {
+                        if (!celdas || !celdas.length) return;
+                        const r = _parsearCeldasConciliacion(celdas);
+                        if (r) filas.push(r);
+                        else if (_fechaTexto(celdas.find(c => c != null && c !== '')) && celdas.some(c => typeof c === 'number' && c > 0)) descartadas++;
+                    });
+                });
+            }
+        }
+        return { filas, descartadas };
+    }
+
+    // Hojas ENERO..DICIEMBRE (admite abreviaturas y errores como "JUINIO")
+    const _esHojaDeMes = (nombre) => /^(ENE|FEB|MAR|ABR|MAY|JUN|JUI|JUL|AGO|SEP|SET|OCT|NOV|DIC)/.test(normalizeStr(nombre).toUpperCase());
+
+    // Una hoja de mes del Excel original. Se ubica la fila de títulos (FECHA,
+    // CLIENTE, BANCO, MONTO, TASA, DÓLAR) y se lee por columnas. Lo que haya a la
+    // derecha de DÓLAR son notas (referencia, quién transfirió...).
+    function _leerHojaMesConciliacion(ws) {
+        const filas = [];
+        let descartadas = 0;
+        if (!ws || !ws['!ref']) return { filas, descartadas };
+        const rango = XLSX.utils.decode_range(ws['!ref']);
+        const celda = (r, c) => {
+            const x = ws[XLSX.utils.encode_cell({ r, c })];
+            if (!x || x.t === 'e' || x.t === 'z') return null;          // errores (#DIV/0!) y vacías
+            return x.v;
+        };
+        const texto = (v) => normalizeStr(v == null ? '' : String(v)).toUpperCase();
+        let col = null, filaTitulos = -1;
+        for (let r = rango.s.r; r <= Math.min(rango.e.r, rango.s.r + 20) && !col; r++) {
+            const t = {};
+            for (let c = rango.s.c; c <= rango.e.c; c++) {
+                const v = texto(celda(r, c));
+                if (v === 'FECHA') t.fecha = c;
+                else if (v.startsWith('CLIENTE')) t.cliente = c;
+                else if (v.startsWith('BANCO')) t.banco = c;
+                else if (v.startsWith('MONTO')) t.monto = c;
+                else if (v.includes('TASA')) t.tasa = c;
+                else if (v.startsWith('DOLAR')) t.dolar = c;
+            }
+            if (t.fecha != null && t.cliente != null && t.monto != null && t.tasa != null) { col = t; filaTitulos = r; }
+        }
+        if (!col) return { filas, descartadas };
+        const ultimaCol = Math.max(...Object.values(col));
+        for (let r = filaTitulos + 1; r <= rango.e.r; r++) {
+            const fecha = _fechaTexto(celda(r, col.fecha));
+            const monto = _numeroVE(celda(r, col.monto));
+            const tasa = _numeroVE(celda(r, col.tasa));
+            const cliente = String(celda(r, col.cliente) || '').replace(/\s+/g, ' ').trim();
+            if (!fecha) continue;
+            if (!(monto > 0) || !(tasa > 0)) { if (cliente) descartadas++; continue; }   // fila preparada sin datos
+            const banco = col.banco != null ? String(celda(r, col.banco) || '').replace(/\s+/g, ' ').trim() : '';
+            const fila = _filaConciliacion(fecha, cliente, banco, monto, tasa, Math.round(monto / tasa * 100) / 100);
+            if (!fila) { descartadas++; continue; }
+            const notas = [];
+            for (let c = ultimaCol + 1; c <= rango.e.c; c++) {
+                const v = celda(r, c);
+                if (v == null || String(v).trim() === '') continue;
+                notas.push(v instanceof Date ? _fechaTexto(v) : String(v).replace(/\s+/g, ' ').trim());
+            }
+            if (notas.length) fila.n = notas.join(' · ');
+            filas.push(fila);
         }
         return { filas, descartadas };
     }
@@ -676,16 +752,27 @@
             const ahora = Date.now();
             const indice = {};
             for (const mes of meses) {
-                const { rows, archivo } = porMes[mes];
+                const { archivo } = porMes[mes];
+                // Las notas (columnas G en adelante) se guardan aparte, donde solo
+                // los administradores pueden leerlas. Se enlazan por posición.
+                const notas = {};
+                const rows = porMes[mes].rows.map((r, i) => {
+                    const { n, ...resto } = r;
+                    if (n) notas[i] = n;
+                    return resto;
+                });
                 await _setDoc(_doc(_db, CXC_COLLECTION_PATH, `conciliacion_${mes}`), {
                     rows, archivo, updatedAt: new Date(ahora), updatedBy: _userId
                 });
+                await _setDoc(_doc(_db, NOTAS_CONC_COLLECTION_PATH, mes), { notas, updatedAt: new Date(ahora) });
+                _conciliacionNotas[mes] = notas;
                 indice[mes] = { updatedAt: ahora, n: rows.length, archivo };
                 _conciliacionPorMes[mes] = rows;
                 _conciliacionInfo[mes] = indice[mes];
             }
             await _setDoc(_doc(_db, CXC_COLLECTION_PATH, 'conciliacion_indice'), { meses: indice }, { merge: true });
             await _guardarConciliacionLocal();
+            await _guardarNotasLocal();
             _mapaConciliacion = null;
             _actualizarBotonNoReportadas();
 
@@ -713,6 +800,10 @@
     const _MESES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const _nombreMes = (mes) => { const [a, m] = mes.split('-'); return `${_MESES_ES[+m - 1]} ${a}`; };
 
+    async function _guardarNotasLocal() {
+        if (window.esAdmin()) await _idbPut(IDB_KEY_NOTAS, _conciliacionNotas);
+    }
+
     async function _guardarConciliacionLocal() {
         const meses = {};
         Object.keys(_conciliacionPorMes).forEach(m => { meses[m] = { info: _conciliacionInfo[m] || {}, rows: _conciliacionPorMes[m] }; });
@@ -722,6 +813,7 @@
     // Carga la conciliación de TODOS los meses del índice. Usa la copia local y
     // solo baja del servidor los meses que cambiaron desde la última vez.
     async function loadConciliacion() {
+        if (window.esAdmin()) _conciliacionNotas = (await _idbGet(IDB_KEY_NOTAS)) || {};
         const local = await _idbGet(IDB_KEY_CONCILIACION);
         if (local && local.meses) {
             _conciliacionPorMes = {}; _conciliacionInfo = {};
@@ -732,6 +824,7 @@
             const idxSnap = await _getDoc(_doc(_db, CXC_COLLECTION_PATH, 'conciliacion_indice'));
             const indice = idxSnap.exists() ? (idxSnap.data().meses || {}) : {};
             const nuevoRows = {}, nuevoInfo = {};
+            const recargados = new Set();
             for (const mes of Object.keys(indice)) {
                 const info = indice[mes] || {};
                 const ts = (x) => (x && typeof x.toMillis === 'function') ? x.toMillis() : x;
@@ -741,12 +834,30 @@
                     const snap = await _getDoc(_doc(_db, CXC_COLLECTION_PATH, `conciliacion_${mes}`));
                     if (!snap.exists()) continue;
                     nuevoRows[mes] = snap.data().rows || [];
+                    recargados.add(mes);
                 }
                 nuevoInfo[mes] = { ...info, updatedAt: ts(info.updatedAt) };
             }
             _conciliacionPorMes = nuevoRows;
             _conciliacionInfo = nuevoInfo;
             await _guardarConciliacionLocal();
+            // Notas: solo administradores (para los demás las reglas lo impiden).
+            if (window.esAdmin()) {
+                const localNotas = (await _idbGet(IDB_KEY_NOTAS)) || {};
+                const notas = {};
+                for (const mes of Object.keys(nuevoRows)) {
+                    const bajarDeNuevo = recargados.has(mes) || !localNotas[mes];
+                    if (!bajarDeNuevo) { notas[mes] = localNotas[mes]; continue; }
+                    try {
+                        const sn = await _getDoc(_doc(_db, NOTAS_CONC_COLLECTION_PATH, mes));
+                        notas[mes] = sn.exists() ? (sn.data().notas || {}) : {};
+                    } catch (e) { notas[mes] = localNotas[mes] || {}; }
+                }
+                _conciliacionNotas = notas;
+                await _guardarNotasLocal();
+            } else {
+                _conciliacionNotas = {};
+            }
         } catch (e) {
             console.warn('CXC: no se pudo leer la conciliación bancaria del servidor; se usa la copia local.', e);
         }
@@ -785,6 +896,29 @@
         return mejor;
     }
 
+    // ── Medio de pago de cada fila de la conciliación ──
+    // La columna BANCO no siempre es un banco: también trae EFECTIVO / E, ZELLE,
+    // CAMBIO DAVID, VJ, BANCOLOMBIA... Se clasifica para mostrar en el CXC qué
+    // tipo de pago fue y en qué moneda está el monto.
+    const _BANCOS_BS = new Set(['MERCANTIL', 'VENEZUELA', 'BANESCO', 'PROVINCIAL', 'BNC', 'BICENTENARIO', 'TESORO', 'EXTERIOR', 'BANCAMIGA', 'SOFITASA', 'PLAZA', 'CARONI', 'ACTIVO', 'BANCARIBE', 'BANPLUS', 'VENEZOLANO DE CREDITO', 'DEL SUR', 'FONDO COMUN', 'BFC', '100% BANCO', 'BANCRECER', 'MI BANCO', 'R4', 'BANGENTE', 'BANFANB', 'AGRICOLA', 'BANAVIH', 'PAGO MOVIL']);
+    function _medioPago(r, tasaDelDia) {
+        const b = normalizeStr(r.b || '').toUpperCase();
+        let tipo;
+        if (_BANCOS_BS.has(b) || /^BANCO/.test(b)) tipo = 'Transferencia';
+        else if (b === 'EFECTIVO' || b === 'E') tipo = 'Efectivo';
+        else if (b === 'ZELLE') tipo = 'Zelle';
+        else tipo = (r.b || 'Otro').toString().split(/\s+/).map(w => w.length <= 3 ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+        // Moneda del monto: tasa 1 = dólares; tasa del día = bolívares;
+        // otra tasa muy distinta (p. ej. 2.800) = otra moneda (pesos).
+        let moneda;
+        if (r.t <= 1.0001) moneda = '$';
+        else if (!tasaDelDia || Math.abs(r.t / tasaDelDia - 1) < 0.08) moneda = 'Bs';
+        else moneda = '';
+        return { tipo, moneda, esTransferencia: tipo === 'Transferencia' };
+    }
+    const _montoConMoneda = (x) => x.medio.moneda === 'Bs' ? `Bs. ${_fmtBs(x.bs)}`
+        : (x.medio.moneda === '$' ? `$${_fmtUSD(x.bs)}` : `${_fmtBs(x.bs)} <span class="opacity-70">(tasa ${_fmtTasa(x.t)})</span>`);
+
     // Cruza TODAS las transferencias (T) del CXC con la conciliación cargada.
     // Se hace de forma global para que una transferencia del banco no se asigne
     // a dos filas distintas. Usa índices por monto y por día para que siga siendo
@@ -793,11 +927,16 @@
         const mapa = new Map();
         const asignadaA = new Map();   // fila de la conciliación → { cliente, fecha }
         const conc = [];
-        Object.values(_conciliacionPorMes).forEach(rows => (rows || []).forEach(r => {
+        Object.entries(_conciliacionPorMes).forEach(([mes, rows]) => (rows || []).forEach((r, idx) => {
             const p = (r.f || '').split('/');
             if (p.length !== 3) return;
-            conc.push({ ...r, ms: new Date(+p[2], +p[1] - 1, +p[0]).getTime(), centavos: Math.round(r.u * 100) });
+            conc.push({ ...r, mes, idx, ms: new Date(+p[2], +p[1] - 1, +p[0]).getTime(), centavos: Math.round(r.u * 100) });
         }));
+        // Tasa BCV de cada día según las transferencias bancarias (para saber en
+        // qué moneda está un pago en efectivo).
+        const tasaDia = new Map();
+        conc.forEach(x => { if (x.t > 1 && _BANCOS_BS.has(x.b) && !tasaDia.has(x.ms)) tasaDia.set(x.ms, x.t); });
+        conc.forEach(x => { x.medio = _medioPago(x, tasaDia.get(x.ms)); });
         const vacio = { mapa, asignadaA, conc, filas: [], usados: new Set() };
         if (!conc.length || !_cxcDataCache) return vacio;
         const maxF = Math.max(...conc.map(x => x.ms));
@@ -818,7 +957,9 @@
         _cxcDataCache.forEach(c => {
             const palabras = [_palabrasNombre(c.name), _palabrasNombre(c.personName || '')];
             (c.transactions || []).forEach(t => {
-                if (t.type !== 'T') return;
+                // Transferencias y efectivo: en la conciliación también están los
+                // pagos en efectivo, Zelle, cambios, etc., y en el CXC suelen ir como T o E.
+                if (t.type !== 'T' && t.type !== 'E') return;
                 const f = _fechaTx(t);
                 if (!f || !meses.has(_mesClave(f)) || f.getTime() > maxF) return;
                 filas.push({ c, t, ms: f.getTime(), u: Math.abs(t.amount || 0), palabras });
@@ -901,20 +1042,26 @@
             ? { nota: 'text-[10px] text-gray-500 font-normal', monto: 'text-xs text-gray-700 font-bold', alerta: 'text-[10px] text-amber-700' }
             : { nota: 'text-[9px] text-gray-400 font-normal leading-none mt-1 text-right', monto: 'text-[11px] text-gray-800 font-bold leading-tight text-right', alerta: 'text-[9px] text-amber-700 leading-tight text-right' };
 
-        if (t.type === 'T') {
+        {
             const r = _obtenerMapaConciliacion();
             const m = r.mapa.get(t);
             if (m) {
                 const bsTotal = m.items.reduce((s, x) => s + x.bs, 0);
-                const bancos = [...new Set(m.items.map(x => x.b).filter(Boolean))].join(' / ');
+                const medio = m.items[0].medio;
+                const mismoMedio = m.items.every(x => x.medio.tipo === medio.tipo && x.medio.moneda === medio.moneda);
+                const bancos = medio.esTransferencia ? [...new Set(m.items.map(x => x.b).filter(Boolean))].join(' / ') : '';
+                const etiqueta = `${medio.tipo}${bancos ? ' · ' + bancos : ''}`;
+                const montoTxt = mismoMedio
+                    ? (medio.moneda === 'Bs' ? `Bs. ${_fmtBs(bsTotal)}` : (medio.moneda === '$' ? `$${_fmtUSD(bsTotal)}` : `${_fmtBs(bsTotal)}`))
+                    : m.items.map(_montoConMoneda).join(' + ');
                 let extra = '';
-                if (m.modo === 'suma') extra = `<div class="${cls.nota}">${m.items.length} transferencias: ${m.items.map(x => 'Bs. ' + _fmtBs(x.bs)).join(' + ')}</div>`;
+                if (m.modo === 'suma') extra = `<div class="${cls.nota}">${m.items.length} pagos: ${m.items.map(_montoConMoneda).join(' + ')}</div>`;
                 if (m.modo === 'fecha_cercana' || m.modo === 'fecha_distinta') extra += `<div class="${m.modo === 'fecha_distinta' ? cls.alerta : cls.nota}">En el banco: ${[...new Set(m.items.map(x => x.f))].join(', ')}</div>`;
                 if (m.modo === 'centavos') extra += `<div class="${cls.alerta}">En el banco: $${m.items[0].u.toFixed(2)} (CXC $${Math.abs(t.amount).toFixed(2)})</div>`;
                 if (m.modo === 'sin_nombre') extra += `<div class="${cls.nota}">En el banco: "${m.items[0].c || 'sin nombre'}"</div>`;
-                const tasa = m.items.length === 1 ? `Tasa: ${_fmtTasa(m.items[0].t)} · ` : '';
-                return `<div class="${cls.nota}"><span class="text-emerald-700 font-semibold">✓ Banco</span> ${tasa}${bancos}</div>`
-                    + `<div class="${cls.monto}">Bs. ${_fmtBs(bsTotal)}</div>${extra}`;
+                const tasa = (m.items.length === 1 && medio.moneda !== '$') ? ` · Tasa: ${_fmtTasa(m.items[0].t)}` : '';
+                return `<div class="${cls.nota}"><span class="text-emerald-700 font-semibold">✓ ${etiqueta}</span>${tasa}</div>`
+                    + `<div class="${cls.monto}">${montoTxt}</div>${extra}`;
             }
         }
 
@@ -1441,6 +1588,9 @@
     // solas con el filtro "No reportadas". Si un cliente asegura que pagó y su
     // pago no aparece en el CXC, aquí se ubica por día, banco y monto.
 
+    // Nota de una fila (columnas G en adelante del Excel). Solo existe para administradores.
+    const _notaDe = (r) => ((_conciliacionNotas[r.mes] || {})[r.idx]) || '';
+
     // Mismas filas que usa el cruce (así se sabe cuáles ya quedaron asociadas al CXC).
     const _noReportadas = () => _obtenerMapaConciliacion().conc.filter(_esNoReportada);
 
@@ -1544,15 +1694,19 @@
             const texto = normalizeStr(buscar);
             const num = _numeroVE(buscar);
             const digitos = buscar.replace(/[^\d]/g, '');
+            const esAdm = window.esAdmin();
             lista = lista.filter(r =>
                 normalizeStr(r.c).includes(texto) ||
+                (esAdm && normalizeStr(_notaDe(r)).includes(texto)) ||
                 (!isNaN(num) && num > 0 && (Math.abs(r.bs - num) <= 1 || Math.abs(r.u - num) <= 0.02)) ||
                 (digitos.length >= 3 && (String(Math.round(r.bs * 100)).includes(digitos) || String(Math.round(r.u * 100)).includes(digitos))));
         }
 
         const asignadas = _obtenerMapaConciliacion().asignadaA;
-        const total = lista.reduce((s, r) => s + r.bs, 0);
+        // El total en Bs suma solo los pagos en bolívares (no el efectivo en $ ni otras monedas)
+        const total = lista.reduce((s, r) => s + (r.medio && r.medio.moneda !== 'Bs' ? 0 : r.bs), 0);
         const totalUsd = lista.reduce((s, r) => s + r.u, 0);
+        const verNotas = window.esAdmin();
         document.getElementById('concConteo').innerHTML = lista.length
             ? `<b>${lista.length}</b> transferencia(s) · Bs. ${_fmtBs(total)} · $${_fmtUSD(totalUsd)}`
             : '';
@@ -1583,9 +1737,10 @@
                     <td class="px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm text-slate-800 max-w-[7.5rem] sm:max-w-[16rem]">
                         <div class="truncate font-semibold" title="${(r.c || '').replace(/"/g, '&quot;')}">${cliente}</div>
                         <div class="sm:hidden text-[10px] text-slate-500 tabular-nums">${fecha}</div>
+                        ${verNotas && _notaDe(r) ? `<div class="text-[10px] sm:text-[11px] text-slate-500 italic leading-snug whitespace-normal break-words">📝 ${_notaDe(r).replace(/</g, '&lt;')}</div>` : ''}
                     </td>
                     <td class="${td} text-slate-700 font-semibold"><span class="sm:hidden">${_bancoCorto(r.b)}</span><span class="hidden sm:inline">${r.b || '—'}</span></td>
-                    <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}</td>
+                    <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}${r.medio && r.medio.moneda !== 'Bs' ? `<div class="text-[9px] font-semibold text-amber-700">${r.medio.moneda === '$' ? 'USD efectivo' : r.medio.tipo}</div>` : ''}</td>
                     <td class="${td} text-right text-slate-600">${_fmtTasa(r.t)}</td>
                     <td class="${td} text-right font-semibold text-slate-900">${_fmtUSD(r.u)}</td>
                 </tr>
