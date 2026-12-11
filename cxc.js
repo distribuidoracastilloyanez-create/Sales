@@ -751,12 +751,35 @@
             _showModal('Guardando', `Guardando ${meses.length} mes(es) de conciliación...`, null, '', null, false);
             const ahora = Date.now();
             const indice = {};
+            const actualizaciones = [];
             for (const mes of meses) {
                 const { archivo } = porMes[mes];
+                // ACTUALIZACIÓN PARCIAL: el archivo nuevo reemplaza solo desde su
+                // primer día en adelante. Lo anterior a ese día se conserva. Así sirve
+                // tanto el PDF del mes completo como uno con solo los últimos días.
+                const nuevas = porMes[mes].rows;
+                const desde = nuevas.reduce((m, r) => Math.min(m, _msDeFecha(r.f) || Infinity), Infinity);
+                const viejas = (_conciliacionPorMes[mes] || []).map((r, i) => ({ ...r, n: (_conciliacionNotas[mes] || {})[i] }));
+                const conservadas = viejas.filter(r => (_msDeFecha(r.f) || 0) < desde);
+                // Las notas solo vienen en el Excel original. Si el archivo nuevo (PDF)
+                // no las trae, se recuperan de la versión guardada para cada
+                // transferencia que sigue estando (misma fecha, banco y monto).
+                // (Si hay dos transferencias idénticas, cada nota se usa una sola vez.)
+                const clave = (r) => `${r.f}|${r.b}|${Number(r.bs).toFixed(2)}`;
+                const notaPrevia = new Map();
+                viejas.forEach(r => { if (!notaPrevia.has(clave(r))) notaPrevia.set(clave(r), []); notaPrevia.get(clave(r)).push(r.n || ''); });
+                const combinadas = [...conservadas, ...nuevas.map(r => {
+                    const lista = notaPrevia.get(clave(r));
+                    const n = lista && lista.length ? lista.shift() : '';
+                    if (r.n) return r;
+                    return n ? { ...r, n } : r;
+                })];
+                if (viejas.length) actualizaciones.push({ mes, desde, hasta: combinadas.reduce((m, r) => Math.max(m, _msDeFecha(r.f) || 0), 0), conservadas: conservadas.length, nuevas: nuevas.length });
+
                 // Las notas (columnas G en adelante) se guardan aparte, donde solo
                 // los administradores pueden leerlas. Se enlazan por posición.
                 const notas = {};
-                const rows = porMes[mes].rows.map((r, i) => {
+                const rows = combinadas.map((r, i) => {
                     const { n, ...resto } = r;
                     if (n) notas[i] = n;
                     return resto;
@@ -781,6 +804,7 @@
             _showModal('Conciliación cargada', `
                 <div class="text-left text-sm">
                     <p><b>${leidas}</b> transferencias leídas · mes(es): <b>${meses.map(_nombreMes).join(', ')}</b>.
+                    ${actualizaciones.filter(a => a.conservadas).map(a => `<br><span class="text-blue-800">${_nombreMes(a.mes).replace(/^./, c => c.toUpperCase())}: se actualizó del <b>${_fmtFecha(new Date(a.desde))}</b> al <b>${_fmtFecha(new Date(a.hasta))}</b>; se conservaron ${a.conservadas} transferencias anteriores.</span>`).join('')}
                     ${descartadasTot ? `<br><span class="text-red-600">${descartadasTot} línea(s) no se pudieron leer y se omitieron.</span>` : ''}
                     ${sinDatos.length ? `<br><span class="text-red-600">Sin transferencias: ${sinDatos.join(', ')}</span>` : ''}</p>
                     <p class="mt-2">Cruzadas con una transferencia del CXC: <b class="text-green-700">${resumen.usadas}</b></p>
