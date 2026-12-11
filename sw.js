@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v208'; // v208: CXC: carga del Excel ORIGINAL de la conciliación (todo el año), notas solo para administradores, pagos en efectivo/Zelle/otros cruzados con el CXC indicando el tipo; incluye v200-v207
+const CACHE_NAME = 'ventas-app-cache-v209'; // v209: CXC: la conciliación se actualiza solo desde el primer día del archivo nuevo (PDF del mes o de los últimos días) y conserva las notas; incluye v200-v208
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
