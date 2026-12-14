@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v210'; // v210: Gestión CXC (gestion-cxc.js, solo admin): documentos de cobranza desde el CXC con plantillas editables generales y por cliente; incluye v200-v209
+const CACHE_NAME = 'ventas-app-cache-v211'; // v211: Gestión CXC: filtro por días de atraso (más de 7, 15 [predeterminado], 21 días o 1 mes). v210: Gestión CXC (gestion-cxc.js, solo admin); incluye v200-v209
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
