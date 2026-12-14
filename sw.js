@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v213'; // v213: Gestión CXC: atraso y orden en listas desplegables. v212: ordenar por monto, fecha, vendedor o ruta y compartir por WhatsApp. v211: filtro por días de atraso. v210: Gestión CXC; incluye v200-v209
+const CACHE_NAME = 'ventas-app-cache-v214'; // v214: Gestión CXC: filtro único ruta/vendedor y orden aparte (monto o fecha). v213: listas desplegables. v212: compartir por WhatsApp. v211: filtro por días de atraso. v210: Gestión CXC; incluye v200-v209
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
