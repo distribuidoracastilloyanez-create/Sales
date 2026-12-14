@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v209'; // v209: CXC: la conciliación se actualiza solo desde el primer día del archivo nuevo (PDF del mes o de los últimos días) y conserva las notas; incluye v200-v208
+const CACHE_NAME = 'ventas-app-cache-v210'; // v210: Gestión CXC (gestion-cxc.js, solo admin): documentos de cobranza desde el CXC con plantillas editables generales y por cliente; incluye v200-v209
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
@@ -24,6 +24,7 @@ const urlsToCache = [
     './preventa.js',
     './AC.js',
   './seguimiento.js',
+  './gestion-cxc.js',
   './adc.js',
   './mercadeo.js',
   './catalogo-fisico.js',
