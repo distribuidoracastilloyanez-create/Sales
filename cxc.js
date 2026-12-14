@@ -10,6 +10,7 @@
     const NOTAS_CONC_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/conciliacion_notas`;
     
     const LS_KEY_DATE = 'cxc_local_date'; // Mantenemos la fecha en LocalStorage (es pequeña)
+    let _ultimaSincronizacionCXC = 0;     // última revisión del servidor pedida por la revisión de crédito
 
     // Variables de Estado
     let _cxcDataCache = null;
@@ -3098,11 +3099,21 @@
         filtrarConciliacion,
         // Para Gestión CXC (gestion-cxc.js): lista de clientes del CXC. Si el CXC
         // no se ha abierto en esta sesión, la carga (copia local o servidor).
-        obtenerClientesCXC: async () => {
-            if (!_cxcDataCache || !_cxcDataCache.length) {
-                try { await syncAndLoadData(); } catch (e) { console.error('CXC: no se pudieron cargar los datos.', e); }
+        // Con { actualizar: true } (revisión de crédito al vender) además se
+        // revisa si hay un CXC más nuevo en el servidor, como máximo cada 5 minutos.
+        obtenerClientesCXC: async (opciones) => {
+            const vacio = !_cxcDataCache || !_cxcDataCache.length;
+            const toca = opciones && opciones.actualizar && (Date.now() - _ultimaSincronizacionCXC > 5 * 60 * 1000);
+            if (vacio || toca) {
+                try { await syncAndLoadData(); _ultimaSincronizacionCXC = Date.now(); } catch (e) { console.error('CXC: no se pudieron cargar los datos.', e); }
             }
             return _cxcDataCache || [];
+        },
+        // Lo que ya está cargado en memoria, sin esperar a nada (puede estar vacío)
+        getClientesCXCCargados: () => _cxcDataCache || [],
+        // Fecha en que se cargó el CXC que tiene este equipo
+        fechaDatosCXC: () => {
+            try { const s = localStorage.getItem(LS_KEY_DATE); return s ? new Date(s) : null; } catch (e) { return null; }
         }
     };
 
