@@ -1,2804 +1,1778 @@
-// ═══════════════════════════════════════════════════════════════
-// MÓDULO PRE-VENTA (nuevo sistema, en paralelo al tradicional)
-// Por ahora SOLO para administradores. No afecta el sistema actual.
-// ═══════════════════════════════════════════════════════════════
-(function () {
-    'use strict';
-
+(function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls;
-    let _showMainMenu, _showModal;
-    let _collection, _onSnapshot, _doc, _getDoc, _addDoc, _setDoc, _deleteDoc, _getDocs, _query, _where, _orderBy, _runTransaction, _increment;
+    let _showMainMenu, _showModal, _activeListeners;
+    let _collection, _onSnapshot, _doc, _getDoc, _addDoc, _setDoc, _deleteDoc, _getDocs, _writeBatch, _runTransaction, _query, _where, _orderBy, _limit;
+    let _increment;
 
-    // ── Configuración y rutas (aisladas del sistema tradicional) ──
-    const getPublicDataId = () => window.AppConfig.PUBLIC_DATA_ID;
-    // Colecciones EXISTENTES que solo LEEMOS (nunca modificamos):
-    const pathClientes  = () => `artifacts/${getPublicDataId()}/public/data/clientes`;
-    const pathProductos = () => `artifacts/${getPublicDataId()}/public/data/productos`;
-    const pathSectores  = () => `artifacts/${getPublicDataId()}/public/data/sectores`;
-    // Colección NUEVA y aislada para los pedidos de preventa:
-    const pathPedidos   = () => `artifacts/${getPublicDataId()}/public/data/preventa_pedidos`;
-    const pathInvRuta   = () => `artifacts/${getPublicDataId()}/public/data/preventa_inventario_ruta`;
+    // --- VARIABLES FASE 2 ---
+    const PUBLIC_DATA_ID = window.AppConfig.PUBLIC_DATA_ID; 
+    
+    let _masterCatalogCache = {}; // Cache del Catálogo Maestro
+    let _userStockCache = {};     // Cache del Stock Privado
 
-    // Caches locales
-    let _pvUsuarios = [];
-    let _pvSectores = [];
-    let _pvClientes = [];         // cache de clientes (solo lectura)
-    let _pvAcuerdo = null;        // Acuerdo Comercial del cliente del pedido en curso
+    let _clientesCache = [];
+    let _inventarioCache = []; // Esta será la FUSIÓN de Maestro + Stock
+    let _comprometidoVentas = {}; // unidades apartadas por pedidos de pre-venta del vendedor
+    // Stock DISPONIBLE = stock físico − apartado por pedidos (nunca modifica el cache)
+    function stockDisponible(prod) {
+        const fisico = prod.cantidadUnidades || 0;
+        const apartado = _comprometidoVentas[prod.id] || 0;
+        return fisico - apartado;
+    }
+    let _ventasGlobal = [];
+    let _ventaActual = { cliente: null, productos: {}, vaciosDevueltosPorTipo: {} };
+    // ── ACUERDO COMERCIAL ──
+    // Guarda el acuerdo del cliente seleccionado (o null si no tiene / no existe el módulo).
+    let _acuerdoCliente = null;
 
-    // ¿Estamos sin conexión (real o modo manual)?
-    const _pvSinRed = () => !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
-    // Guarda esperando confirmación SOLO si hay red. Offline, Firestore ya escribió en el
-    // teléfono: esperar el servidor dejaría la pantalla congelada para siempre.
-    async function _pvGuardar(promesa, etiqueta) {
-        if (_pvSinRed()) {
-            promesa.catch(err => console.warn(`${etiqueta}: guardado local, pendiente de sincronizar.`, err));
-            return;
+    // Devuelve el producto con los precios del acuerdo aplicados.
+    // Si NO hay acuerdo para ese producto, devuelve el producto TAL CUAL:
+    // así, sin acuerdo, la venta se comporta exactamente igual que siempre.
+    function aplicarAcuerdo(prod) {
+        if (!prod || !_acuerdoCliente || !window.acAplicarDescuento) return prod;
+        try {
+            const r = window.acAplicarDescuento(_acuerdoCliente, prod, prod.precios); // producto completo: permite reglas por rubro/marca/segmento
+            if (!r || !r.aplicado || !r.aplicado.length) return prod;
+            return { ...prod, precios: r.precios, _acDescuento: r.aplicado, _acPreciosOriginales: prod.precios };
+        } catch (e) {
+            console.warn('AC: no se pudo aplicar el descuento, se usa el precio normal.', e);
+            return prod;
         }
-        await promesa;
     }
 
-    // Precios del producto con el descuento del Acuerdo Comercial aplicado.
-    // Sin acuerdo devuelve los precios tal cual (comportamiento de siempre).
-    function _pvPrecios(prod) {
-        const base = prod.precios || { und: prod.precioPorUnidad || 0 };
-        try {
-            if (!_pvAcuerdo || !window.acAplicarDescuento) return base;
-            const r = window.acAplicarDescuento(_pvAcuerdo, prod, base);
-            return (r && r.aplicado && r.aplicado.length) ? r.precios : base;
-        } catch (e) { return base; }
-    }
-    // Ids de reglas aplicadas a un producto (para consumir la temporalidad)
-    function _pvReglasDe(prod) {
-        try {
-            if (!_pvAcuerdo || !window.acAplicarDescuento) return [];
-            const r = window.acAplicarDescuento(_pvAcuerdo, prod, prod.precios || {});
-            return (r && r.aplicado || []).map(a => a.reglaId).filter(Boolean);
-        } catch (e) { return []; }
-    }
-    let _pvProductos = [];        // cache del catálogo maestro (solo lectura)
-    // Estado del pedido en construcción
-    let _pedidoActual = { vendedor: null, cliente: null, productos: {} };
-    let _pedidoEnEdicion = null;  // si no es null, showTomarPedido edita ese pedido
-    let _pvSortFn = null;  // función de orden global (misma que venta tradicional)
-    let _pvStockRuta = {};  // stock de la bolsa de la ruta del vendedor (informativo)
+    let _acReglaTotalUsada = null; // regla de total aplicada en la venta en curso
 
-    window.initPreventa = function (dependencies) {
-        _db          = dependencies.db;
-        _userId      = dependencies.userId;
-        _userRole    = dependencies.userRole;
-        _appId       = dependencies.appId;
+    // Aplica el descuento de "total de la venta" (Acuerdo Comercial) al monto final.
+    // Devuelve { total, pct, reglaId }. Sin regla vigente devuelve el total intacto.
+    function aplicarDescuentoTotal(total) {
+        try {
+            if (!_acuerdoCliente || !window.acReglaTotalVenta) return { total, pct: 0, reglaId: null };
+            const r = window.acReglaTotalVenta(_acuerdoCliente);
+            const pct = r ? (Number(r.pctTotal) || 0) : 0;
+            if (!r || pct <= 0) return { total, pct: 0, reglaId: null };
+            return { total: total * (1 - pct / 100), pct, reglaId: r.id };
+        } catch (e) { return { total, pct: 0, reglaId: null }; }
+    }
+
+    // Registra el consumo de las reglas que SÍ se aplicaron en esta venta
+    // (las de temporalidad 'próxima venta' o 'X ventas' van descontando).
+    async function registrarUsoAcuerdo(clienteId, itemsVenta, reglaTotalId) {
+        try {
+            if (!window.acRegistrarUsoReglas) return;
+            const ids = [];
+            (itemsVenta || []).forEach(it => {
+                (it._acDescuento || []).forEach(a => { if (a.reglaId) ids.push(a.reglaId); });
+                if (it._acReglaId) ids.push(it._acReglaId);
+            });
+            if (reglaTotalId) ids.push(reglaTotalId);
+            if (ids.length) await window.acRegistrarUsoReglas(clienteId, ids);
+        } catch (e) { console.warn('AC: no se pudo registrar el uso.', e); }
+    }
+
+    // Carga el acuerdo de un cliente. Ante cualquier fallo deja null (venta normal).
+    async function cargarAcuerdoCliente(clienteId) {
+        _acuerdoCliente = null;
+        if (!clienteId || !window.acGetAcuerdoCliente) return;
+        try { _acuerdoCliente = await window.acGetAcuerdoCliente(clienteId); }
+        catch (e) { console.warn('AC: no se pudo cargar el acuerdo.', e); _acuerdoCliente = null; }
+    }
+    let _originalVentaForEdit = null;
+    let _tasaCOP = 0;
+    let _tasaBs = 0;
+    let _monedaActual = 'USD';
+
+    // Usaremos window.TIPOS_VACIO_GLOBAL si existe, o un default
+    const TIPOS_VACIO = window.TIPOS_VACIO_GLOBAL || ["1/4 - 1/3", "ret 350 ml", "ret 1.25 Lts"];
+    
+    window.initVentas = function(dependencies) {
+        _db = dependencies.db;
+        _userId = dependencies.userId;
+        _userRole = dependencies.userRole;
+        _appId = dependencies.appId;
         _mainContent = dependencies.mainContent;
         _floatingControls = dependencies.floatingControls;
         _showMainMenu = dependencies.showMainMenu;
-        _showModal   = dependencies.showModal;
-        _collection  = dependencies.collection;
-        _onSnapshot  = dependencies.onSnapshot;
-        _doc         = dependencies.doc;
-        _getDoc      = dependencies.getDoc;
-        _addDoc      = dependencies.addDoc;
-        _setDoc      = dependencies.setDoc;
-        _deleteDoc   = dependencies.deleteDoc;
-        _getDocs     = dependencies.getDocs;
-        _query       = dependencies.query;
-        _where       = dependencies.where;
-        _orderBy     = dependencies.orderBy;
-        _runTransaction = dependencies.runTransaction;
-        _increment   = dependencies.increment;
+        _showModal = dependencies.showModal;
+        _activeListeners = dependencies.activeListeners;
+        _collection = dependencies.collection;
+        _onSnapshot = dependencies.onSnapshot;
+        _doc = dependencies.doc;
+        _getDoc = dependencies.getDoc;
+        _addDoc = dependencies.addDoc;
+        _setDoc = dependencies.setDoc;
+        _deleteDoc = dependencies.deleteDoc;
+        _getDocs = dependencies.getDocs;
+        _writeBatch = dependencies.writeBatch;
+        _runTransaction = dependencies.runTransaction; 
+        _query = dependencies.query;
+        _where = dependencies.where;
+        _orderBy = dependencies.orderBy;
+        _limit = dependencies.limit;
+        _increment = dependencies.increment;
+
+        if (!_runTransaction) console.error("Error Crítico: 'runTransaction' no disponible en initVentas.");
+        if (!_increment) console.warn("Advertencia: 'increment' no disponible. Ventas offline limitadas.");
+        
+        console.log("Módulo Ventas inicializado (Subtotales en UI Restaurados). Public ID:", PUBLIC_DATA_ID);
     };
 
-    // ── MENÚ PRINCIPAL DE PRE-VENTA ──
-    window.showPreventaMenu = function () {
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        // El despachador VIVE en Pre-Venta (entra aquí directo), así que debe conservar
-        // los controles flotantes (En línea / Cerrar Sesión). Vendedor/admin los ocultan
-        // aquí porque vuelven al menú principal para cerrar sesión.
-        if (_floatingControls) _floatingControls.classList.toggle('hidden', rol !== 'despachador');
-        // Admin, vendedor y despachador pueden entrar a Pre-Venta
-        if (!['admin', 'vendedor', 'despachador'].includes(rol)) {
-            if (_showModal) _showModal('No disponible', 'El sistema de Pre-Venta no está habilitado para tu usuario.');
-            return;
-        }
-        const esAdmin = rol === 'admin';
-        const esVend = rol === 'vendedor';
-        const esDesp = rol === 'despachador';
-
-        // Tarjetas del menú, con una línea que explica cada opción
-        const T = window.Comun.tarjetaMenu;
-        let botones = '';
-        if (esAdmin || esVend)  botones += T('pvPedidosBtn', 'Tomar Pedido', 'Registrar un pedido nuevo para un cliente.');
-        botones += T('pvListaPedidosBtn', 'Pedidos', 'Ver los pedidos tomados y su estado de despacho.');
-        botones += T('pvBandejaBtn', 'Estado del Pedido', 'Avanzar o devolver el estado de un pedido.');
-        if (esAdmin) botones += T('pvInventarioRutaBtn', 'Inventario por Ruta', 'Stock comprometido y disponible de cada ruta.');
-        if (esAdmin) botones += T('pvVendedoresBtn', 'Vendedores y Zonas', 'Ruta de pre-venta asignada a cada vendedor.');
-        if (esAdmin) botones += T('pvConfigBtn', 'Configuración', 'Ajustes del módulo de pre-venta.');
-        if (esDesp)  botones += T('pvClientesBtn', 'Clientes', 'Buscar un cliente y ver su expediente.');
-        if (esDesp)  botones += T('pvCxcBtn', 'CXC', 'Deudas y abonos de los clientes.');
-        if (esDesp)  botones += T('pvPerfilBtn', 'Mi Perfil', 'Sus datos y la unidad asignada.');
-
-        // El despachador entra directo aquí (es su pantalla principal), así que no
-        // muestra "Volver al Menú". Los demás llegan desde el botón Pre-Venta del menú único.
-        _mainContent.innerHTML = `
-            <div class="p-3 pt-5 container mx-auto max-w-lg">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${esDesp
-                        ? `<div class="-m-4 mb-4 px-4 py-3 text-left" style="background:#16305C">
-                               <h2 class="text-base font-semibold text-white tracking-tight">Despacho</h2>
-                               <p class="text-[10px] mt-0.5" style="color:#BBD2EE">Pedidos por entregar y carga de ruta</p>
-                           </div>`
-                        : window.Comun.cabeceraCard('Pre-Venta', 'Tomar pedidos y seguir su despacho', 'pvNavTradiBtn')}
-                    <button id="pvTasaBcvDisplay" class="mb-3 text-xs font-semibold text-gray-600 hover:underline transition cursor-pointer">(BCV ----- --/--/--)</button>
-
-                    <div class="space-y-3">
-                        ${botones}
-                    </div>
-                </div>
-            </div>`;
-
-        // Navegación: volver al menú principal único
-        document.getElementById('pvNavTradiBtn')?.addEventListener('click', () => {
-            if (_floatingControls) _floatingControls.classList.remove('hidden');
-            if (_showMainMenu) _showMainMenu();
-        });
-        // Accesos tradicionales reutilizados (despachador)
-        document.getElementById('pvClientesBtn')?.addEventListener('click', () => { if (window.showClientesSubMenu) window.showClientesSubMenu(); });
-        document.getElementById('pvCxcBtn')?.addEventListener('click', () => { if (window.showCXCView) window.showCXCView(); });
-        document.getElementById('pvPerfilBtn')?.addEventListener('click', () => { if (window.showAdminOrProfileView) window.showAdminOrProfileView(); });
-
-        // Tasa BCV (reutiliza la API global del módulo CXC)
-        (async () => {
-            const disp = document.getElementById('pvTasaBcvDisplay');
-            if (disp && window.textoTasaHoyBCV) {
-                try { disp.textContent = await window.textoTasaHoyBCV(); } catch (e) { console.error('Preventa: no se pudo mostrar la tasa del BCV.', e); }
-                disp.addEventListener('click', () => {
-                    if (window.abrirCalendarioTasas) window.abrirCalendarioTasas(() => window.showPreventaMenu());
-                });
-            }
-        })();
-
-        // Botones aún sin función (placeholder mientras se construyen)
-        const enConstruccion = (nombre) => {
-            if (_showModal) _showModal('En construcción', `La función "${nombre}" se construirá próximamente. Por ahora es solo la estructura del nuevo sistema.`);
-        };
-        // Cada botón puede o no existir según el rol; se usa ?. para no fallar.
-        document.getElementById('pvPedidosBtn')?.addEventListener('click', () => showTomarPedido());
-        document.getElementById('pvListaPedidosBtn')?.addEventListener('click', () => showListaPedidos());
-        document.getElementById('pvBandejaBtn')?.addEventListener('click', () => showBandejaDespacho());
-        document.getElementById('pvInventarioRutaBtn')?.addEventListener('click', () => showInventarioRuta());
-        document.getElementById('pvVendedoresBtn')?.addEventListener('click', () => showPreventaVendedores());
-        document.getElementById('pvConfigBtn')?.addEventListener('click', () => enConstruccion('Configuración'));
-    };
-
-
-    // ═══════════════════════════════════════════════════════════
-    // VENDEDORES / ZONAS — asignar zona de referencia a cada vendedor
-    // Solo agrega el campo 'zonaPreventa' al usuario (merge, no afecta nada más)
-    // ═══════════════════════════════════════════════════════════
-    async function showPreventaVendedores() {
-        if (!window.esAdmin()) return;
-
-        _mainContent.innerHTML = `
-            <div class="p-3 pt-6 w-full max-w-lg mx-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${window.Comun.cabeceraCard('Vendedores y Zonas', 'Ruta de pre-venta asignada a cada vendedor', 'pvVendBack')}<p class="text-[11px] text-gray-500 mb-3">Asigna a cada vendedor su zona/ruta de referencia. Es solo informativo para organizar los pedidos; no afecta el sistema tradicional.</p>
-                    <div id="pvVendLoading" class="text-center py-8 text-gray-400 text-sm">
-                        <svg class="animate-spin h-6 w-6 mx-auto mb-2 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
-                        Cargando vendedores...
-                    </div>
-                    <div id="pvVendLista" class="hidden space-y-2"></div>
-                </div>
-            </div>`;
-
-        document.getElementById('pvVendBack')?.addEventListener('click', () => window.showPreventaMenu());
-
-        // Cargar usuarios y sectores en paralelo
-        try {
-            const [usersSnap, sectoresSnap] = await Promise.all([
-                (window.getUsuariosSnapshot ? window.getUsuariosSnapshot() : _getDocs(_collection(_db, 'users'))),
-                _getDocs(_collection(_db, pathSectores()))
-            ]);
-            _pvUsuarios = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-            _pvSectores = sectoresSnap.docs.map(d => (d.data().name || '')).filter(Boolean).sort();
-        } catch (e) {
-            console.error('Error cargando vendedores/sectores:', e);
-            { const _l = document.getElementById('pvVendLoading'); if (_l) _l.innerHTML = '<span class="text-red-500">Error al cargar los datos.</span>'; }
+    window.showVentasView = function() {
+        if (_floatingControls) _floatingControls.classList.add('hidden');
+        
+        if (!window.ventasUI) {
+            _mainContent.innerHTML = `<div class="p-8 text-center text-red-600">Error: Módulo de Interfaz (ventas-ui.js) no cargado.</div>`;
             return;
         }
 
-        renderPvVendedores();
+        _mainContent.innerHTML = window.ventasUI.getMainViewTemplate();
+
+        document.getElementById('nuevaVentaBtn').addEventListener('click', showNuevaVentaView);
+        document.getElementById('backToMenuBtn').addEventListener('click', _showMainMenu);
     }
 
-    function renderPvVendedores() {
-        const loading = document.getElementById('pvVendLoading');
-        if (!loading) return; // la pantalla cambió durante la carga
-        const cont = document.getElementById('pvVendLista');
-        if (!cont) return;
-        loading.classList.add('hidden');
-        cont.classList.remove('hidden');
+    function showNuevaVentaView() {
+        _originalVentaForEdit = null;
+        if (_floatingControls) _floatingControls.classList.add('hidden');
+        _monedaActual = 'USD';
 
-        // Vendedores y despachadores reciben ruta ('user' antiguo = vendedor)
-        const esVend = (u) => u.role === 'user' || u.role === 'vendedor';
-        const vendedores = _pvUsuarios.filter(u => esVend(u) || u.role === 'despachador');
-        const admins = _pvUsuarios.filter(u => u.role === 'admin');
+      _ventaActual = { cliente: null, productos: {}, vaciosDevueltosPorTipo: {} };
+      _acuerdoCliente = null;
 
-        // Solo las dos rutas oficiales (no los sectores)
-        const opcionesZona = (sel) => `<option value="">— Sin ruta —</option>` +
-            (window.RUTAS_REPARTO || []).map(z => `<option value="${z}" ${sel === z ? 'selected' : ''}>${z}</option>`).join('');
+      TIPOS_VACIO.forEach(tipo => _ventaActual.vaciosDevueltosPorTipo[tipo] = 0);
 
-        const nombreDe = (u) => {
-            const n = [u.nombre, u.apellido].filter(Boolean).join(' ').trim();
-            return n || u.email || u.id;
-        };
+      _mainContent.innerHTML = window.ventasUI.getNewSaleTemplate(TIPOS_VACIO);
 
-        if (!vendedores.length) {
-            cont.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">No hay vendedores ni despachadores registrados.</p>';
-            return;
-        }
+      const clienteSearchInput = document.getElementById('clienteSearch');
 
-        const badgeRol = (u) => u.role === 'despachador'
-            ? '<span class="text-[9px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold shrink-0">Despachador</span>'
-            : '<span class="text-[9px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-bold shrink-0">Vendedor</span>';
+      let _clienteSearchDebounce = null;
+      clienteSearchInput.addEventListener('input', () => {
+          clearTimeout(_clienteSearchDebounce);
+          _clienteSearchDebounce = setTimeout(() => {
+              const term = clienteSearchInput.value.toLowerCase();
+              const filtered = _clientesCache.filter(c=>(c.nombreComercial||'').toLowerCase().includes(term)||(c.nombrePersonal||'').toLowerCase().includes(term));
+              renderClienteDropdown(filtered);
+              document.getElementById('clienteDropdown').classList.remove('hidden');
+          }, 200);
+      });
 
-        cont.innerHTML = `
-            <p class="text-[10px] text-gray-400 uppercase font-bold">Personal de ruta · ${vendedores.length}</p>
-            ${vendedores.map(u => `
-                <div class="border border-gray-200 rounded-lg p-2.5">
-                    <div class="flex items-center justify-between gap-2 mb-1.5">
-                        <div class="min-w-0">
-                            <div class="font-bold text-gray-800 text-sm truncate">${nombreDe(u)}</div>
-                            <div class="text-[10px] text-gray-400 truncate">${u.email || ''}${u.camion ? ' · Camión: ' + u.camion : ''}</div>
-                        </div>
-                        ${badgeRol(u)}
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <span class="text-[10px] text-gray-500 shrink-0">Zona/Ruta:</span>
-                        <select data-uid="${u.id}" class="pv-zona-sel flex-1 text-xs border border-indigo-300 rounded p-1.5 bg-white outline-none">
-                            ${opcionesZona(u.zonaPreventa || '')}
-                        </select>
-                    </div>
-                </div>`).join('')}
-            ${admins.length ? `<p class="text-[10px] text-gray-400 uppercase font-bold pt-2">Administradores · ${admins.length}</p>
-            ${admins.map(u => `<div class="border border-gray-100 rounded-lg p-2 bg-gray-50 flex items-center justify-between">
-                <span class="text-xs text-gray-600 truncate">${nombreDe(u)}</span>
-                <span class="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">Admin</span>
-            </div>`).join('')}` : ''}`;
+      const savedTasa = localStorage.getItem('tasaCOP'); if (savedTasa) { _tasaCOP = parseFloat(savedTasa); document.getElementById('tasaCopInput').value = _tasaCOP; }
 
-        // Guardar zona al cambiar (merge, solo agrega el campo zonaPreventa)
-        cont.querySelectorAll('.pv-zona-sel').forEach(sel => {
-            sel.addEventListener('change', async () => {
-                const uid = sel.dataset.uid;
-                const zona = sel.value;
-                const original = sel.value;
-                sel.disabled = true;
-                try {
-                    await _setDoc(_doc(_db, 'users', uid), { zonaPreventa: zona }, { merge: true });
-                    window.invalidarUsuarios?.();
-                    // Actualizar cache local
-                    const u = _pvUsuarios.find(x => x.id === uid);
-                    if (u) u.zonaPreventa = zona;
-                    // Feedback visual breve
-                    sel.classList.add('ring-2', 'ring-green-400');
-                    setTimeout(() => sel.classList.remove('ring-2', 'ring-green-400'), 800);
-                } catch (e) {
-                    console.error('Error guardando zona:', e);
-                    if (_showModal) _showModal('Error', 'No se pudo guardar la zona.');
-                } finally {
-                    sel.disabled = false;
-                }
-            });
-        });
+      // Tasa Bs. predeterminada = tasa BCV del día (la que se ingresa en CXC).
+      // Se puede actualizar manualmente; si el usuario ya la cambió hoy, se respeta su valor.
+      (async () => {
+          try {
+              const inp = document.getElementById('tasaBsInput');
+              if (!inp) return;
+              const tHoy = window.getTasaHoyBCV ? await window.getTasaHoyBCV() : null;
+              const savedBs = localStorage.getItem('tasaBs');
+              const savedBsFecha = localStorage.getItem('tasaBsFecha');
+              const hoyISO = tHoy ? tHoy.iso : '';
+              // Si el usuario ya editó la tasa HOY, respetar su valor; si no, usar la del día.
+              if (savedBs && savedBsFecha === hoyISO) {
+                  _tasaBs = parseFloat(savedBs) || 0;
+              } else if (tHoy && tHoy.rate) {
+                  _tasaBs = Number(tHoy.rate);
+                  localStorage.setItem('tasaBs', _tasaBs);
+                  localStorage.setItem('tasaBsFecha', hoyISO);
+              } else if (savedBs) {
+                  _tasaBs = parseFloat(savedBs) || 0;
+              }
+              if (_tasaBs > 0) {
+                  inp.value = _tasaBs;
+                  if (_monedaActual === 'Bs') { renderVentasInventario(); updateVentaTotal(); }
+              }
+          } catch (e) { console.warn('No se pudo cargar la tasa BCV del día:', e); }
+      })();
+
+      document.getElementById('tasaCopInput').addEventListener('input', (e) => { _tasaCOP = parseFloat(e.target.value) || 0; localStorage.setItem('tasaCOP', _tasaCOP); if (_monedaActual === 'COP') { renderVentasInventario(); updateVentaTotal(); } });
+
+      document.getElementById('tasaBsInput').addEventListener('input', (e) => { _tasaBs = parseFloat(e.target.value) || 0; localStorage.setItem('tasaBs', _tasaBs); const h = new Date(); localStorage.setItem('tasaBsFecha', `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`); if (_monedaActual === 'Bs') { renderVentasInventario(); updateVentaTotal(); } });
+
+      document.getElementById('rubroFilter').addEventListener('change', renderVentasInventario);
+        document.getElementById('generarTicketBtn').addEventListener('click', generarTicket); 
+        document.getElementById('backToVentasBtn').addEventListener('click', showVentasView);
+        loadDataForNewSale();
     }
 
+    function loadDataForNewSale() {
+        const clientesRef = _collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`);
+        const unsubClientes = _onSnapshot(clientesRef, snap => { 
+            _clientesCache = snap.docs.map(d => ({ id: d.id, ...d.data() })); 
+        }, err => { 
+            if (err.code === 'permission-denied' || err.code === 'unauthenticated') return;
+            console.error("Error clientes:", err); 
+      });
 
-    // ═══════════════════════════════════════════════════════════
-    // TOMAR PEDIDO — el admin registra un pedido a nombre de un vendedor
-    // Guarda en la colección NUEVA preventa_pedidos. NO toca inventario
-    // ni ventas del sistema tradicional. Solo registra la intención de compra.
-    // ═══════════════════════════════════════════════════════════
-    function _pvFmtUSD(n) {
-        return '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-    function _pvNombreVendedor(u) {
-        if (!u) return '';
-        const n = [u.nombre, u.apellido].filter(Boolean).join(' ').trim();
-        return n || u.email || u.id;
-    }
+        const masterRef = _collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/productos`);
+        const unsubMaster = _onSnapshot(masterRef, snap => {
+            _masterCatalogCache = {};
+            snap.forEach(d => { _masterCatalogCache[d.id] = { id: d.id, ...d.data() }; });
+            mergeInventarioCache(); 
+      }, err => {
+            if (err.code === 'permission-denied' || err.code === 'unauthenticated') return;
+            console.error("Error Maestro:", err);
+      });
 
-    // Carga el stock asignado a la bolsa de la ruta de un vendedor (solo informativo)
-    async function cargarStockRuta(vendedorId) {
-        _pvStockRuta = {};
-        if (!vendedorId) return;
-        // El stock que se muestra en Tomar Pedido es el MISMO inventario real del
-        // vendedor (el que ve en Inventario y Venta Directa). Así queda sincronizado
-        // automáticamente: ese inventario ya está al día con su ruta.
-        try {
-            const invSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${vendedorId}/inventario`));
-            invSnap.docs.forEach(d => {
+
+      const inventarioRef = _collection(_db, `artifacts/${_appId}/users/${_userId}/inventario`);
+        const unsubStock = _onSnapshot(inventarioRef, snap => { 
+            _userStockCache = {};
+            snap.forEach(d => {
                 const data = d.data();
-                const uCj = data.unidadesPorCaja || 1;
-                const unidades = data.cantidadUnidades || 0;
-                _pvStockRuta[d.id] = {
-                    cantidadUnidades: unidades,
-                    cantCajas: Math.floor(unidades / uCj),
-                    modelosStock: data.modelosStock || {}
+                _userStockCache[d.id] = {
+                  cantidadUnidades: data.cantidadUnidades || 0,
+                  _legacyData: data 
                 };
             });
-        } catch (e) { console.warn('No se pudo leer el inventario del vendedor:', e); }
+            mergeInventarioCache(); 
+        }, err => { 
+            if (err.code === 'permission-denied' || err.code === 'unauthenticated') return;
+            console.error("Error inventario stock:", err); 
+          const b = document.getElementById('inventarioTableBody'); if(b) b.innerHTML = '<tr><td colspan="4" class="text-red-500">Error inventario</td></tr>'; 
+      });
+
+        _activeListeners.push(unsubClientes, unsubMaster, unsubStock);
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // Devuelve un mapa { productoId: unidadesComprometidas } con los
-    // pedidos ACTIVOS (no entregados ni anulados) de un vendedor.
-    // Son las unidades ya "apartadas" que deben restarse del stock.
-    // Cache de 30s para no releer en cada render.
-    // ─────────────────────────────────────────────────────────────
-    let _pvComprometidoCache = { ts: 0, vendedorId: null, mapa: {} };
-    window.getPedidosComprometidos = async function (vendedorId) {
-        if (!vendedorId || !_db) return {};
-        const ahora = Date.now();
-        if (_pvComprometidoCache.vendedorId === vendedorId &&
-            (ahora - _pvComprometidoCache.ts) < 30000) {
-            return _pvComprometidoCache.mapa;
-        }
-        const mapa = {};
-        const mapaMod = {};
-        try {
-            // Asegurar catálogo cargado (para el fallback de unidades cuando se llama desde ventas.js)
-            if (!_pvProductos || !_pvProductos.length) {
-                try {
-                    const ps = await (window.getCatalogoSnapshot ? window.getCatalogoSnapshot() : _getDocs(_collection(_db, pathProductos())));
-                    _pvProductos = ps.docs.map(d => ({ id: d.id, ...d.data() }));
-                } catch (e) { /* seguimos sin fallback */ }
-            }
-            const snap = await _getDocs(_collection(_db, pathPedidos()));
-            snap.docs.forEach(d => {
-                const p = d.data();
-                if (p.vendedorId !== vendedorId) return;               // solo SUS pedidos
-                const est = p.estado || 'pendiente';
-                if (est === 'entregado' || est === 'anulado') return;  // ya no cuentan
-                (p.productos || []).forEach(pr => {
-                    // Fallback al catálogo para pedidos viejos que no guardaron las unidades
-                    const cat = (_pvProductos || []).find(x => x.id === pr.id) || {};
-                    const uCj = pr.unidadesPorCaja || cat.unidadesPorCaja || 1;
-                    const uPaq = pr.unidadesPorPaquete || cat.unidadesPorPaquete || 1;
-                    const unidades = (pr.cantCj || 0) * uCj + (pr.cantPaq || 0) * uPaq + (pr.cantUnd || 0);
-                    if (unidades > 0) mapa[pr.id] = (mapa[pr.id] || 0) + unidades;
-                    if (pr.manejaModelos && pr.modelosDistribucion) {
-                        if (!mapaMod[pr.id]) mapaMod[pr.id] = {};
-                        for (const _m in pr.modelosDistribucion) mapaMod[pr.id][_m] = (mapaMod[pr.id][_m] || 0) + (pr.modelosDistribucion[_m] || 0);
-                    }
+    function mergeInventarioCache() {
+        _inventarioCache = [];
+        const allIds = new Set([...Object.keys(_masterCatalogCache), ...Object.keys(_userStockCache)]);
+        
+        allIds.forEach(id => {
+            const master = _masterCatalogCache[id];
+            const stock = _userStockCache[id];
+
+            if (master) {
+                _inventarioCache.push({
+                  ...master,
+                  cantidadUnidades: stock ? stock.cantidadUnidades : 0,
+                  modelosStock: (stock && stock._legacyData && stock._legacyData.modelosStock) ? stock._legacyData.modelosStock : {},
+                  id: id
                 });
-            });
-        } catch (e) { console.warn('No se pudieron leer los pedidos comprometidos:', e); }
-        _pvComprometidoCache = { ts: ahora, vendedorId, mapa, mapaMod };
-        return mapa;
-    };
-    // Devuelve el comprometido por modelo: { productId: { modelo: unidades } }
-    window.getComprometidoModelos = async function (vendedorId) {
-        await window.getPedidosComprometidos(vendedorId);
-        return _pvComprometidoCache.mapaMod || {};
-    };
-    // Permite invalidar el cache cuando se guarda o cambia un pedido.
-    window.invalidarComprometidoCache = function () { _pvComprometidoCache = { ts: 0, vendedorId: null, mapa: {} }; };
-
-    let _pvTasaCOP = 0, _pvTasaBs = 0, _pvMoneda = 'USD';
-    let _pvComprometidoTP = {};  // unidades ya apartadas por pedidos (para el disponible)
-    let _pvComprometidoModTP = {};  // { productId: { modelo: unidades apartadas } } (guía por modelo)
-    let _pvSortFnPedido = null;
-
-    // Formato de moneda igual al de Nueva Venta
-    function _pvFmtMoneda(valorUSD) {
-        const v = valorUSD || 0;
-        if (_pvMoneda === 'COP' && _pvTasaCOP > 0) return '$' + Math.round(v * _pvTasaCOP).toLocaleString('es-CO') + ' COP';
-        if (_pvMoneda === 'Bs' && _pvTasaBs > 0) return 'Bs ' + (v * _pvTasaBs).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-
-    window.preventaModule = window.preventaModule || {};
-    window.preventaModule.togglePedidoMoneda = function () {
-        const ciclo = ['USD', 'COP', 'Bs'], tasas = { USD: 1, COP: _pvTasaCOP, Bs: _pvTasaBs };
-        let i = ciclo.indexOf(_pvMoneda), n = (i + 1) % 3;
-        while (n !== i) { if (tasas[ciclo[n]] > 0) { _pvMoneda = ciclo[n]; renderPedidoProductos(); actualizarTotalPedido(); return; } n = (n + 1) % 3; }
-        if (_showModal) _showModal('Aviso', (_pvTasaCOP <= 0 && _pvTasaBs <= 0) ? 'Ingresa tasas para alternar.' : 'Ingresa una tasa válida (> 0).');
-    };
-    window.preventaModule.handlePedidoQty = function (event) { manejarCantidadPedido(event.target); };
-    window.preventaModule.abrirDistribucionPedido = function (pid) { abrirDistribucionPedido(pid); };
-
-    async function showTomarPedido(pedidoEditar = null) {
-        // No permitir editar un pedido que ya fue incluido en un CORTE de carga:
-        // su hoja de carga ya se imprimió y cambiar cantidades la dejaría desfasada.
-        _pedidoEnEdicion = pedidoEditar;
-        _pedidoActual = { vendedor: null, cliente: null, productos: {} };
-        _pvMoneda = 'USD';
-
-        // Cancelar los listeners en tiempo real de la lista/bandeja: si no, re-renderizan
-        // _mainContent encima de esta pantalla durante los await de más abajo.
-        if (_pvListaUnsub) { _pvListaUnsub(); _pvListaUnsub = null; }
-        if (_pvBandejaUnsub) { _pvBandejaUnsub(); _pvBandejaUnsub = null; }
-
-        // === Cargar TODOS los datos ANTES de pintar el template ===
-        // (Si se pinta y luego se hace await, un re-render intermedio puede dejar el DOM
-        //  a medias y provocar "Cannot set properties of null". Cargando antes, todo el
-        //  acceso al DOM de más abajo es síncrono.)
-        // Cargar clientes, productos, usuarios y orden global
-        try {
-            const [cliSnap, prodSnap, usersSnap] = await Promise.all([
-                (window.getClientesSnapshot ? window.getClientesSnapshot() : _getDocs(_collection(_db, pathClientes()))),
-                (window.getCatalogoSnapshot ? window.getCatalogoSnapshot() : _getDocs(_collection(_db, pathProductos()))),
-                _pvUsuarios.length ? Promise.resolve(null) : (window.getUsuariosSnapshot ? window.getUsuariosSnapshot() : _getDocs(_collection(_db, 'users')))
-            ]);
-            _pvClientes = cliSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-            _pvProductos = prodSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-            if (usersSnap) _pvUsuarios = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-            if (window.getGlobalProductSortFunction) {
-                try { _pvSortFnPedido = await window.getGlobalProductSortFunction(); } catch (e) { _pvSortFnPedido = null; }
-            }
-        } catch (e) {
-            console.error('Error cargando datos de pedido:', e);
-            if (_showModal) _showModal('Error', 'No se pudieron cargar los datos.');
-            return;
-        }
-
-        // Vendedor FIJO = usuario logueado
-        const yo = _pvUsuarios.find(u => u.id === _userId) || { id: _userId, nombre: 'Vendedor' };
-        _pedidoActual.vendedor = yo;
-        await cargarStockRuta(yo.id);
-        _pvComprometidoTP = window.getPedidosComprometidos ? await window.getPedidosComprometidos(yo.id) : {};
-        _pvComprometidoModTP = window.getComprometidoModelos ? await window.getComprometidoModelos(yo.id) : {};
-
-        // El vendedor es el usuario logueado (o el admin, que también puede tomar pedidos con su cuenta)
-        _mainContent.innerHTML = `
-            <div class="p-2 w-full">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden flex flex-col" style="min-height: calc(100vh - 1rem);">
-                    <div class="mb-2">
-                        <div class="-mx-3 sm:-mx-4 -mt-3 sm:-mt-4 mb-3 px-4 py-3 flex items-center justify-between" style="background:#16305C">
-                            <div class="min-w-0">
-                                <h2 id="pvTomarPedidoTitulo" class="text-base font-semibold text-white tracking-tight truncate">Tomar Pedido</h2>
-                                <p class="text-[10px] mt-0.5 truncate" style="color:#BBD2EE">Cliente, productos y total del pedido</p>
-                            </div>
-                            <button id="pvPedBack" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md hover:bg-white/20 font-medium transition shrink-0">Volver</button>
-                        </div>
-                        <div id="pvVendedorInfo" class="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded p-1.5 mb-2 font-semibold"></div>
-
-                        <div id="pvClientSearchWrap">
-                            <label for="pvClienteSearch" class="block font-medium mb-1 text-sm">Cliente:</label>
-                            <div class="relative">
-                                <input type="text" id="pvClienteSearch" placeholder="Buscar..." autocomplete="off" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-400">
-                                <div id="pvClienteDropdown" class="hidden bg-white border border-gray-200 rounded shadow-lg max-h-44 overflow-y-auto mt-1 relative z-20"></div>
-                            </div>
-                        </div>
-
-                        <div id="pvClientDisplay" class="hidden flex-wrap items-center justify-between gap-2">
-                            <p class="flex-grow text-sm"><span class="font-medium">Cliente:</span> <span id="pvSelClientName" class="font-bold"></span></p>
-                            <div id="pvTasasContainer" class="flex flex-row items-center gap-2 mt-2 w-full sm:w-auto sm:mt-0">
-                                <div class="flex items-center space-x-1">
-                                    <label for="pvTasaCop" class="text-xs font-bold text-gray-600">COP:</label>
-                                    <input type="number" id="pvTasaCop" placeholder="4000" class="w-16 px-1 py-1 text-sm border rounded-lg">
-                                </div>
-                                <div class="flex items-center space-x-1">
-                                    <label for="pvTasaBs" class="text-xs font-bold text-gray-600">Bs.:</label>
-                                    <input type="number" id="pvTasaBs" placeholder="36.5" class="w-16 px-1 py-1 text-sm border rounded-lg">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="pvInvContainer" class="hidden animate-fade-in flex-grow flex flex-col overflow-hidden">
-                        <div class="mb-2">
-                            <label for="pvRubroFilter" class="text-xs font-medium">Filtrar Rubro:</label>
-                            <select id="pvRubroFilter" class="w-full px-2 py-1 border rounded-lg text-sm"><option value="">Todos</option></select>
-                        </div>
-                        <div class="overflow-auto flex-grow rounded-lg shadow">
-                            <table class="min-w-full bg-white text-sm">
-                                <thead class="bg-gray-200 sticky top-0">
-                                    <tr class="uppercase text-xs">
-                                        <th class="py-2 px-2 text-center w-24">Cant</th>
-                                        <th class="py-2 px-2 text-left">Producto</th>
-                                        <th class="py-2 px-2 text-left price-toggle cursor-pointer" onclick="window.preventaModule.togglePedidoMoneda()">Precio</th>
-                                        <th class="py-2 px-1 text-center">Stock</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="pvInvBody" class="text-gray-600"></tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div id="pvFooter" class="mt-2 flex items-center justify-between hidden">
-                        <span id="pvPedTotal" class="text-base font-bold text-indigo-700">$0.00</span>
-                        <button id="pvPedGuardar" class="px-5 py-2 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 font-bold transition disabled:opacity-40" disabled>Guardar Pedido</button>
-                    </div>
-                </div>
-            </div>`;
-
-        document.getElementById('pvPedBack')?.addEventListener('click', () => window.showPreventaMenu());
-
-        const _viEl = document.getElementById('pvVendedorInfo');
-        if (_viEl) _viEl.textContent =
-            'Vendedor: ' + _pvNombreVendedor(yo) + (yo.zonaPreventa ? ' · Zona: ' + yo.zonaPreventa : '');
-
-        // Buscador de cliente
-        const cliInput = document.getElementById('pvClienteSearch');
-        let debCli = null;
-        cliInput.addEventListener('input', () => {
-            clearTimeout(debCli);
-            debCli = setTimeout(() => {
-                const term = cliInput.value.toLowerCase().trim();
-                const drop = document.getElementById('pvClienteDropdown');
-                if (!term) { drop.classList.add('hidden'); return; }
-                const res = _pvClientes.filter(c =>
-                    (c.nombreComercial || '').toLowerCase().includes(term) ||
-                    (c.nombrePersonal || '').toLowerCase().includes(term)).slice(0, 30);
-                drop.innerHTML = res.length
-                    ? res.map(c => `<div class="pv-cli-opt px-2 py-1.5 text-xs hover:bg-indigo-50 cursor-pointer border-b border-gray-100" data-id="${c.id}">
-                        <div class="font-semibold text-gray-800">${c.nombreComercial || '(sin nombre)'}</div>
-                        <div class="text-[10px] text-gray-400">${c.nombrePersonal || ''}${c.sector ? ' · ' + c.sector : ''}</div></div>`).join('')
-                    : '<div class="px-2 py-2 text-xs text-gray-400">Sin coincidencias</div>';
-                drop.classList.remove('hidden');
-                drop.querySelectorAll('.pv-cli-opt').forEach(el =>
-                    el.addEventListener('click', () => seleccionarClientePedido(el.dataset.id)));
-            }, 200);
-        });
-
-        document.getElementById('pvPedGuardar')?.addEventListener('click', guardarPedido);
-
-        // MODO EDICIÓN: precargar el cliente y los productos del pedido a editar
-        if (_pedidoEnEdicion) {
-            const ped = _pedidoEnEdicion;
-            // Cliente
-            const cli = _pvClientes.find(x => x.id === ped.clienteId);
-            if (cli) {
-                seleccionarClientePedido(cli.id);
-            } else if (ped.clienteNombre) {
-                // Cliente no encontrado en la lista: crear uno mínimo para mostrar
-                _pedidoActual.cliente = { id: ped.clienteId, nombreComercial: ped.clienteNombre, nombrePersonal: ped.clienteNombrePersonal || '', ruta: ped.ruta || '' };
-                seleccionarClientePedido(ped.clienteId);
-            }
-            // Productos del pedido → estado de edición
-            (ped.productos || []).forEach(pr => {
-                const cat = _pvProductos.find(x => x.id === pr.id) || {};
-                _pedidoActual.productos[pr.id] = {
-                    id: pr.id, presentacion: pr.presentacion, marca: pr.marca || null,
-                    rubro: cat.rubro || null, segmento: cat.segmento || null,
-                    precios: pr.precios || cat.precios || {},
-                    unidadesPorCaja: pr.unidadesPorCaja || cat.unidadesPorCaja || 1,
-                    unidadesPorPaquete: pr.unidadesPorPaquete || cat.unidadesPorPaquete || 1,
-                    manejaModelos: !!(cat.manejaModelos || pr.manejaModelos),
-                    modelos: cat.modelos || pr.modelos || [],
-                    modelosDistribucion: pr.modelosDistribucion || null,
-                    cantCj: pr.cantCj || 0, cantPaq: pr.cantPaq || 0, cantUnd: pr.cantUnd || 0
-                };
-            });
-            // Refrescar la tabla y totales, y cambiar el título/botón a modo edición
-            renderPedidoProductos();
-            actualizarTotalPedido();
-            actualizarBotonGuardar();
-            const titulo = document.querySelector('#pvTomarPedidoTitulo');
-            if (titulo) titulo.textContent = 'Editar Pedido';
-            const btnG = document.getElementById('pvPedGuardar');
-            if (btnG) btnG.textContent = 'Guardar Cambios';
-        }
-    }
-
-    // Bloqueo por crédito (credito.js): solo al tomar un pedido NUEVO.
-    // Al editar un pedido que ya existe, el cliente se carga como siempre.
-    function seleccionarClientePedido(id) {
-        const c = _pvClientes.find(x => x.id === id);
-        if (!c) return;
-        if (_pedidoEnEdicion || !window.Credito) { _aplicarClientePedido(c); return; }
-        const drop = document.getElementById('pvClienteDropdown');
-        if (drop) drop.classList.add('hidden');
-        window.Credito.verificar(c, 'Pre-Venta')
-            .then(puede => {
-                if (puede) { _aplicarClientePedido(c); return; }
-                const inp = document.getElementById('pvClienteSearch'); if (inp) inp.value = '';
-            })
-            .catch(e => { console.warn('Revisión de crédito (pre-venta):', e); _aplicarClientePedido(c); });
-    }
-
-    function _aplicarClientePedido(c) {
-        _pedidoActual.cliente = c;
-        // Acuerdo Comercial del cliente (si falla, el pedido sigue con precios normales)
-        _pvAcuerdo = null;
-        if (window.acGetAcuerdoCliente) {
-            window.acGetAcuerdoCliente(c.id)
-                .then(a => { _pvAcuerdo = a; if (typeof renderPedidoProductos === 'function') { try { renderPedidoProductos(); } catch (e) { console.error('Preventa: fallo al redibujar los productos tras cargar el acuerdo.', e); } } })
-                .catch(() => { _pvAcuerdo = null; });
-        }
-
-        document.getElementById('pvClientSearchWrap').classList.add('hidden');
-        const disp = document.getElementById('pvClientDisplay');
-        disp.classList.remove('hidden');
-        disp.classList.add('flex');
-        const rutaCli = c.ruta || '';
-        document.getElementById('pvSelClientName').innerHTML =
-            (c.nombreComercial || '(sin nombre)') + (c.nombrePersonal ? ' · ' + c.nombrePersonal : '') +
-            (rutaCli ? ` <span class="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">${rutaCli}</span>` : ' <span class="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">sin ruta</span>');
-
-        // Aviso suave si el cliente es de otra ruta que la del vendedor (no bloquea)
-        const rutaVend = (_pedidoActual.vendedor && _pedidoActual.vendedor.zonaPreventa) || '';
-        const hayAvisoRuta = !!(rutaVend && rutaCli && rutaVend !== rutaCli && _showModal);
-        if (hayAvisoRuta) {
-            _showModal('Aviso de ruta', `Este cliente es de la ruta <strong>${rutaCli}</strong>, pero tu ruta es <strong>${rutaVend}</strong>. Puedes continuar, pero verifica que sea correcto.`);
-        }
-
-        // Aviso (no bloqueante) si el cliente tiene datos incompletos.
-        // Se retrasa un poco para no pisar el aviso de ruta si ambos aplican.
-        try {
-            const rolPVC = window.userRole === 'user' ? 'vendedor' : window.userRole;
-            if ((rolPVC === 'vendedor' || rolPVC === 'admin') && window.chequearClienteIncompleto) {
-                setTimeout(() => window.chequearClienteIncompleto(c, 'Tomar Pedido'), hayAvisoRuta ? 2500 : 600);
-            }
-        } catch (e) { console.warn('Chequeo cliente (preventa):', e); }
-
-        // Tasas COP/Bs (se recuerdan como en Nueva Venta)
-        const inCop = document.getElementById('pvTasaCop');
-        const inBs = document.getElementById('pvTasaBs');
-        const savedCop = localStorage.getItem('tasaCOP'); if (savedCop) { _pvTasaCOP = parseFloat(savedCop) || 0; inCop.value = _pvTasaCOP; }
-        // Tasa Bs. predeterminada = tasa BCV del día (la que se ingresa en CXC).
-        // Se puede actualizar; si el usuario ya la cambió hoy, se respeta su valor.
-        (async () => {
-            try {
-                const tHoy = window.getTasaHoyBCV ? await window.getTasaHoyBCV() : null;
-                const savedBs = localStorage.getItem('tasaBs');
-                const savedBsFecha = localStorage.getItem('tasaBsFecha');
-                const hoyISO = tHoy ? tHoy.iso : '';
-                if (savedBs && savedBsFecha === hoyISO) {
-                    _pvTasaBs = parseFloat(savedBs) || 0;
-                } else if (tHoy && tHoy.rate) {
-                    _pvTasaBs = Number(tHoy.rate);
-                    localStorage.setItem('tasaBs', _pvTasaBs);
-                    localStorage.setItem('tasaBsFecha', hoyISO);
-                } else if (savedBs) {
-                    _pvTasaBs = parseFloat(savedBs) || 0;
-                }
-                if (_pvTasaBs > 0) {
-                    inBs.value = _pvTasaBs;
-                    if (_pvMoneda === 'Bs') { renderPedidoProductos(); actualizarTotalPedido(); }
-                }
-            } catch (e) { console.warn('No se pudo cargar la tasa BCV del día:', e); }
-        })();
-        inCop.addEventListener('input', (e) => { _pvTasaCOP = parseFloat(e.target.value) || 0; localStorage.setItem('tasaCOP', _pvTasaCOP); if (_pvMoneda === 'COP') { renderPedidoProductos(); actualizarTotalPedido(); } });
-        inBs.addEventListener('input', (e) => { _pvTasaBs = parseFloat(e.target.value) || 0; localStorage.setItem('tasaBs', _pvTasaBs); const h = new Date(); localStorage.setItem('tasaBsFecha', `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`); if (_pvMoneda === 'Bs') { renderPedidoProductos(); actualizarTotalPedido(); } });
-
-        // Mostrar tabla y footer
-        document.getElementById('pvInvContainer').classList.remove('hidden');
-        document.getElementById('pvFooter').classList.remove('hidden');
-
-        // Poblar filtro de rubro
-        const rubros = [...new Set(_pvProductos.map(p => p.rubro).filter(Boolean))].sort();
-        const selR = document.getElementById('pvRubroFilter');
-        selR.innerHTML = '<option value="">Todos</option>' + rubros.map(r => `<option value="${r}">${r}</option>`).join('');
-        selR.addEventListener('change', renderPedidoProductos);
-
-        renderPedidoProductos();
-        actualizarBotonGuardar();
-    }
-
-    // Renderiza TODOS los productos (con o sin stock), igual que Nueva Venta pero sin límite de stock
-    function renderPedidoProductos() {
-        const body = document.getElementById('pvInvBody');
-        if (!body) return;
-        const rubro = document.getElementById('pvRubroFilter')?.value || '';
-        let lista = _pvProductos.slice();
-        if (rubro) lista = lista.filter(p => p.rubro === rubro);
-        if (_pvSortFnPedido) lista.sort(_pvSortFnPedido);
-        else lista.sort((a, b) => (a.segmento || '').localeCompare(b.segmento || '') || (a.presentacion || '').localeCompare(b.presentacion || ''));
-
-        if (!lista.length) { body.innerHTML = '<tr><td colspan="4" class="text-center text-gray-500 py-4">No hay productos.</td></tr>'; return; }
-
-        let html = '';
-        let lastSeg = null;
-        lista.forEach(prod => {
-            const seg = prod.segmento || 'Sin segmento';
-            if (seg !== lastSeg) {
-                lastSeg = seg;
-                html += `<tr class="bg-gray-100"><td colspan="4" class="py-1 px-2 font-bold sticky top-[calc(theme(height.10))] z-[9]">${seg}</td></tr>`;
-            }
-            const vPor = prod.ventaPor || { und: true };
-            const pa = _pedidoActual.productos[prod.id] || {};
-            const precios = _pvPrecios(prod); // incluye descuento del Acuerdo Comercial
-
-            // DISPONIBLE = stock del vendedor − unidades ya apartadas por sus pedidos.
-            // Es lo que realmente queda para pedir (Tomar Pedido muestra solo el disponible).
-            const invVend = _pvStockRuta[prod.id];
-            const stockReal = invVend ? (invVend.cantidadUnidades || 0) : 0;
-            const comprometido = _pvComprometidoTP[prod.id] || 0;
-            const stockU = stockReal - comprometido;  // disponible (puede ser negativo, se muestra pero no bloquea el pedido)
-            const uCjTmp = prod.unidadesPorCaja || 1;
-            const dispCj = Math.floor(stockU / uCjTmp);
-
-            const fila = (tipo, label, cant, precio, stockTxt) => `
-                <tr class="border-b hover:bg-gray-50">
-                    <td class="py-2 px-2 text-center align-middle">
-                        <input type="number" min="0" value="${cant || 0}" data-pid="${prod.id}" data-tipo="${tipo}"
-                               class="w-16 p-1 text-center border rounded-md font-bold text-gray-800 focus:ring-2 focus:ring-indigo-500 pv-qty"
-                               oninput="window.preventaModule.handlePedidoQty(event)">
-                    </td>
-                    <td class="py-2 px-2 text-left align-middle font-medium text-gray-700">${label} <span class="text-xs text-gray-500">${prod.marca || 'S/M'}</span></td>
-                    <td class="py-2 px-2 text-left align-middle font-bold text-gray-900 price-toggle cursor-pointer" onclick="window.preventaModule.togglePedidoMoneda()">${_pvFmtMoneda(precio)}</td>
-                    <td class="py-2 px-1 text-center align-middle text-xs font-semibold ${stockU > 0 ? 'text-gray-500' : 'text-red-400'}">${stockTxt}</td>
-                </tr>`;
-
-            if (vPor.cj) { const uCj = prod.unidadesPorCaja || 1; const maxCj = Math.floor(stockU / uCj); html += fila('cj', `${prod.presentacion} (Cj/${uCj} und)`, pa.cantCj, precios.cj || 0, `${maxCj} Cj`); }
-            if (vPor.paq) { const uPaq = prod.unidadesPorPaquete || 1; const maxPaq = Math.floor(stockU / uPaq); html += fila('paq', `${prod.presentacion} (Paq/${uPaq})`, pa.cantPaq, precios.paq || 0, `${maxPaq} Pq`); }
-            if (vPor.und) { html += fila('und', `${prod.presentacion} (Und)`, pa.cantUnd, precios.und || 0, `${stockU} Un`); }
-            if (prod.manejaModelos) {
-                const totUM = (pa.cantCj || 0) * (prod.unidadesPorCaja || 1) + (pa.cantPaq || 0) * (prod.unidadesPorPaquete || 1) + (pa.cantUnd || 0);
-                const distM = pa.modelosDistribucion;
-                const distSumM = distM ? Object.values(distM).reduce((a, b) => a + (b || 0), 0) : 0;
-                const okM = totUM > 0 && distM && distSumM === totUM;
-                html += `<tr class="border-b bg-indigo-50/30"><td colspan="4" class="py-1.5 px-3 text-right">
-                    <button type="button" onclick="window.preventaModule.abrirDistribucionPedido('${prod.id}')" data-pid="${prod.id}" class="pv-modelos-btn text-[11px] font-bold ${okM ? 'text-green-600' : 'text-indigo-600'} hover:underline">${okM ? 'Modelos distribuidos (' + totUM + ' u)' : 'Distribuir modelos' + (totUM > 0 ? ' (' + totUM + ' u)' : '')}</button>
-                </td></tr>`;
+            } else if (stock && stock._legacyData) {
+                _inventarioCache.push({ ...stock._legacyData, id: id });
             }
         });
-        body.innerHTML = html;
+
+        populateRubroFilter();
+        if (_ventaActual.cliente) renderVentasInventario();
     }
 
-    function manejarCantidadPedido(inp) {
-        const pid = inp.dataset.pid;
-        const tipo = inp.dataset.tipo;
-        const qty = parseInt(inp.value, 10) || 0;
-        const prod = _pvProductos.find(p => p.id === pid);
-        if (!prod) return;
-        if (!_pedidoActual.productos[pid]) {
-            _pedidoActual.productos[pid] = {
-                id: prod.id, presentacion: prod.presentacion, marca: prod.marca || null,
-                rubro: prod.rubro || null, segmento: prod.segmento || null,
-                precios: _pvPrecios(prod), // precios con el descuento del Acuerdo aplicado
-                preciosOriginales: prod.precios || { und: prod.precioPorUnidad || 0 },
-                acReglas: _pvReglasDe(prod),
-                unidadesPorCaja: prod.unidadesPorCaja || 1, unidadesPorPaquete: prod.unidadesPorPaquete || 1,
-                manejaModelos: !!prod.manejaModelos, modelos: prod.modelos || [],
-                cantCj: 0, cantPaq: 0, cantUnd: 0
-            };
+    function populateRubroFilter() {
+        const rF = document.getElementById('rubroFilter'); if(!rF) return;
+        const rubros = [...new Set(_inventarioCache.map(p => p.rubro))].sort(); const cV = rF.value;
+        rF.innerHTML = '<option value="">Todos</option>'; rubros.forEach(r => { if(r) rF.innerHTML += `<option value="${r}">${r}</option>`; }); rF.value = rubros.includes(cV) ? cV : '';
+    }
+
+    function renderClienteDropdown(filteredClients) {
+        const cD = document.getElementById('clienteDropdown'); if(!cD) return; cD.innerHTML = '';
+        filteredClients.forEach(cli => { const i = document.createElement('div'); i.className = 'autocomplete-item'; i.textContent = `${cli.nombreComercial} (${cli.nombrePersonal})`; i.addEventListener('click', () => selectCliente(cli)); cD.appendChild(i); });
+    }
+
+  async function selectCliente(cliente) {
+      // Bloqueo por crédito (credito.js): deuda de 15 días o más, o 2 facturas acumuladas sin ningún pago.
+      // Si no se puede vender, el cliente no queda elegido.
+      if (window.Credito) {
+          let puede = true;
+          try { puede = await window.Credito.verificar(cliente, 'Venta Directa'); }
+          catch (e) { console.warn('Revisión de crédito (venta directa):', e); puede = true; }
+          if (!puede) {
+              const si = document.getElementById('clienteSearch'); if (si) si.value = '';
+              const dd = document.getElementById('clienteDropdown'); if (dd) dd.classList.add('hidden');
+              return;
+          }
+      }
+      _ventaActual.cliente = cliente; 
+
+      // Aviso (no bloqueante) si el cliente tiene datos incompletos
+      try {
+          const rolVD = window.userRole === 'user' ? 'vendedor' : window.userRole;
+          if ((rolVD === 'vendedor' || rolVD === 'admin') && window.chequearClienteIncompleto) {
+              setTimeout(() => window.chequearClienteIncompleto(cliente, 'Venta Directa'), 600);
+          }
+      } catch (e) { console.warn('Chequeo cliente (venta directa):', e); }
+
+      // Cargar el Acuerdo Comercial del cliente (si tiene). Si no, queda null
+      // y los precios se comportan igual que siempre.
+      await cargarAcuerdoCliente(cliente && cliente.id);
+
+      // Cargar las unidades ya apartadas por pedidos de pre-venta (para vender por disponible)
+      try { _comprometidoVentas = window.getPedidosComprometidos ? await window.getPedidosComprometidos(_userId) : {}; }
+      catch (e) { _comprometidoVentas = {}; }
+
+      const searchInput = document.getElementById('clienteSearch');
+        if (searchInput) searchInput.blur();
+
+        document.getElementById('client-search-container').classList.add('hidden'); 
+        document.getElementById('clienteDropdown').classList.add('hidden');
+        document.getElementById('selected-client-name').textContent = cliente.nombreComercial; 
+        document.getElementById('client-display-container').classList.remove('hidden');
+        
+        setTimeout(() => {
+            const invContainer = document.getElementById('inventarioTableContainer');
+            const footerSection = document.getElementById('venta-footer-section');
+            const vaciosSection = document.getElementById('vacios-devueltos-section');
+
+          if(invContainer) invContainer.classList.remove('hidden'); 
+            if(footerSection) footerSection.classList.remove('hidden'); 
+            if(vaciosSection) vaciosSection.classList.remove('hidden');
+            
+            renderVentasInventario();
+        }, 250);
+    }
+
+    function toggleMoneda() {
+        const cycle = ['USD', 'COP', 'Bs'], rates = { 'USD': 1, 'COP': _tasaCOP, 'Bs': _tasaBs }; let cI = cycle.indexOf(_monedaActual), nI = (cI + 1) % cycle.length;
+        while (nI !== cI) { if (rates[cycle[nI]] > 0) { _monedaActual = cycle[nI]; renderVentasInventario(); updateVentaTotal(); return; } nI = (nI + 1) % cycle.length; }
+        _showModal('Aviso', (_tasaCOP <= 0 && _tasaBs <= 0) ? 'Ingresa tasas para alternar.' : 'Ingresa tasa válida (> 0).');
+  }
+
+    async function renderVentasInventario() {
+        const body = document.getElementById('inventarioTableBody'), rF = document.getElementById('rubroFilter'); if (!body || !rF) return; body.innerHTML = `<tr><td colspan="4" class="text-center text-gray-500">Cargando...</td></tr>`;
+        const selRubro = rF.value; const invFilt = _inventarioCache.filter(p => stockDisponible(p) > 0 || _ventaActual.productos[p.id]); let filtInv = selRubro ? invFilt.filter(p => p.rubro === selRubro) : invFilt;
+        
+        if (window.getGlobalProductSortFunction) {
+            const sortFunc = await window.getGlobalProductSortFunction();
+            filtInv.sort(sortFunc);
         }
-        _pedidoActual.productos[pid][`cant${tipo[0].toUpperCase() + tipo.slice(1)}`] = qty;
-        const pa = _pedidoActual.productos[pid];
-        // Al cambiar la cantidad, la distribución de modelos previa deja de ser válida
-        if (pa.modelosDistribucion) delete pa.modelosDistribucion;
-        if ((pa.cantCj || 0) === 0 && (pa.cantPaq || 0) === 0 && (pa.cantUnd || 0) === 0) delete _pedidoActual.productos[pid];
-        actualizarTotalPedido();
-        actualizarBotonGuardar();
-        if (prod.manejaModelos) _pvActualizarBtnModelos(pid);
+
+        // Aplicar el Acuerdo Comercial del cliente (si tiene) para MOSTRAR el precio rebajado
+        if (_acuerdoCliente) filtInv = filtInv.map(aplicarAcuerdo);
+
+        // Para la UI se muestra el DISPONIBLE (stock físico − apartado por pedidos), sin tocar el cache
+        const filtInvUI = filtInv.map(p => ({ ...p, cantidadUnidades: stockDisponible(p) }));
+
+        body.innerHTML = window.ventasUI.getInventoryTableRows(filtInvUI, _ventaActual.productos, _monedaActual, _tasaCOP, _tasaBs, 'segmento');
+        _vdEnlazarModelosInline();
+        
+        updateVentaTotal();
     }
 
-    // Actualiza (sin re-render) la etiqueta del botón "Distribuir modelos" de un producto
-    function _pvActualizarBtnModelos(pid) {
-        const btn = document.querySelector(`.pv-modelos-btn[data-pid="${pid}"]`);
-        if (!btn) return;
-        const prod = _pvProductos.find(p => p.id === pid);
-        if (!prod) return;
-        const pa = _pedidoActual.productos[pid] || {};
-        const totU = (pa.cantCj || 0) * (prod.unidadesPorCaja || 1) + (pa.cantPaq || 0) * (prod.unidadesPorPaquete || 1) + (pa.cantUnd || 0);
-        const dist = pa.modelosDistribucion;
-        const distSum = dist ? Object.values(dist).reduce((a, b) => a + (b || 0), 0) : 0;
-        const ok = totU > 0 && dist && distSum === totU;
-        btn.textContent = ok ? `Modelos distribuidos (${totU} u)` : `Distribuir modelos${totU > 0 ? ' (' + totU + ' u)' : ''}`;
-        btn.className = `pv-modelos-btn text-[11px] font-bold ${ok ? 'text-green-600' : 'text-indigo-600'} hover:underline`;
+    async function renderEditVentasInventario() {
+        const body = document.getElementById('inventarioTableBody'), rF = document.getElementById('rubroFilter'); if (!body || !rF) return; body.innerHTML = `<tr><td colspan="4" class="text-center text-gray-500">Cargando...</td></tr>`;
+        
+        const selRubro = rF.value; 
+        let invToShow = _inventarioCache.filter(p => _originalVentaForEdit.productos.some(oP => oP.id === p.id) || (p.cantidadUnidades || 0) > 0);
+        if (selRubro) invToShow = invToShow.filter(p => p.rubro === selRubro);
+        
+        if (window.getGlobalProductSortFunction) {
+            const sortFunc = await window.getGlobalProductSortFunction(); 
+            invToShow.sort(sortFunc);
+        }
+
+        // Aplicar el Acuerdo Comercial del cliente (si tiene) también al editar
+        if (_acuerdoCliente) invToShow = invToShow.map(aplicarAcuerdo);
+
+        const mappedInv = invToShow.map(p => {
+             const copy = { ...p };
+             const orig = _originalVentaForEdit.productos.find(op => op.id === p.id);
+             if (orig) {
+               copy.cantidadUnidades = (copy.cantidadUnidades || 0) + (orig.totalUnidadesVendidas || 0);
+               // Al editar, el stock de la venta original vuelve a estar disponible.
+               // También hay que devolverlo POR MODELO, o el disponible de cada
+               // modelo se mostraría más bajo de lo real.
+               if (p.manejaModelos && orig.modelosDistribucion) {
+                   copy.modelosStock = { ...(p.modelosStock || {}) };
+                   Object.entries(orig.modelosDistribucion).forEach(([m, u]) => {
+                       copy.modelosStock[m] = (copy.modelosStock[m] || 0) + (u || 0);
+                   });
+               }
+           }
+           return copy;
+      });
+
+      body.innerHTML = window.ventasUI.getInventoryTableRows(mappedInv, _ventaActual.productos, _monedaActual, _tasaCOP, _tasaBs, 'segmento');
+      _vdEnlazarModelosInline();
+
+      updateVentaTotal();
+  }
+
+  function handleQuantityChange(event) {
+      const inp=event.target, pId=inp.dataset.productId, tV=inp.dataset.tipoVenta, prodBase=_inventarioCache.find(p=>p.id===pId); if(!prodBase) return;
+      // El producto entra a la venta ya con el precio del Acuerdo Comercial (si aplica)
+      const prod = aplicarAcuerdo(prodBase);
+      if(!_ventaActual.productos[pId]) _ventaActual.productos[pId]={...prod, cantCj:0,cantPaq:0,cantUnd:0,totalUnidadesVendidas:0};
+      const qty=parseInt(inp.value,10)||0; _ventaActual.productos[pId][`cant${tV[0].toUpperCase()+tV.slice(1)}`]=qty; const pV=_ventaActual.productos[pId], uCj=pV.unidadesPorCaja||1, uPaq=pV.unidadesPorPaquete||1;
+      
+      let stockU = stockDisponible(prod);
+      if (_originalVentaForEdit) {
+           const origP = _originalVentaForEdit.productos.find(op => op.id === pId);
+           if (origP) stockU += (origP.totalUnidadesVendidas || 0);
+      }
+
+      const totU=(pV.cantCj*uCj)+(pV.cantPaq*uPaq)+(pV.cantUnd||0); 
+      
+      if(totU > stockU){ 
+          _showModal('Stock Insuficiente',`Ajustado al máximo disponible.`); 
+          let ex=totU-stockU; 
+            if(tV==='cj')inp.value=Math.max(0,qty-Math.ceil(ex/uCj)); 
+            else if(tV==='paq')inp.value=Math.max(0,qty-Math.ceil(ex/uPaq)); 
+            else inp.value=Math.max(0,qty-ex); 
+            handleQuantityChange({target:inp}); 
+            return; 
+        }
+        pV.totalUnidadesVendidas=totU;
+      // Modelos: al cambiar la cantidad, la distribución previa deja de ser válida
+      if (pV.modelosDistribucion) delete pV.modelosDistribucion;
+      if(totU===0&&pV.cantCj===0&&pV.cantPaq===0&&pV.cantUnd===0) delete _ventaActual.productos[pId]; updateVentaTotal();
+      // Re-dibujar para mostrar u ocultar las filas de modelos según la cantidad
+      // Actualizar SOLO la fila de modelos de este producto.
+      // Antes se redibujaba la tabla completa, lo que hacía que la pantalla
+      // saltara hacia arriba y se perdiera el foco del campo en el teléfono.
+      if (prod.manejaModelos) {
+          try { _vdRefrescarFilaModelos(pId); } catch (e) { console.warn('No se pudo refrescar los modelos', e); }
+      }
     }
 
-    // Modal para distribuir en modelos la cantidad pedida de un producto.
-    function abrirDistribucionPedido(pid) {
-        const prod = _pvProductos.find(p => p.id === pid);
+    // Inserta, actualiza o elimina ÚNICAMENTE la fila de modelos de un producto,
+    // sin tocar el resto de la tabla: así no se mueve el scroll ni se pierde el
+    // foco del campo que el vendedor está escribiendo.
+    function _vdRefrescarFilaModelos(pId) {
+        const prod = _inventarioCache.find(p => p.id === pId);
+        if (!prod || !prod.manejaModelos || !window.ventasUI?.getModelosRowHTML) return;
+
+        const filaExistente = document.querySelector(`tr[data-modrow="${pId}"]`);
+        const html = window.ventasUI.getModelosRowHTML(prod, _ventaActual.productos[pId] || {});
+
+        if (!html) { filaExistente?.remove(); return; }
+
+        if (filaExistente) {
+            const tmp = document.createElement('tbody');
+            tmp.innerHTML = html;
+            filaExistente.replaceWith(tmp.firstElementChild);
+        } else {
+            // Colocarla justo después de la última fila de cantidades del producto
+            const inputs = document.querySelectorAll(`input[data-product-id="${pId}"]`);
+            const ultima = inputs.length ? inputs[inputs.length - 1].closest('tr') : null;
+            if (!ultima) return;
+            const tmp = document.createElement('tbody');
+            tmp.innerHTML = html;
+            ultima.insertAdjacentElement('afterend', tmp.firstElementChild);
+        }
+        _vdEnlazarModelosInline();
+    }
+
+    // Enlaza los campos de modelos que se muestran en línea bajo cada producto
+    function _vdEnlazarModelosInline() {
+        document.querySelectorAll('.vd-mod-inline').forEach(i => {
+            if (i.dataset.bound) return;
+            i.dataset.bound = '1';
+            i.addEventListener('input', () => _vdDistribucionInline(i.dataset.pid));
+        });
+    }
+
+    // Unidad MENOR en que se vende el producto (factor de conversión a unidades)
+    function _vdFactorVenta(prod) {
+        const vPor = prod.ventaPor || {};
+        if (vPor.und) return { factor: 1, etiqueta: 'Und' };
+        if (vPor.paq) return { factor: prod.unidadesPorPaquete || 1, etiqueta: 'Paq' };
+        return { factor: prod.unidadesPorCaja || 1, etiqueta: 'Cj' };
+    }
+
+    // Captura la distribución escrita en línea y actualiza el estado visual.
+    // Lo que el vendedor escribe está en la unidad de venta; internamente la
+    // distribución se sigue guardando en UNIDADES para no alterar el descuento
+    // de stock ni los tickets.
+    function _vdDistribucionInline(pId) {
+        const prod = _inventarioCache.find(p => p.id === pId);
         if (!prod || !prod.manejaModelos) return;
-        const pa = _pedidoActual.productos[pid] || {};
+        const pa = _ventaActual.productos[pId];
+        if (!pa) return;
+        const { factor, etiqueta } = _vdFactorVenta(prod);
         const totU = (pa.cantCj || 0) * (prod.unidadesPorCaja || 1) + (pa.cantPaq || 0) * (prod.unidadesPorPaquete || 1) + (pa.cantUnd || 0);
-        if (totU <= 0) { if (_showModal) _showModal('Sin cantidad', 'Primero ingresa la cantidad a pedir de este producto.'); return; }
-        const modelos = prod.modelos || [];
-        const modelosStock = (_pvStockRuta[pid] && _pvStockRuta[pid].modelosStock) || {};
-        const _compMod = (_pvComprometidoModTP && _pvComprometidoModTP[pid]) || {};
-        const prev = pa.modelosDistribucion || {};
-        document.getElementById('pvModPedOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvModPedOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        const filas = modelos.map(m => `
-            <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Disponible: ${Math.max(0, (modelosStock[m] || 0) - (_compMod[m] || 0))} u</div></div>
-                <input type="number" min="0" value="${prev[m] || 0}" data-modelo="${m}" class="pv-modped-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
-            </div>`).join('');
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-indigo-700 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-indigo-200 font-semibold">Pedido &middot; Modelos</div>
-                    <div class="font-semibold text-base truncate">${prod.presentacion} &middot; ${prod.marca || ''}</div>
-                    <div class="text-xs text-indigo-100 mt-0.5">Distribuye <strong>${totU}</strong> unidad(es) entre los modelos.</div>
-                </div>
-                <div class="overflow-y-auto p-4 flex-1">
-                    <div class="border border-slate-200 rounded-lg overflow-hidden">${filas}</div>
-                    <div id="pvModPedEstado" class="mt-3 text-center text-sm font-bold"></div>
-                </div>
-                <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvModPedGuardar" class="w-full py-3 bg-indigo-700 text-white rounded-lg font-medium text-sm hover:bg-indigo-800 transition disabled:opacity-40">Guardar distribución</button>
-                    <button id="pvModPedCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        const getInputs = () => Array.from(ov.querySelectorAll('.pv-modped-inp'));
-        const guardar = document.getElementById('pvModPedGuardar');
-        const estado = document.getElementById('pvModPedEstado');
-        const recompute = () => {
-            const suma = getInputs().reduce((a, i) => a + (parseInt(i.value, 10) || 0), 0);
-            const dif = totU - suma;
-            if (dif === 0) { estado.textContent = 'Distribución completa'; estado.className = 'mt-3 text-center text-sm font-bold text-green-600'; guardar.disabled = false; }
-            else if (dif > 0) { estado.textContent = `Faltan ${dif} u por asignar`; estado.className = 'mt-3 text-center text-sm font-bold text-amber-600'; guardar.disabled = true; }
-            else { estado.textContent = `Sobran ${-dif} u (reduce)`; estado.className = 'mt-3 text-center text-sm font-bold text-rose-600'; guardar.disabled = true; }
-        };
-        getInputs().forEach(i => i.addEventListener('input', recompute));
-        recompute();
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvModPedCancelar').addEventListener('click', () => ov.remove());
-        guardar.addEventListener('click', () => {
-            const dist = {};
-            getInputs().forEach(i => { const v = parseInt(i.value, 10) || 0; if (v > 0) dist[i.dataset.modelo] = v; });
-            if (_pedidoActual.productos[pid]) _pedidoActual.productos[pid].modelosDistribucion = dist;
-            ov.remove();
-            _pvActualizarBtnModelos(pid);
+        const totalAsignar = Math.round(totU / factor);
+
+        const inputs = Array.from(document.querySelectorAll(`.vd-mod-inline[data-pid="${pId}"]`));
+        const dist = {};
+        let suma = 0;
+        inputs.forEach(i => {
+            const v = Math.max(0, parseInt(i.value, 10) || 0);
+            suma += v;
+            if (v > 0) dist[i.dataset.modelo] = v * factor;   // guardar en unidades
         });
+        pa.modelosDistribucion = Object.keys(dist).length ? dist : null;
+
+        const est = document.querySelector(`.vd-mod-estado[data-pid="${pId}"]`);
+        if (est) {
+            const dif = totalAsignar - suma;
+            if (dif === 0) { est.textContent = 'Completo'; est.className = 'vd-mod-estado text-[10px] font-bold text-green-600'; }
+            else if (dif > 0) { est.textContent = `Faltan ${dif} ${etiqueta}`; est.className = 'vd-mod-estado text-[10px] font-bold text-amber-600'; }
+            else { est.textContent = `Sobran ${-dif} ${etiqueta}`; est.className = 'vd-mod-estado text-[10px] font-bold text-rose-600'; }
+            est.dataset.pid = pId;
+        }
+    }
+    window.ventasModule = window.ventasModule || {};
+
+
+    function handleTipoVacioChange(event) { const inp=event.target, tipo=inp.dataset.tipoVacio, cant=parseInt(inp.value,10)||0; if(tipo&&_ventaActual.vaciosDevueltosPorTipo.hasOwnProperty(tipo)) _ventaActual.vaciosDevueltosPorTipo[tipo]=cant; }
+
+    function updateVentaTotal() {
+        const tEl=document.getElementById('ventaTotal'); if(!tEl) return;
+        const tUSD=Object.values(_ventaActual.productos).reduce((s,p)=>{const pr=p.precios||{und:p.precioPorUnidad||0}; return s+(pr.cj||0)*(p.cantCj||0)+(pr.paq||0)*(p.cantPaq||0)+(pr.und||0)*(p.cantUnd||0);},0);
+        if(_monedaActual==='COP'&&_tasaCOP>0)tEl.textContent=`Total: COP ${(Math.ceil((tUSD*_tasaCOP)/100)*100).toLocaleString('es-CO')}`; else if(_monedaActual==='Bs'&&_tasaBs>0)tEl.textContent=`Total: Bs.S ${(tUSD*_tasaBs).toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2})}`; else tEl.textContent=`Total: $${tUSD.toFixed(2)}`;
     }
 
-    function calcularTotalPedido() {
-        return Object.values(_pedidoActual.productos).reduce((s, p) => {
-            const pr = p.precios || {};
-            return s + (pr.cj || 0) * (p.cantCj || 0) + (pr.paq || 0) * (p.cantPaq || 0) + (pr.und || 0) * (p.cantUnd || 0);
-        }, 0);
+    async function handleShareTicket(htmlContent, callbackDespuesDeCompartir) {
+         _showModal('Progreso', 'Generando imagen...', null, '', null, false);
+        const tempDiv = document.createElement('div'); 
+        tempDiv.style.position = 'absolute'; 
+        tempDiv.style.left = '-9999px'; 
+        tempDiv.style.top = '0'; 
+        tempDiv.innerHTML = htmlContent; 
+        document.body.appendChild(tempDiv);
+        
+        const ticketElement = tempDiv.querySelector('#temp-ticket-for-image') || tempDiv.firstElementChild;
+        
+        if (!ticketElement) { _showModal('Error', 'No se pudo encontrar elemento ticket.'); document.body.removeChild(tempDiv); if(callbackDespuesDeCompartir) callbackDespuesDeCompartir(false); return; }
+        try { 
+            await new Promise(resolve => setTimeout(resolve, 100)); 
+            const canvas = await html2canvas(ticketElement, { scale: 3 }); 
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+            
+            if (navigator.share && blob) { 
+                await navigator.share({ files: [new File([blob], "venta.png", { type: "image/png" })], title: "Ticket de Venta" }); 
+            } else { 
+              _showModal('Error', 'Función compartir no disponible.'); 
+          }
+          if(callbackDespuesDeCompartir) callbackDespuesDeCompartir(true);
+      } catch(e) { 
+          _showModal('Error', `No se pudo generar/compartir: ${e.message}`); 
+          if(callbackDespuesDeCompartir) callbackDespuesDeCompartir(false); 
+      } finally { 
+          document.body.removeChild(tempDiv); 
+      }
+  }
+
+  async function handleShareRawText(textContent, callbackDespuesDeCompartir) {
+      let success = false;
+         if (navigator.share) { try { await navigator.share({ title: 'Ticket de Venta', text: textContent }); success = true; } catch (err) { console.warn("Share API error:", err.name); } }
+         else { try { legacyCopyToClipboard(textContent, (copySuccess) => { success = copySuccess; }); } catch (copyErr) { console.error('Fallback copy failed:', copyErr); } } 
+         setTimeout(() => {
+            if (callbackDespuesDeCompartir) callbackDespuesDeCompartir(success);
+         }, 100); 
+    }
+    
+    function legacyCopyToClipboard(textContent, callbackDespuesDeCopia) {
+        const textArea = document.createElement("textarea"); textArea.value = textContent; textArea.style.position = "fixed"; textArea.style.left = "-9999px"; document.body.appendChild(textArea); textArea.select();
+        let success = false;
+        try { document.execCommand('copy'); _showModal('Copiado', 'Texto copiado.'); success = true;}
+        catch (err) { console.error('Fallback copy failed:', err); _showModal('Error', 'No se pudo copiar el texto.'); success = false;}
+        finally { document.body.removeChild(textArea); if(callbackDespuesDeCopia) callbackDespuesDeCopia(success); }
     }
 
-    function actualizarTotalPedido() {
-        const el = document.getElementById('pvPedTotal');
-        if (el) el.textContent = _pvFmtMoneda(calcularTotalPedido());
+  function showSharingOptions(venta, productos, vaciosDevueltosPorTipo, tipo, callbackFinal, tipoOperacion) {
+      const modalContent = `<div class="text-center"><h3 class="text-xl font-bold mb-4">Generar ${tipo}</h3><p class="mb-6">Elige formato.</p><div class="space-y-4"><button id="printTextBtn" class="w-full px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-bold shadow">Imprimir (Texto)</button><button id="shareImageBtn" class="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow">Compartir (Imagen)</button></div></div>`;
+        _showModal('Elige opción', modalContent, null, ''); 
+        
+        setTimeout(() => {
+            const printBtn = document.getElementById('printTextBtn');
+            const shareBtn = document.getElementById('shareImageBtn');
+            
+            if (printBtn) {
+                printBtn.addEventListener('click', () => { 
+    const rawText = window.ventasUI.getTicketRawText(venta, productos, vaciosDevueltosPorTipo, tipoOperacion); 
+                  handleShareRawText(rawText, callbackFinal); 
+                });
+            }
+            if (shareBtn) {
+                shareBtn.addEventListener('click', () => { 
+                  const html = window.ventasUI.getTicketHTML(venta, productos, vaciosDevueltosPorTipo, tipo, tipoOperacion); 
+                  handleShareTicket(html, callbackFinal); 
+                });
+            }
+        }, 150);
     }
 
-    function actualizarBotonGuardar() {
-        const btn = document.getElementById('pvPedGuardar');
-        if (!btn) return;
-        btn.disabled = !(_pedidoActual.vendedor && _pedidoActual.cliente && Object.keys(_pedidoActual.productos).length);
+    async function _processAndSaveVenta() {
+        const tipoOperacionSelect = document.getElementById('tipoOperacionSelect');
+        const tipoOperacion = tipoOperacionSelect ? tipoOperacionSelect.value : 'venta';
+
+        const SNAPSHOT_DOC_PATH = `artifacts/${_appId}/users/${_userId}/config/auditoriaBaseSnapshot`;
+        const snapshotRef = _doc(_db, SNAPSHOT_DOC_PATH);
+        try {
+            const snapshotDoc = await _getDoc(snapshotRef);
+            if (!snapshotDoc.exists()) {
+                 if (_inventarioCache && _inventarioCache.length > 0) {
+                     // Sin "await": offline, setDoc guarda en el teléfono al instante pero su
+                     // promesa no se resuelve hasta que el servidor confirme. Esperarla aquí
+                     // impediría que la venta siquiera comenzara a procesarse.
+                     _setDoc(snapshotRef, { inventario: _inventarioCache, fecha: new Date() })
+                         .catch(err => console.warn('Snapshot de auditoría pendiente de sincronizar.', err));
+                 }
+            }
+        } catch (e) { console.warn("Snapshot check failed (non-blocking)", e); }
+
+        const prodsParaGuardar = Object.values(_ventaActual.productos);
+
+      if (prodsParaGuardar.length === 0 && Object.values(_ventaActual.vaciosDevueltosPorTipo).every(v => v === 0)) {
+            throw new Error("No hay productos ni vacíos para guardar.");
+      }
+
+        const ventaRef = _doc(_collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`));
+        const clientRef = _doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, _ventaActual.cliente.id);
+
+        const isOffline = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
+        
+        if (isOffline) {
+            console.log("Modo Offline Detectado: Usando Batch Write");
+            if (!_increment) throw new Error("Dependencia 'increment' no disponible para modo offline.");
+
+            const batch = _writeBatch(_db);
+            let totalVenta = 0;
+            const itemsVenta = [];
+            const vaciosChanges = {};
+
+            for (const p of prodsParaGuardar) {
+                const stockLocal = p.cantidadUnidades || 0; 
+              const qtyNeeded = p.totalUnidadesVendidas || 0;
+              
+              if (qtyNeeded > 0) {
+                    if (stockLocal < qtyNeeded) throw new Error(`Stock insuficiente localmente para: ${p.presentacion}`);
+                    const invRef = _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, p.id);
+                    const _updOff = { cantidadUnidades: _increment(-qtyNeeded) };
+                    if (p.manejaModelos && p.modelosDistribucion) {
+                        const _newMod = { ...(p.modelosStock || {}) };
+                        for (const _m in p.modelosDistribucion) _newMod[_m] = Math.max(0, (_newMod[_m] || 0) - (p.modelosDistribucion[_m] || 0));
+                        _updOff.modelosStock = _newMod;
+                    }
+                    batch.update(invRef, _updOff);
+                }
+
+                const precios = p.precios || { und: p.precioPorUnidad || 0 };
+                totalVenta += (precios.cj || 0) * (p.cantCj || 0) + (precios.paq || 0) * (p.cantPaq || 0) + (precios.und || 0) * (p.cantUnd || 0);
+
+                if (p.manejaVacios && p.tipoVacio) {
+                  const cjV = p.cantCj || 0;
+                  if (cjV > 0) vaciosChanges[p.tipoVacio] = (vaciosChanges[p.tipoVacio] || 0) + cjV;
+              }
+
+              if (qtyNeeded > 0) {
+                  itemsVenta.push({
+                      id: p.id, presentacion: p.presentacion, rubro: p.rubro??null, marca: p.marca??null, segmento: p.segmento??null,
+                      precios: p.precios, ventaPor: p.ventaPor, unidadesPorPaquete: p.unidadesPorPaquete, unidadesPorCaja: p.unidadesPorCaja,
+                      cantidadVendida: { cj: p.cantCj||0, paq: p.cantPaq||0, und: p.cantUnd||0 },
+                      totalUnidadesVendidas: p.totalUnidadesVendidas,
+                      iva: p.iva??0, manejaVacios: p.manejaVacios||false, tipoVacio: p.tipoVacio||null, manejaModelos: p.manejaModelos||false, modelosDistribucion: p.modelosDistribucion||null,
+                      descuentoAC: p._acDescuento || null, preciosOriginales: p._acPreciosOriginales || null
+                  });
+              }
+          }
+
+          for (const tV in _ventaActual.vaciosDevueltosPorTipo) {
+              const dev = _ventaActual.vaciosDevueltosPorTipo[tV] || 0;
+              if (dev > 0) vaciosChanges[tV] = (vaciosChanges[tV] || 0) - dev;
+            }
+
+            for (const tV in vaciosChanges) {
+                const ch = vaciosChanges[tV];
+                if (ch !== 0) {
+                    const fieldPath = `saldoVacios.${tV}`;
+                    batch.update(clientRef, { [fieldPath]: _increment(ch) }); window.invalidarClientes?.();
+                }
+          }
+
+          // Acuerdo Comercial: descuento sobre el TOTAL de la factura (si hay regla vigente)
+          const _dt1 = aplicarDescuentoTotal(totalVenta);
+          const ventaDataToSave = {
+              clienteId: _ventaActual.cliente.id,
+              clienteNombre: _ventaActual.cliente.nombreComercial || _ventaActual.cliente.nombrePersonal,
+              clienteNombrePersonal: _ventaActual.cliente.nombrePersonal,
+              fecha: new Date(),
+              total: _dt1.total,
+              totalSinDescuento: _dt1.pct > 0 ? totalVenta : null,
+              descuentoTotalAC: _dt1.pct > 0 ? { porcentaje: _dt1.pct, reglaId: _dt1.reglaId } : null,
+              productos: itemsVenta,
+              vaciosDevueltosPorTipo: _ventaActual.vaciosDevueltosPorTipo,
+              origen: "offline",
+              tipoOperacion: tipoOperacion
+          };
+
+          batch.set(ventaRef, ventaDataToSave);
+
+          // OFFLINE: Firestore escribe en el disco del teléfono al instante, pero la
+          // promesa de commit() SOLO se resuelve cuando el servidor confirma. Si aquí
+          // se hiciera "await", sin señal la pantalla quedaría congelada en "Procesando..."
+          // para siempre, aunque la venta ya esté guardada — y el vendedor la registraría
+          // dos veces. Por eso NO se espera: se deja sincronizando en segundo plano.
+          batch.commit()
+              .then(() => { console.log('Venta sincronizada con el servidor.'); })
+              .catch(err => { console.warn('Venta guardada localmente; se sincronizará luego.', err); });
+
+          // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
+          registrarUsoAcuerdo(_ventaActual.cliente.id, itemsVenta, _dt1.reglaId);
+
+          return { venta: ventaDataToSave, productos: itemsVenta, vaciosDevueltosPorTipo: ventaDataToSave.vaciosDevueltosPorTipo, _guardadaLocal: true };
+
+      } else {
+            if (!_runTransaction) throw new Error("Dependencia crítica 'runTransaction' no disponible.");
+            console.log("Modo Online: Usando Transaction");
+
+            try {
+                const savedData = await _runTransaction(_db, async (transaction) => {
+                    const clientDoc = await transaction.get(clientRef);
+                    if (!clientDoc.exists()) throw "El cliente no existe.";
+                    const invRefs = [];
+                    for (const p of prodsParaGuardar) {
+                        const ref = _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, p.id);
+                        invRefs.push({ id: p.id, ref: ref, qty: p.totalUnidadesVendidas || 0, presentacion: p.presentacion });
+                  }
+                    const invDocs = await Promise.all(invRefs.map(item => transaction.get(item.ref)));
+                    
+                    let totalVenta = 0;
+                    const itemsVenta = [];
+                    const vaciosChanges = {};
+
+                    invRefs.forEach((item, index) => {
+                        const invDoc = invDocs[index];
+                        if (!invDoc.exists()) throw new Error(`Producto ${item.presentacion} no existe en inventario.`);
+                        
+                        const currentStock = invDoc.data().cantidadUnidades || 0;
+                        if (currentStock < item.qty) {
+                            throw new Error(`Stock insuficiente para ${item.presentacion}. Disponible: ${currentStock}, Solicitado: ${item.qty}`);
+                        }
+
+                        const p = prodsParaGuardar.find(prod => prod.id === item.id);
+                        if (item.qty > 0) {
+                            const _updOn = { cantidadUnidades: currentStock - item.qty };
+                            if (p && p.manejaModelos && p.modelosDistribucion) {
+                                const _newMod = { ...(invDoc.data().modelosStock || {}) };
+                                for (const _m in p.modelosDistribucion) _newMod[_m] = Math.max(0, (_newMod[_m] || 0) - (p.modelosDistribucion[_m] || 0));
+                                _updOn.modelosStock = _newMod;
+                            }
+                            transaction.update(item.ref, _updOn);
+                        }
+                        const precios = p.precios || { und: p.precioPorUnidad || 0 };
+                      const sub = (precios.cj || 0) * (p.cantCj || 0) + (precios.paq || 0) * (p.cantPaq || 0) + (precios.und || 0) * (p.cantUnd || 0);
+                      totalVenta += sub;
+
+                      if (p.manejaVacios && p.tipoVacio) {
+                          const tV = p.tipoVacio;
+                          const cjV = p.cantCj || 0;
+                          if (cjV > 0) vaciosChanges[tV] = (vaciosChanges[tV] || 0) + cjV;
+                      }
+
+                        if (item.qty > 0) {
+                            itemsVenta.push({
+                               id: p.id, presentacion: p.presentacion, rubro: p.rubro??null, marca: p.marca??null, segmento: p.segmento??null,
+                               precios: p.precios, ventaPor: p.ventaPor,
+                               unidadesPorPaquete: p.unidadesPorPaquete, unidadesPorCaja: p.unidadesPorCaja,
+                               cantidadVendida: { cj: p.cantCj||0, paq: p.cantPaq||0, und: p.cantUnd||0 },
+                               totalUnidadesVendidas: p.totalUnidadesVendidas,
+                               iva: p.iva??0, manejaVacios: p.manejaVacios||false, tipoVacio: p.tipoVacio||null, manejaModelos: p.manejaModelos||false, modelosDistribucion: p.modelosDistribucion||null,
+                               descuentoAC: p._acDescuento || null, preciosOriginales: p._acPreciosOriginales || null
+                            });
+                      }
+                  });
+
+                  for (const tV in _ventaActual.vaciosDevueltosPorTipo) {
+                      const dev = _ventaActual.vaciosDevueltosPorTipo[tV] || 0;
+                      if (dev > 0) vaciosChanges[tV] = (vaciosChanges[tV] || 0) - dev;
+                  }
+
+                    if (Object.values(vaciosChanges).some(c => c !== 0)) {
+                        const cliData = clientDoc.data();
+                      const sVac = cliData.saldoVacios || {};
+                      for (const tV in vaciosChanges) {
+                          const ch = vaciosChanges[tV];
+                          if (ch !== 0) sVac[tV] = (sVac[tV] || 0) + ch;
+                      }
+                      transaction.update(clientRef, { saldoVacios: sVac }); window.invalidarClientes?.();
+                  }
+
+                  // Acuerdo Comercial: descuento sobre el TOTAL de la factura
+                  const _dt2 = aplicarDescuentoTotal(totalVenta);
+                  _acReglaTotalUsada = _dt2.reglaId;
+                  const ventaDataToSave = {
+                      clienteId: _ventaActual.cliente.id,
+                      clienteNombre: _ventaActual.cliente.nombreComercial || _ventaActual.cliente.nombrePersonal,
+                      clienteNombrePersonal: _ventaActual.cliente.nombrePersonal,
+                      fecha: new Date(),
+                      total: _dt2.total,
+                      totalSinDescuento: _dt2.pct > 0 ? totalVenta : null,
+                      descuentoTotalAC: _dt2.pct > 0 ? { porcentaje: _dt2.pct, reglaId: _dt2.reglaId } : null,
+                      productos: itemsVenta,
+                      vaciosDevueltosPorTipo: _ventaActual.vaciosDevueltosPorTipo,
+                      origen: "offline",
+                      tipoOperacion: tipoOperacion
+                  };
+                  
+                  transaction.set(ventaRef, ventaDataToSave);
+                  
+                  return { venta: ventaDataToSave, productos: itemsVenta, vaciosDevueltosPorTipo: ventaDataToSave.vaciosDevueltosPorTipo }; 
+              });
+                // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
+                registrarUsoAcuerdo(_ventaActual.cliente.id, savedData && savedData.productos, _acReglaTotalUsada);
+                _acReglaTotalUsada = null;
+                return savedData;
+            } catch (e) {
+                console.error("Transaction failed: ", e);
+                throw e;
+            }
+        }
     }
 
-    async function guardarPedido() {
-        if (!_pedidoActual.vendedor || !_pedidoActual.cliente) return;
-        const productos = Object.values(_pedidoActual.productos);
-        if (!productos.length) return;
+    let _isSavingVenta = false; // Guardia contra doble-clic / doble-tap al guardar
 
-        // Validar que los productos con modelos tengan su distribución completa
-        const _faltanMod = productos.filter(p => {
+    async function generarTicket() {
+        if (!_ventaActual.cliente) { _showModal('Error', 'Selecciona cliente.'); return; }
+        const prods = Object.values(_ventaActual.productos);
+        const hayVac = Object.values(_ventaActual.vaciosDevueltosPorTipo).some(c => c > 0);
+        if (prods.length === 0 && !hayVac) { _showModal('Error', 'Agrega productos o registra vacíos devueltos.'); return; }
+
+        // Validar distribución de modelos completa
+        const _faltanMod = prods.filter(p => {
             if (!p.manejaModelos) return false;
-            const totU = (p.cantCj || 0) * (p.unidadesPorCaja || 1) + (p.cantPaq || 0) * (p.unidadesPorPaquete || 1) + (p.cantUnd || 0);
+            const totU = p.totalUnidadesVendidas || 0;
             const d = p.modelosDistribucion;
             const sum = d ? Object.values(d).reduce((a, b) => a + (b || 0), 0) : 0;
             return totU > 0 && (!d || sum !== totU);
         });
-        if (_faltanMod.length) {
-            if (_showModal) _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => p.presentacion).join('<br>• ')}`);
-            return;
-        }
+        if (_faltanMod.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => p.presentacion).join('<br>• ')}`); return; }
 
-        const btn = document.getElementById('pvPedGuardar');
-        btn.disabled = true; btn.textContent = 'Guardando...';
+      const ticketBtn = document.getElementById('generarTicketBtn');
 
-        const total = calcularTotalPedido();
-        const v = _pedidoActual.vendedor;
-        const c = _pedidoActual.cliente;
-        const productosDoc = productos.map(p => ({
-            id: p.id, presentacion: p.presentacion, marca: p.marca || null,
-            cantCj: p.cantCj || 0, cantPaq: p.cantPaq || 0, cantUnd: p.cantUnd || 0,
-            unidadesPorCaja: p.unidadesPorCaja || 1, unidadesPorPaquete: p.unidadesPorPaquete || 1,
-            manejaModelos: !!p.manejaModelos, modelos: p.modelos || [], modelosDistribucion: p.modelosDistribucion || null,
-            precios: p.precios,
-            subtotal: (p.precios?.cj || 0) * (p.cantCj || 0) + (p.precios?.paq || 0) * (p.cantPaq || 0) + (p.precios?.und || 0) * (p.cantUnd || 0)
-        }));
+      _showModal('Confirmar Operación', '¿Guardar esta transacción?', async () => {
+          // Si ya hay un guardado en curso, ignorar confirmaciones repetidas
+          if (_isSavingVenta) return false;
+          _isSavingVenta = true;
+          if (ticketBtn) { ticketBtn.disabled = true; ticketBtn.classList.add('opacity-50', 'cursor-not-allowed'); }
 
-        try {
-            if (_pedidoEnEdicion) {
-                // MODO EDICIÓN: actualizar el pedido, preservando estado, historial y fecha.
-                const cambios = {
-                    clienteId: c.id, clienteNombre: c.nombreComercial || '',
-                    clienteNombrePersonal: c.nombrePersonal || '', clienteSector: c.sector || '',
-                    ruta: _pedidoEnEdicion.ruta || (_pedidoActual.vendedor && _pedidoActual.vendedor.zonaPreventa) || c.ruta || '', zona: _pedidoEnEdicion.zona || (_pedidoActual.vendedor && _pedidoActual.vendedor.zonaPreventa) || c.ruta || '',
-                    productos: productosDoc, total: total,
-                    editadoPor: _userId, editadoFecha: new Date().toISOString()
-                };
-                await _pvGuardar(_setDoc(_doc(_db, pathPedidos(), _pedidoEnEdicion.id), cambios, { merge: true }), 'Edición de pedido');
-                if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-                const nombreG = cambios.clienteNombre;
-                const _offEdit = _pvSinRed();
-                _pedidoEnEdicion = null;
-                if (_showModal) _showModal('Cambios guardados', `El pedido de <strong>${nombreG}</strong> se actualizó a <strong>$${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>.` + (_offEdit ? '<br><br><strong>Guardado en este dispositivo.</strong> Se enviará al servidor cuando haya conexión.' : ''));
-                showListaPedidos();
-                return;
+          _showModal('Progreso', 'Guardando transacción...', null, '', null, false); 
+          const hideProgress = () => { const pModal = document.getElementById('modalContainer'); if (pModal) pModal.classList.add('hidden'); };
+          try {
+                const savedData = await _processAndSaveVenta();
+                hideProgress();
+              
+                setTimeout(() => {
+                    showSharingOptions(
+                        { cliente: _ventaActual.cliente, fecha: savedData.venta.fecha }, 
+                        savedData.productos, 
+                      savedData.vaciosDevueltosPorTipo, 
+                      'Nota de Entrega',
+                      () => {
+                          // Sin conexión la venta queda guardada en el teléfono y sube sola
+                          // después; se le dice al vendedor para que no la registre otra vez.
+                          const _sinRed = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
+                          _showModal('Éxito',
+                              _sinRed
+                                  ? 'Operación registrada y ticket generado.<br><br><strong>Guardada en este dispositivo.</strong> Se enviará automáticamente al servidor cuando haya conexión. No la registres de nuevo.'
+                                  : 'Operación registrada y ticket generado/compartido.',
+                              showNuevaVentaView);
+                      },
+                      savedData.venta.tipoOperacion
+                    );
+                }, 300);
+
+            } catch (saveError) {
+                console.error("Error al guardar venta:", saveError);
+                hideProgress();
+                _showModal('Error', `Error al guardar la venta: ${saveError.message || saveError}`);
+            } finally {
+                _isSavingVenta = false;
+                if (ticketBtn) { ticketBtn.disabled = false; ticketBtn.classList.remove('opacity-50', 'cursor-not-allowed'); }
             }
-
-            // Acuerdo Comercial: descuento sobre el TOTAL del pedido (si hay regla vigente)
-            let _totalFinal = total, _pctTotal = 0, _reglaTotalId = null;
-            let _avisoAcuerdo = '';
-            try {
-                if (_pvAcuerdo && window.acReglaTotalVenta) {
-                    const rT = window.acReglaTotalVenta(_pvAcuerdo);
-                    const p = rT ? (Number(rT.pctTotal) || 0) : 0;
-                    if (rT && p > 0) { _pctTotal = p; _reglaTotalId = rT.id; _totalFinal = total * (1 - p / 100); }
-                }
-            } catch (e) {
-                // Si esto falla en silencio, el cliente paga el total sin su descuento
-                // y nadie se entera. El vendedor tiene que saberlo antes de despachar.
-                console.error('Preventa: no se pudo aplicar el descuento del acuerdo comercial.', e);
-                _avisoAcuerdo = '<br><br><strong>Atención:</strong> no se pudo aplicar el acuerdo comercial de este cliente. El pedido quedó <u>sin descuento</u>. Verifíquelo antes de despachar.';
-            }
-
-            const pedido = {
-                clienteId: c.id, clienteNombre: c.nombreComercial || '',
-                clienteNombrePersonal: c.nombrePersonal || '', clienteSector: c.sector || '',
-                vendedorId: v.id, vendedorNombre: _pvNombreVendedor(v), ruta: v.zonaPreventa || c.ruta || '', zona: v.zonaPreventa || c.ruta || c.sector || '',
-                productos: productosDoc,
-                total: _totalFinal,
-                totalSinDescuento: _pctTotal > 0 ? total : null,
-                descuentoTotalAC: _pctTotal > 0 ? { porcentaje: _pctTotal, reglaId: _reglaTotalId } : null,
-                estado: 'pendiente', fechaCreacion: new Date().toISOString(),
-                creadoPor: _userId,
-                historialEstados: [{ estado: 'pendiente', fecha: new Date().toISOString(), por: _userId }]
-            };
-            // Sin conexión, Firestore guarda el pedido en el teléfono al instante, pero la
-            // promesa de addDoc NO se resuelve hasta que el servidor confirme. Si se
-            // esperara con "await", la pantalla quedaría congelada en "Guardando..." y el
-            // vendedor registraría el pedido dos veces. Por eso offline no se espera.
-            const _sinRed = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
-            const _guardar = _addDoc(_collection(_db, pathPedidos()), pedido);
-            if (_sinRed) {
-                _guardar.catch(err => console.warn('Pedido guardado localmente; se sincronizará luego.', err));
-            } else {
-                await _guardar;
-            }
-
-            // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
-            try {
-                if (window.acRegistrarUsoReglas) {
-                    const ids = [];
-                    (productosDoc || []).forEach(p => (p.acReglas || []).forEach(r => ids.push(r)));
-                    if (_reglaTotalId) ids.push(_reglaTotalId);
-                    if (ids.length) window.acRegistrarUsoReglas(c.id, ids);
-                }
-            } catch (e) {
-                // Si no se descuenta el uso, un acuerdo de "X ventas" nunca se agota
-                // y el descuento se seguiría aplicando de más.
-                console.error('Preventa: no se pudo registrar el uso de las reglas del acuerdo comercial.', e);
-                _avisoAcuerdo += '<br><br><strong>Atención:</strong> no se pudo descontar el uso del acuerdo comercial. Revise su vigencia en Acuerdos Comerciales.';
-            }
-            if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-            if (_showModal) _showModal('Pedido guardado',
-                `Pedido de <strong>${pedido.clienteNombre}</strong> por <strong>$${_totalFinal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> registrado.${_pctTotal > 0 ? ` (incluye ${_pctTotal}% de descuento)` : ''} Queda pendiente para despacho.` +
-                (_sinRed ? `<br><br><strong>Guardado en este dispositivo.</strong> Se enviará al servidor cuando haya conexión. No lo registres de nuevo.` : '') + _avisoAcuerdo);
-            showTomarPedido();
-        } catch (e) {
-            console.error('Error guardando pedido:', e);
-            if (_showModal) _showModal('Error', 'No se pudo guardar el pedido. Intenta de nuevo.');
-            btn.disabled = false; btn.textContent = _pedidoEnEdicion ? 'Guardar Cambios' : 'Guardar Pedido';
-        }
+            return false; 
+        }, 'Sí, Generar Ticket', null, true); 
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // BANDEJA DE DESPACHO — ver pedidos y moverlos por estados
-    // Lee de preventa_pedidos en tiempo real. Cambia estado con merge.
-    // Por ahora NO descuenta inventario (eso será una fase posterior).
-    // ═══════════════════════════════════════════════════════════
-    const PV_ESTADOS = [
-        { key: 'pendiente',    label: 'Pendiente',      color: 'gray',   icon: '' },
-        { key: 'preparacion',  label: 'En preparación', color: 'amber',  icon: '' },
-        { key: 'cargado',      label: 'Cargado',        color: 'blue',   icon: '' },
-        { key: 'entregado',    label: 'Entregado',      color: 'green',  icon: '' }
-    ];
-    function pvEstadoInfo(key) { return PV_ESTADOS.find(e => e.key === key) || PV_ESTADOS[0]; }
+    window.showVentasTotalesView = showVentasTotalesView;
+    function showVentasTotalesView() {
+        if (_floatingControls) _floatingControls.classList.add('hidden');
+        if (!window.ventasUI) { _showModal('Error', 'UI no cargada.'); return; }
+        
+        _mainContent.innerHTML = window.ventasUI.getSalesMenuTemplate();
+        
+        document.getElementById('ventasActualesBtn').addEventListener('click', showVentasActualesView);
+        document.getElementById('cierreVentasBtn').addEventListener('click', showCierreSubMenuView);
+        document.getElementById('backToVentasBtn').addEventListener('click', _showMainMenu);
+    }
 
-    let _pvPedidos = [];          // pedidos en tiempo real
-    let _pvModoCorte = false;     // modo "corte hasta aquí" en Estado del Pedido
-    let _pvBandejaUnsub = null;   // listener a cancelar
-    let _pvFiltroEstado = '';     // '' = todos
-    let _pvFiltroVendedor = '';
-    let _pvFiltroHoy = false;
-    let _pvFiltroRuta = '';       // '' = todas (solo admin)
-
-// ═══════════════════════════════════════════════════════════
-    // PEDIDOS — listado de pedidos tomados (estilo "ventas totales").
-    // El despachador/admin ve cada pedido, con sus productos separados
-    // en DISPONIBLES y NO DISPONIBLES según el stock actual del vendedor.
-    // Desde aquí se imprime el ticket (solo disponibles) y se edita/elimina.
-    // ═══════════════════════════════════════════════════════════
-    let _pvLista = [];
-    let _pvListaUnsub = null;
-    let _pvListaFiltroHoy = false;
-
-    function showListaPedidos() {
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        if (!['admin', 'vendedor', 'despachador'].includes(rol)) return;
-
+    function showVentasActualesView() {
+        if (_floatingControls) _floatingControls.classList.add('hidden');
         _mainContent.innerHTML = `
-            <div class="p-2 sm:p-3 pt-5 w-full max-w-2xl mx-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${window.Comun.cabeceraCard('Pedidos', 'Pedidos tomados y su estado de despacho', 'pvLPBack')}<label class="flex items-center gap-1.5 text-[11px] text-gray-600 mb-2">
-                        <input type="checkbox" id="pvLPHoy" class="rounded"> Solo pedidos de hoy
-                    </label>
-                    <div id="pvLPLoading" class="text-center py-8 text-gray-400 text-sm">
-                        <svg class="animate-spin h-6 w-6 mx-auto mb-2 text-cyan-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
-                        Cargando pedidos...
+            <div class="p-2 sm:p-4 w-full"> <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4"> 
+                    ${window.Comun.cabeceraCard('Ventas Totales', 'Ventas y consignaciones de la jornada', 'backToVentasTotalesBtn')}<div class="flex gap-2 w-full md:w-auto">
+                        <button id="descargarCierrePrevioBtn" class="flex-1 md:flex-none px-4 py-2 bg-green-600 text-white rounded-lg shadow-md hover:bg-green-700 transition font-bold flex items-center justify-center gap-1">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                            Cierre Previo
+                        </button> 
                     </div>
-                    <div id="pvLPLista" class="hidden space-y-2 max-h-[62vh] overflow-y-auto"></div>
                 </div>
-            </div>`;
+                <div id="ventasListContainer" class="overflow-x-auto"><p class="text-center text-gray-500">Cargando...</p></div>
+            </div></div>
+        `;
+        document.getElementById('backToVentasTotalesBtn').addEventListener('click', showVentasTotalesView);
+        document.getElementById('descargarCierrePrevioBtn').addEventListener('click', handleDescargarCierrePrevio);
+        renderVentasList();
+  }
 
-        document.getElementById('pvLPBack')?.addEventListener('click', () => {
-            if (_pvListaUnsub) { _pvListaUnsub(); _pvListaUnsub = null; }
-            window.showPreventaMenu();
-        });
-        document.getElementById('pvLPHoy')?.addEventListener('change', (e) => { _pvListaFiltroHoy = e.target.checked; renderListaPedidos(); });
-
-        // Pedidos en tiempo real
-        try {
-            const ref = _collection(_db, pathPedidos());
-            _pvListaUnsub = _onSnapshot(ref, snap => {
-                _pvLista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                renderListaPedidos();
-            }, err => {
-                console.error('Error escuchando pedidos:', err);
-                const l = document.getElementById('pvLPLoading');
-                if (l) l.innerHTML = '<span class="text-red-500">Error al cargar pedidos.</span>';
-            });
-        } catch (e) {
-            console.error('Error iniciando listado de pedidos:', e);
-        }
-    }
-
-    function _pvListaFiltradaPorRol() {
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        let lista = _pvLista.slice();
-        if (rol === 'despachador') {
-            const rf = _pvFiltroRuta || window.userZona || '';
-            if (rf) lista = lista.filter(p => (p.ruta || p.zona || '') === rf);
-        } else if (rol === 'vendedor') {
-            lista = lista.filter(p => p.vendedorId === _userId);
-        }
-        // No mostrar entregados/anulados en la lista de trabajo (ya cerraron su ciclo)
-        lista = lista.filter(p => (p.estado || 'pendiente') !== 'entregado' && (p.estado || 'pendiente') !== 'anulado');
-        if (_pvListaFiltroHoy) lista = lista.filter(p => _pvEsHoy(p.fechaCreacion));
-        lista.sort((a, b) => (b.fechaCreacion || '').localeCompare(a.fechaCreacion || ''));
-        return lista;
-    }
-
-    function _pvDotColor(color) {
-        return ({ gray: 'bg-slate-400', amber: 'bg-amber-500', blue: 'bg-blue-500', green: 'bg-emerald-500', red: 'bg-rose-400' })[color] || 'bg-slate-400';
-    }
-
-    function renderListaPedidos() {
-        const loading = document.getElementById('pvLPLoading');
-        const cont = document.getElementById('pvLPLista');
-        if (!cont) return;
-        if (loading) loading.classList.add('hidden');
-        cont.classList.remove('hidden');
-
-        const lista = _pvListaFiltradaPorRol();
-        if (!lista.length) {
-            cont.innerHTML = '<p class="text-center text-gray-400 py-8 text-sm">No hay pedidos activos.</p>';
-            return;
+  // --- NUEVO MOTOR CRONOLÓGICO (Filtra las ventas después del Snapshot) ---
+  async function calcularStockTeoricoExacto(userId, ventasActivas, obsequiosActivos) {
+      await ensureHybridCacheLoaded();
+        
+        const AUDIT_SNAPSHOT_PATH = `artifacts/${_appId}/users/${userId}/config/auditoriaBaseSnapshot`;
+        let baseItems = [];
+        let fechaCargaInicial = new Date(0);
+        
+        const snapshotDoc = await _getDoc(_doc(_db, AUDIT_SNAPSHOT_PATH));
+        if (snapshotDoc.exists()) {
+            const data = snapshotDoc.data();
+            baseItems = data.inventario || [];
+            fechaCargaInicial = data.fecha?.toDate ? data.fecha.toDate() : new Date(data.fecha);
         }
 
-        cont.innerHTML = lista.map(p => {
-            const est = pvEstadoInfo(p.estado === 'despachado' ? 'cargado' : (p.estado || 'pendiente'));
-            const fecha = p.fechaCreacion ? new Date(p.fechaCreacion).toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' }) : '';
-            const nItems = (p.productos || []).length;
-            const tieneTicket = !!p.ticketGenerado;
-            return `
-                <div class="pv-lp-card bg-white border border-slate-200 rounded-lg p-3.5 hover:border-slate-300 hover:shadow-sm cursor-pointer transition" data-id="${p.id}">
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
-                            <div class="font-semibold text-slate-800 text-sm truncate">${p.clienteNombre || '(sin nombre)'}</div>
-                            <div class="text-[11px] text-slate-400 truncate mt-0.5">${p.vendedorNombre || ''}${p.ruta ? ' &middot; ' + p.ruta : ''} &middot; ${fecha}</div>
-                        </div>
-                        <div class="text-right shrink-0">
-                            <div class="text-sm font-semibold text-slate-800">$${(p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                            <span class="inline-flex items-center gap-1 text-[10px] text-slate-500 font-medium mt-1">
-                                <span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(est.color)}"></span>${est.label}
-                            </span>
-                        </div>
-                    </div>
-                    <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-100">
-                        <span class="text-[11px] text-slate-400">${nItems} producto(s)</span>
-                        ${tieneTicket ? '<span class="text-[10px] text-emerald-600 font-medium">Ticket generado</span>' : ''}
-                    </div>
-                </div>`;
-        }).join('');
+        // Si el snapshot no trae fecha utilizable se parte del origen del tiempo:
+        // así la consulta nunca falla y se comporta como antes (sin filtro).
+        if (!(fechaCargaInicial instanceof Date) || isNaN(fechaCargaInicial.getTime())) fechaCargaInicial = new Date(0);
 
-        cont.querySelectorAll('.pv-lp-card').forEach(el =>
-            el.addEventListener('click', () => abrirDetalleListaPedido(el.dataset.id)));
-    }
+        const [rSnapFull, cSnapFull, cierresSnapFull] = await Promise.all([
+            _getDocs(_collection(_db, `artifacts/${_appId}/users/${userId}/recargas`)),
+            _getDocs(_collection(_db, `artifacts/${_appId}/users/${userId}/historial_correcciones`)),
+            _getDocs(_query(_collection(_db, `artifacts/${_appId}/users/${userId}/cierres`),
+                            _where('fecha', '>=', fechaCargaInicial)))
+        ]);
 
-    // Separa los productos del pedido en disponibles y no disponibles
-    // según el stock actual del VENDEDOR que tomó el pedido.
-    async function _pvClasificarProductos(pedido) {
-        const stockVend = {};
-        try {
-            const invSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${pedido.vendedorId}/inventario`));
-            invSnap.docs.forEach(d => { stockVend[d.id] = d.data().cantidadUnidades || 0; });
-        } catch (e) { console.warn('No se pudo leer inventario del vendedor:', e); }
+        const recargas = rSnapFull.docs.map(d => d.data()).filter(r => (r.fecha?.toDate ? r.fecha.toDate() : new Date(r.fecha)) >= fechaCargaInicial);
+        const correcciones = cSnapFull.docs.map(d => d.data()).filter(c => (c.fecha?.toDate ? c.fecha.toDate() : new Date(c.fecha)) >= fechaCargaInicial);
+        const cierresPasados = cierresSnapFull.docs.map(d => d.data()).filter(c => (c.fecha?.toDate ? c.fecha.toDate() : new Date(c.fecha)) >= fechaCargaInicial);
 
-        // Restar lo comprometido por OTROS pedidos del mismo vendedor (no este),
-        // para no contar dos veces el stock ya apartado.
-        const comprometidoOtros = {};
-        const _fuentePedidos = (_pvLista && _pvLista.length) ? _pvLista : (_pvPedidos || []);
-        _fuentePedidos.forEach(o => {
-            if (o.id === pedido.id) return;
-            if (o.vendedorId !== pedido.vendedorId) return;
-            const est = o.estado || 'pendiente';
-            if (est === 'entregado' || est === 'anulado') return;
-            (o.productos || []).forEach(pr => {
-                const u = _pvUnidadesProducto(pr);
-                comprometidoOtros[pr.id] = (comprometidoOtros[pr.id] || 0) + u;
-            });
+      const ventasPostSnapshot = ventasActivas.filter(v => {
+          const dObj = v.fecha?.toDate ? v.fecha.toDate() : new Date(v.fecha);
+          return dObj >= fechaCargaInicial;
+      });
+
+      const obsequiosPostSnapshot = obsequiosActivos.filter(o => {
+          const dObj = o.fecha?.toDate ? o.fecha.toDate() : new Date(o.fecha);
+          return dObj >= fechaCargaInicial;
         });
 
-        const disponibles = [], noDisponibles = [];
-        (pedido.productos || []).forEach(pr => {
-            const pedidas = _pvUnidadesProducto(pr);
-            const stockLibre = (stockVend[pr.id] || 0) - (comprometidoOtros[pr.id] || 0);
-            if (stockLibre >= pedidas && pedidas > 0) {
-                disponibles.push({ ...pr, unidadesPedidas: pedidas, unidadesDespacho: pedidas });
-            } else if (stockLibre > 0) {
-                // Parcial: hay algo, pero no alcanza para todo lo pedido
-                noDisponibles.push({ ...pr, unidadesPedidas: pedidas, unidadesFaltantes: pedidas - stockLibre, stockLibre, parcial: true });
-                disponibles.push({ ...pr, unidadesPedidas: pedidas, unidadesDespacho: stockLibre, parcial: true });
-            } else {
-                noDisponibles.push({ ...pr, unidadesPedidas: pedidas, unidadesFaltantes: pedidas, stockLibre: 0, parcial: false });
-            }
+        const cargaInicialExcelMap = new Map(); 
+
+        baseItems.forEach(item => { 
+            cargaInicialExcelMap.set(item.productoId || item.id, item.cantidadUnidades || 0); 
         });
-        return { disponibles, noDisponibles };
-    }
 
-    function _pvUnidadesProducto(pr) {
-        const cat = (_pvProductos || []).find(x => x.id === pr.id) || {};
-        const uCj = pr.unidadesPorCaja || cat.unidadesPorCaja || 1;
-        const uPaq = pr.unidadesPorPaquete || cat.unidadesPorPaquete || 1;
-        return (pr.cantCj || 0) * uCj + (pr.cantPaq || 0) * uPaq + (pr.cantUnd || 0);
-    }
+        recargas.forEach(r => {
+            (r.detalles || []).forEach(d => {
+                cargaInicialExcelMap.set(d.productoId, (cargaInicialExcelMap.get(d.productoId) || 0) + (d.diferenciaUnidades || 0));
+          });
+      });
 
-    async function abrirDetalleListaPedido(id) {
-        const p = _pvLista.find(x => x.id === id);
-        if (!p) return;
-
-        document.getElementById('pvLPDetOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvLPDetOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl max-h-[92vh] overflow-y-auto border border-slate-200">
-                <div class="sticky top-0 bg-slate-800 text-white px-5 py-4 flex items-start justify-between">
-                    <div class="min-w-0">
-                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
-                        <div class="font-semibold text-base truncate leading-tight">${p.clienteNombre || '(sin nombre)'}</div>
-                        <div class="text-xs text-slate-300 truncate mt-0.5">${p.vendedorNombre || ''}${p.ruta ? ' &middot; ' + p.ruta : ''}</div>
-                    </div>
-                    <button id="pvLPDetClose" class="text-slate-400 hover:text-white text-xl leading-none px-1 -mt-1 transition">&times;</button>
-                </div>
-                <div id="pvLPDetBody" class="p-5">
-                    <div class="text-center text-slate-400 py-8 text-sm">
-                        <svg class="animate-spin h-5 w-5 mx-auto mb-2 text-slate-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
-                        Verificando disponibilidad...
-                    </div>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvLPDetClose')?.addEventListener('click', () => ov.remove());
-
-        const { disponibles, noDisponibles } = await _pvClasificarProductos(p);
-
-        const fmtCant = (pr) => {
-            const partes = [];
-            if (pr.cantCj) partes.push(`${pr.cantCj} Cj`);
-            if (pr.cantPaq) partes.push(`${pr.cantPaq} Pq`);
-            if (pr.cantUnd) partes.push(`${pr.cantUnd} Un`);
-            return partes.join(' + ') || '0';
-        };
-
-        const dispHtml = disponibles.length ? disponibles.map(pr => `
-            <div class="flex items-center justify-between py-2.5 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0 flex items-center gap-2.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                    <div class="min-w-0">
-                        <div class="text-sm font-medium text-slate-800 truncate">${pr.presentacion || ''} <span class="text-xs text-slate-400 font-normal">${pr.marca || ''}</span></div>
-                        <div class="text-[11px] text-slate-400 mt-0.5">${fmtCant(pr)}${pr.parcial ? ` &middot; <span class="text-amber-600 font-medium">parcial (${pr.unidadesDespacho} de ${pr.unidadesPedidas} und)</span>` : ''}</div>
-                    </div>
-                </div>
-            </div>`).join('') : '<p class="text-xs text-slate-400 py-3 px-3">Ningún producto disponible.</p>';
-
-        const noDispHtml = noDisponibles.length ? noDisponibles.map(pr => `
-            <div class="flex items-center justify-between py-2.5 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0 flex items-center gap-2.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
-                    <div class="min-w-0">
-                        <div class="text-sm font-medium text-slate-500 truncate">${pr.presentacion || ''} <span class="text-xs text-slate-400 font-normal">${pr.marca || ''}</span></div>
-                        <div class="text-[11px] text-rose-500 mt-0.5">${fmtCant(pr)} pedido &middot; faltan ${pr.unidadesFaltantes} und</div>
-                    </div>
-                </div>
-            </div>`).join('') : '';
-
-        const est = pvEstadoInfo(p.estado === 'despachado' ? 'cargado' : (p.estado || 'pendiente'));
-        const body = document.getElementById('pvLPDetBody');
-        if (!body) return;
-        // Mapa de color de punto por estado (sobrio)
-        const dotColor = _pvDotColor(est.color);
-        body.innerHTML = `
-            <div class="flex items-center justify-between mb-5 pb-4 border-b border-slate-100">
-                <span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                    <span class="w-2 h-2 rounded-full ${dotColor}"></span>${est.label}
-                </span>
-                <div class="text-right">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Total</div>
-                    <div class="text-lg font-semibold text-slate-800">$${(p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                </div>
-            </div>
-
-            <div class="mb-4">
-                <h4 class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Disponibles para despacho</h4>
-                <div class="border border-slate-200 rounded-lg overflow-hidden">${dispHtml}</div>
-            </div>
-
-            ${noDisponibles.length ? `<div class="mb-4">
-                <h4 class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Sin stock disponible</h4>
-                <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50/50">${noDispHtml}</div>
-            </div>` : ''}
-
-            <div class="space-y-2 mt-6">
-                <button id="pvLPTicket" class="w-full py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition ${disponibles.length ? '' : 'opacity-40 pointer-events-none'}">${p.ticketGenerado ? 'Regenerar ticket' : 'Imprimir ticket de carga'}</button>
-                <div class="grid grid-cols-2 gap-2">
-                    <button id="pvLPEditar" class="py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium text-sm hover:bg-slate-50 transition">Editar</button>
-                    <button id="pvLPEliminar" class="py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg font-medium text-sm hover:bg-rose-50 transition">Eliminar</button>
-                </div>
-            </div>`;
-
-        // Editar → abre la misma pantalla de Tomar Pedido, en modo edición
-        document.getElementById('pvLPEditar')?.addEventListener('click', () => {
-            ov.remove();
-            showTomarPedido(p);
-        });
-        // Eliminar
-        document.getElementById('pvLPEliminar')?.addEventListener('click', () => eliminarPedidoLista(p.id, p.clienteNombre));
-        // Ticket: genera el ticket con solo disponibles y pasa a preparación
-        document.getElementById('pvLPTicket')?.addEventListener('click', () => {
-            if (!disponibles.length) { if (_showModal) _showModal('Sin disponibles', 'Este pedido no tiene productos disponibles para despachar.'); return; }
-            generarTicketPedido(p, disponibles, noDisponibles);
-        });
-    }
-
-    async function eliminarPedidoLista(id, nombre) {
-        const _pEl = _pvLista.find(x => x.id === id) || _pvPedidos.find(x => x.id === id);
-        if (_pEl && _pEl.estado === 'entregado') {
-            _showModal('No permitido', 'Este pedido ya fue <strong>entregado</strong> y generó una venta, por eso no puede eliminarse. Si necesitas revertirlo, usa <strong>\u201cAnular entrega\u201d</strong> desde Estado del Pedido.');
-            return;
-        }
-        _showModal('Eliminar pedido', `¿Seguro que deseas eliminar el pedido de <strong>${nombre || 'este cliente'}</strong>? Esta acción no se puede deshacer.`, async () => {
-            try {
-                await _deleteDoc(_doc(_db, pathPedidos(), id));
-                if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-                document.getElementById('pvLPDetOverlay')?.remove();
-                // El onSnapshot refresca la lista sola
-            } catch (e) {
-                console.error('Error eliminando pedido:', e);
-                _showModal('Error', 'No se pudo eliminar el pedido.');
-            }
-        }, 'Sí, eliminar', () => {});
-    }
-
-        function showBandejaDespacho() {
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        if (!['admin', 'vendedor', 'despachador'].includes(rol)) return;
-        const esAdmin = rol === 'admin';
-        _pvModoCorte = false;
-        // Memoria: restaurar los filtros guardados del usuario (ruta y vendedor)
-        try {
-            const _rG = localStorage.getItem('pv_filtro_ruta_' + _userId);
-            const _vG = localStorage.getItem('pv_filtro_vendedor_' + _userId);
-            if (_rG !== null) _pvFiltroRuta = _rG;
-            else if (rol === 'despachador' && !_pvFiltroRuta) _pvFiltroRuta = window.userZona || '';
-            if (_vG !== null) _pvFiltroVendedor = _vG;
-        } catch (e) { if (rol === 'despachador' && !_pvFiltroRuta) _pvFiltroRuta = window.userZona || ''; }
-
-        _mainContent.innerHTML = `
-            <div class="p-2 sm:p-3 pt-5 w-full max-w-2xl mx-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${window.Comun.cabeceraCard('Estado del Pedido', 'Seguimiento del pedido hasta la entrega', 'pvBandBack')}${(rol === 'despachador' || rol === 'admin') ? `
-                    <button id="pvCorteBtn" class="w-full mb-2 py-2.5 bg-purple-600 text-white rounded-lg font-bold text-sm hover:bg-purple-700 transition shadow-sm">Corte de Carga</button>
-                    <div id="pvCorteBanner" class="hidden mb-3 p-2.5 bg-purple-50 border border-purple-200 rounded-lg text-[11px] text-purple-800 flex items-center justify-between gap-2">
-                        <span>Elige <strong>hasta qué pedido</strong> cortar (toca "Cortar hasta aquí").</span>
-                        <button id="pvCorteCancelarModo" class="px-2 py-1 bg-white border border-purple-300 rounded text-purple-700 font-bold whitespace-nowrap">Cancelar</button>
-                    </div>` : ''}
-
-                    <!-- Contadores por estado -->
-                    <div id="pvBandContadores" class="flex flex-wrap gap-1 mb-2"></div>
-
-                    <!-- Filtros -->
-                    <div class="grid grid-cols-2 gap-1.5 mb-2">
-                        <select id="pvBandEstado" class="text-xs border border-teal-300 rounded p-1.5 bg-white outline-none">
-                            <option value="">Todos los estados</option>
-                            ${PV_ESTADOS.map(e => `<option value="${e.key}">${e.label}</option>`).join('')}
-                        </select>
-                        <select id="pvBandVendedor" class="text-xs border border-teal-300 rounded p-1.5 bg-white outline-none">
-                            <option value="">Todos los vendedores</option>
-                        </select>
-                    </div>
-                    ${(esAdmin || rol === 'despachador') ? `<div class="mb-2">
-                        <select id="pvBandRuta" class="w-full text-xs border border-blue-300 rounded p-1.5 bg-white outline-none">
-                            <option value="">Todas las rutas</option>
-                            ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${_pvFiltroRuta === r ? 'selected' : ''}>${r}</option>`).join('')}
-                        </select>
-                    </div>` : ''}
-                    <label class="flex items-center gap-1.5 text-[11px] text-gray-600 mb-2">
-                        <input type="checkbox" id="pvBandHoy" class="rounded"> Solo pedidos de hoy
-                    </label>
-
-                    <div id="pvBandLoading" class="text-center py-8 text-gray-400 text-sm">
-                        <svg class="animate-spin h-6 w-6 mx-auto mb-2 text-teal-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
-                        Cargando pedidos...
-                    </div>
-                    <div id="pvBandLista" class="hidden space-y-2 max-h-[58vh] overflow-y-auto"></div>
-                </div>
-            </div>`;
-
-        document.getElementById('pvBandBack')?.addEventListener('click', () => {
-            if (_pvBandejaUnsub) { _pvBandejaUnsub(); _pvBandejaUnsub = null; }
-            window.showPreventaMenu();
-        });
-        document.getElementById('pvCorteBtn')?.addEventListener('click', () => { if (_pvModoCorte) _pvSalirModoCorte(); else _pvEntrarModoCorte(); });
-        document.getElementById('pvCorteCancelarModo')?.addEventListener('click', _pvSalirModoCorte);
-        document.getElementById('pvBandEstado')?.addEventListener('change', (e) => { _pvFiltroEstado = e.target.value; renderBandeja(); });
-        document.getElementById('pvBandVendedor')?.addEventListener('change', (e) => { _pvFiltroVendedor = e.target.value; try { localStorage.setItem('pv_filtro_vendedor_' + _userId, _pvFiltroVendedor); } catch (_) { /* recordar el filtro es una comodidad: si el navegador no deja, se sigue */ } renderBandeja(); });
-        document.getElementById('pvBandHoy')?.addEventListener('change', (e) => { _pvFiltroHoy = e.target.checked; renderBandeja(); });
-        document.getElementById('pvBandRuta')?.addEventListener('change', (e) => { _pvFiltroRuta = e.target.value; try { localStorage.setItem('pv_filtro_ruta_' + _userId, _pvFiltroRuta); } catch (_) { /* igual que arriba */ } renderBandeja(); });
-
-        // Escuchar pedidos en tiempo real
-        try {
-            const ref = _collection(_db, pathPedidos());
-            _pvBandejaUnsub = _onSnapshot(ref, snap => {
-                _pvPedidos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                // Poblar vendedores únicos
-                const sel = document.getElementById('pvBandVendedor');
-                if (sel) {
-                    const actual = sel.value || _pvFiltroVendedor || '';
-                    const vends = [...new Set(_pvPedidos.map(p => p.vendedorNombre).filter(Boolean))].sort();
-                    sel.innerHTML = '<option value="">Todos los vendedores</option>' +
-                        vends.map(v => `<option value="${v}" ${v === actual ? 'selected' : ''}>${v}</option>`).join('');
+      correcciones.forEach(c => {
+          if (c.tipoAjuste === 'LIMPIEZA_PROFUNDA') return;
+          (c.detalles || []).forEach(d => {
+              const ajuste = d.ajusteBase !== undefined ? d.ajusteBase : (d.ajuste !== undefined ? d.ajuste : (d.diferenciaUnidades || d.diferencia || 0));
+              if (d.productoId && d.productoId !== 'ALL') {
+                    cargaInicialExcelMap.set(d.productoId, (cargaInicialExcelMap.get(d.productoId) || 0) + ajuste);
                 }
-                renderBandeja();
-            }, err => {
-                console.error('Error escuchando pedidos:', err);
-                const l = document.getElementById('pvBandLoading');
-                if (l) l.innerHTML = '<span class="text-red-500">Error al cargar los pedidos.</span>';
-            });
-        } catch (e) {
-            console.error('Error bandeja:', e);
-        }
-    }
+          });
+      });
 
-    function _pvEsHoy(iso) {
-        if (!iso) return false;
-        const d = new Date(iso);
-        const h = new Date();
-        return d.getFullYear() === h.getFullYear() && d.getMonth() === h.getMonth() && d.getDate() === h.getDate();
-    }
+      cierresPasados.forEach(c => {
+          (c.ventas || []).forEach(v => {
+              (v.productos || []).forEach(vp => {
+                  cargaInicialExcelMap.set(vp.id, (cargaInicialExcelMap.get(vp.id) || 0) - (vp.totalUnidadesVendidas || 0));
+              });
+          });
+          (c.obsequios || []).forEach(o => {
+              const pMaster = _masterCatalogCache[o.productoId] || { unidadesPorCaja: 1 };
+              const factor = o.unidadesPorCaja || pMaster.unidadesPorCaja || 1;
+              cargaInicialExcelMap.set(o.productoId, (cargaInicialExcelMap.get(o.productoId) || 0) - ((o.cantidadCajas || 0) * factor));
+          });
+      });
 
-    // Bitácora de despacho: registra cambios de estado, cortes y eliminaciones.
+      const cargaParaExcel = [];
+      cargaInicialExcelMap.forEach((qty, pId) => {
+          if (qty > 0 || ventasPostSnapshot.some(v => v.productos.some(vp => vp.id === pId)) || obsequiosPostSnapshot.some(o => o.productoId === pId)) {
+              const pMaster = _masterCatalogCache[pId] || {};
+              cargaParaExcel.push({
+                  productoId: pId,
+                  presentacion: pMaster.presentacion || 'Desconocido',
+                  rubro: pMaster.rubro || 'SIN RUBRO',
+                  segmento: pMaster.segmento || 'SIN SEGMENTO',
+                  marca: pMaster.marca || 'S/M',
+                  cantidadUnidades: qty
+              });
+          }
+      });
 
-    // Al eliminar un pedido que estaba en un corte: lo quita del corte y reconsolida.
-    // Si el corte queda sin pedidos, se elimina.
+      return { cargaParaExcel, ventasPostSnapshot, obsequiosPostSnapshot };
+  }
 
-    function _pvEntrarModoCorte() {
-        _pvModoCorte = true;
-        const b = document.getElementById('pvCorteBanner'); if (b) b.classList.remove('hidden');
-        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Salir de modo corte'; btn.classList.remove('bg-purple-600', 'hover:bg-purple-700'); btn.classList.add('bg-slate-500', 'hover:bg-slate-600'); }
-        renderBandeja();
-    }
-    function _pvSalirModoCorte() {
-        _pvModoCorte = false;
-        const b = document.getElementById('pvCorteBanner'); if (b) b.classList.add('hidden');
-        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Corte de Carga'; btn.classList.add('bg-purple-600', 'hover:bg-purple-700'); btn.classList.remove('bg-slate-500', 'hover:bg-slate-600'); }
-        renderBandeja();
-    }
+  async function handleDescargarCierrePrevio() {
+      _showModal('Progreso', 'Calculando y Generando Cierre Previo (Excel)...');
+      try {
+            const ventasSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`)); 
+            const ventas = ventasSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            const obsequiosSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${_userId}/obsequios_entregados`));
+            const obsequios = obsequiosSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
-    function renderBandeja() {
-        const loading = document.getElementById('pvBandLoading');
-        const cont = document.getElementById('pvBandLista');
-        const cont2 = document.getElementById('pvBandContadores');
-        if (!cont) return;
-        if (loading) loading.classList.add('hidden');
-        cont.classList.remove('hidden');
+            const { cargaParaExcel } = await calcularStockTeoricoExacto(_userId, ventas, obsequios);
 
-        // Contadores por estado (sobre todos los pedidos, antes de filtrar)
-        if (cont2) {
-            cont2.innerHTML = PV_ESTADOS.filter(e => e.key !== 'anulado').map(e => {
-                const n = _pvPedidos.filter(p => (p.estado || 'pendiente') === e.key).length;
-                if (!n) return '';
-                return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-${e.color}-100 text-${e.color}-700 font-bold">${n} ${e.label}</span>`;
-            }).join('');
-        }
-
-        // Aplicar filtros
-        let lista = _pvPedidos.slice();
-
-        // ── FILTRO POR ROL ──
-        // Despachador: solo los pedidos de SU ruta (zonaPreventa de su usuario).
-        // Vendedor: solo SUS pedidos (los que él tomó).
-        // Admin: todos, con filtro de ruta opcional.
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        if (rol === 'despachador') {
-            if (_pvFiltroRuta) lista = lista.filter(p => (p.ruta || p.zona || '') === _pvFiltroRuta);
-        } else if (rol === 'vendedor') {
-            lista = lista.filter(p => p.vendedorId === _userId);
-        } else if (rol === 'admin' && _pvFiltroRuta) {
-            lista = lista.filter(p => (p.ruta || p.zona || '') === _pvFiltroRuta);
-        }
-
-        if (_pvFiltroEstado) lista = lista.filter(p => (p.estado || 'pendiente') === _pvFiltroEstado);
-        if (_pvFiltroVendedor) lista = lista.filter(p => p.vendedorNombre === _pvFiltroVendedor);
-        if (_pvFiltroHoy) lista = lista.filter(p => _pvEsHoy(p.fechaCreacion));
-
-        // Ordenar: MÁS ANTIGUOS primero (orden de llegada, para el corte "hasta aquí")
-        lista.sort((a, b) => (a.fechaCreacion || '').localeCompare(b.fechaCreacion || ''));
-
-        if (!lista.length) {
-            cont.innerHTML = '<p class="text-center text-gray-400 py-8 text-sm">No hay pedidos con estos filtros.</p>';
-            return;
-        }
-
-        // Candidatos a corte: activos y aún no cortados, en el orden mostrado
-        // Candidatos a corte: activos (no entregado/anulado). El corte es una ayuda imprimible,
-        // no bloquea: un pedido ya cortado se puede volver a incluir en un corte nuevo.
-        const candidatos = lista.filter(p => (p.estado || 'pendiente') !== 'entregado' && (p.estado || 'pendiente') !== 'anulado');
-        const idxCand = {}; candidatos.forEach((p, i) => idxCand[p.id] = i);
-
-        cont.innerHTML = lista.map((p, pos) => {
-            const est = pvEstadoInfo(p.estado || 'pendiente');
-            const numProd = (p.productos || []).length;
-            const fecha = p.fechaCreacion ? new Date(p.fechaCreacion).toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' }) + ' ' + new Date(p.fechaCreacion).toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' }) : '';
-            const esCand = idxCand[p.id] !== undefined;
-            const accionDer = _pvModoCorte
-                ? (esCand
-                    ? `<button data-cortar="${p.id}" class="pv-cortar-hasta text-[10px] px-2 py-1.5 rounded bg-purple-600 text-white font-bold whitespace-nowrap hover:bg-purple-700 transition">Cortar hasta aquí</button>`
-                    : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 font-bold whitespace-nowrap">${est.label}</span>`)
-                : `<button data-estado="${p.id}" class="pv-estado-btn text-[10px] px-2 py-1 rounded bg-${est.color}-100 text-${est.color}-700 font-bold shrink-0 whitespace-nowrap hover:ring-2 hover:ring-${est.color}-300 transition">${est.label}</button>`;
-            return `<div class="border border-gray-200 rounded-lg p-2.5 ${_pvModoCorte && esCand ? 'bg-purple-50/50 border-purple-200' : ''}">
-                <div class="flex items-center justify-between gap-2 mb-1">
-                    <div class="min-w-0">
-                        <button data-detalle="${p.id}" class="pv-ped-nombre text-left font-bold text-gray-800 text-sm truncate hover:text-teal-700 hover:underline">${pos + 1}. ${p.clienteNombre || '(sin cliente)'}</button>
-                        <div class="text-[10px] text-gray-400 truncate">${p.zona || '—'} · ${p.vendedorNombre || '—'}</div>
-                    </div>
-                    ${accionDer}
-                </div>
-                <div class="flex items-center justify-between text-[11px]">
-                    <span class="text-gray-500">${numProd} producto(s) · ${fecha}</span>
-                    <span class="font-black text-indigo-700">${_pvFmtUSD(p.total)}</span>
-                </div>
-            </div>`;
-        }).join('');
-
-        cont.querySelectorAll('.pv-ped-nombre').forEach(el => el.addEventListener('click', () => mostrarDetallePedido(el.dataset.detalle)));
-        cont.querySelectorAll('.pv-estado-btn').forEach(el => el.addEventListener('click', () => _pvAbrirMenuEstado(el.dataset.estado)));
-        cont.querySelectorAll('.pv-cortar-hasta').forEach(el => el.addEventListener('click', () => {
-            const idx = idxCand[el.dataset.cortar];
-            const pedidosCorte = candidatos.slice(0, idx + 1);
-            const rutaLabel = _pvFiltroRuta || window.userZona || 'General';
-            _pvSalirModoCorte();
-            previsualizarCorte(pedidosCorte, rutaLabel);
-        }));
-    }
-
-    // Menú compacto para cambiar el estado del pedido desde la columna Estado
-    function _pvAbrirMenuEstado(id) {
-        const p = _pvPedidos.find(x => x.id === id);
-        if (!p) return;
-        const cur = p.estado || 'pendiente';
-        if (cur === 'anulado') { if (_showModal) _showModal('Anulado', 'Este pedido está anulado.'); return; }
-        const orden = ['pendiente', 'preparacion', 'cargado', 'entregado'];
-        const i = orden.indexOf(cur);
-        const trans = [];
-        if (i > 0) trans.push({ estado: orden[i - 1], tipo: 'atras' });
-        if (i >= 0 && i < orden.length - 1) trans.push({ estado: orden[i + 1], tipo: 'avanzar' });
-        const curInfo = pvEstadoInfo(cur);
-        document.getElementById('pvEstadoMenuOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvEstadoMenuOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        const botones = trans.map(t => {
-            const ei = pvEstadoInfo(t.estado);
-            const cls = t.tipo === 'avanzar' ? 'bg-slate-800 hover:bg-slate-900 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
-            const etq = t.tipo === 'avanzar' ? `Avanzar a ${ei.label}` : `Regresar a ${ei.label}`;
-            return `<button data-estado="${t.estado}" data-tipo="${t.tipo}" class="pv-est-op w-full py-3 rounded-lg font-medium text-sm transition ${cls}">${etq}</button>`;
-        }).join('');
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-xs rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                <div class="px-5 py-4 border-b border-slate-100">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Cambiar estado</div>
-                    <div class="font-semibold text-slate-800 text-sm truncate">${p.clienteNombre || '(sin cliente)'}</div>
-                    <div class="text-xs text-slate-500 mt-0.5">Estado actual: <span class="font-semibold text-${curInfo.color}-700">${curInfo.label}</span></div>
-                </div>
-                <div class="p-4 space-y-2">
-                    ${botones || '<p class="text-sm text-slate-400 text-center py-2">Sin cambios disponibles.</p>'}
-                    <button id="pvEstMenuCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvEstMenuCancelar').addEventListener('click', () => ov.remove());
-        ov.querySelectorAll('.pv-est-op').forEach(b => b.addEventListener('click', () => {
-            const nuevo = b.dataset.estado, tipo = b.dataset.tipo;
-            ov.remove();
-            if (tipo === 'atras') {
-                _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${pvEstadoInfo(nuevo).label}</strong>? (cambia el estado del pedido)`, () => cambiarEstadoPedido(id, nuevo), 'Sí, regresar', () => {});
-            } else {
-                cambiarEstadoPedido(id, nuevo);
-            }
-        }));
-    }
-
-
-    // Detalle del pedido con avance de estados
-    function mostrarDetallePedido(id) {
-        const p = _pvPedidos.find(x => x.id === id);
-        if (!p) return;
-        const est = pvEstadoInfo(p.estado || 'pendiente');
-        const _rolPV = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        const puedeAnular = (p.estado === 'entregado') && (_rolPV === 'vendedor' && p.vendedorId === _userId);
-
-        // Secuencia de avance (sin contar anulado). Se eliminó 'despachado'.
-        const flujo = ['pendiente', 'preparacion', 'cargado', 'entregado'];
-        // Compatibilidad: un pedido que quedó en el estado viejo 'despachado'
-        // se trata como 'cargado' para efectos de avanzar/retroceder.
-        const estadoNorm = (p.estado === 'despachado') ? 'cargado' : (p.estado || 'pendiente');
-        const idxActual = flujo.indexOf(estadoNorm);
-        const siguiente = (idxActual >= 0 && idxActual < flujo.length - 1) ? flujo[idxActual + 1] : null;
-        const anterior = (idxActual > 0) ? flujo[idxActual - 1] : null;
-
-        document.getElementById('pvPedDetOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvPedDetOverlay';
-        ov.className = 'fixed inset-0 z-[9998] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-
-        const prodRows = (p.productos || []).map(pr => {
-            const partes = [];
-            if (pr.cantCj) partes.push(`${pr.cantCj} Cj`);
-            if (pr.cantPaq) partes.push(`${pr.cantPaq} Paq`);
-            if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
-            return `<div class="flex items-center justify-between py-2.5 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0"><div class="text-sm font-medium text-slate-800 truncate">${pr.presentacion}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${partes.join(' · ') || '—'}</div></div>
-                <span class="text-sm font-semibold text-slate-700 shrink-0">${_pvFmtUSD(pr.subtotal)}</span>
-            </div>`;
-        }).join('');
-
-        // Historial de estados (puntos sobrios)
-        const histRows = (p.historialEstados || []).map(h => {
-            const ei = pvEstadoInfo(h.estado);
-            const f = h.fecha ? new Date(h.fecha).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            return `<div class="flex items-center gap-2 text-[11px] text-slate-500 py-0.5"><span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(ei.color)}"></span>${ei.label} · ${f}</div>`;
-        }).join('');
-
-        const btnSiguiente = siguiente ? (() => {
-            const s = pvEstadoInfo(siguiente);
-            return `<button id="pvAvanzar" class="flex-1 py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition">Marcar como ${s.label}</button>`;
-        })() : '<div class="flex-1 text-center py-3 text-emerald-600 font-medium text-sm">Pedido entregado</div>';
-
-        const dotColorHdr = _pvDotColor(est.color);
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
-                    <div class="font-semibold text-base leading-tight truncate">${p.clienteNombre || '(sin cliente)'}</div>
-                    <div class="text-xs text-slate-300 truncate mt-0.5">${p.clienteNombrePersonal || ''}${p.zona ? ' &middot; ' + p.zona : ''}</div>
-                    <div class="mt-2 inline-flex items-center gap-1.5 text-[11px] text-slate-200">
-                        <span class="w-2 h-2 rounded-full ${dotColorHdr}"></span>${est.label}${p.vendedorNombre ? ' &middot; Ruta: ' + p.vendedorNombre : ''}
-                    </div>
-                </div>
-                <div class="overflow-y-auto p-5 flex-1">
-                    <div class="mb-4">
-                        <h4 class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Productos (${(p.productos || []).length})</h4>
-                        <div class="border border-slate-200 rounded-lg overflow-hidden">${prodRows || '<p class="text-xs text-slate-400 py-3 px-3">Sin productos</p>'}</div>
-                        <div class="flex justify-between items-center mt-3 pt-3 border-t border-slate-100">
-                            <span class="text-sm font-medium text-slate-600">Total</span>
-                            <span class="text-lg font-semibold text-slate-800">${_pvFmtUSD(p.total)}</span>
-                        </div>
-                    </div>
-                    ${histRows ? `<div class="bg-slate-50 rounded-lg p-3 border border-slate-100"><h4 class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Historial</h4>${histRows}</div>` : ''}
-                </div>
-                <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <div class="flex gap-2">
-                        ${(anterior && p.estado !== 'entregado') ? `<button id="pvRetroceder" class="px-4 py-3 bg-white border border-slate-300 text-slate-600 rounded-lg font-medium text-sm hover:bg-slate-50 transition">Atrás</button>` : ''}
-                        ${btnSiguiente}
-                    </div>
-                    ${puedeAnular ? `<button id="pvAnularEntrega" class="w-full py-2.5 bg-white border border-rose-300 text-rose-600 rounded-lg font-medium text-sm hover:bg-rose-50 transition">Anular entrega</button>` : ''}
-                    ${(p.estado !== 'anulado' && p.estado !== 'entregado') ? `<button id="pvEditarPedido" class="w-full py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium text-sm hover:bg-slate-50 transition">Editar / Aumentar pedido</button>` : ''}
-                    <button id="pvTicketGalpon" class="w-full py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium text-sm hover:bg-slate-50 transition">Ticket de Carga</button>
-                    <button id="pvPedDetCerrar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm transition">Cerrar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvPedDetCerrar').addEventListener('click', () => ov.remove());
-        document.getElementById('pvTicketGalpon')?.addEventListener('click', () => generarTicketGalpon(p));
-        document.getElementById('pvEditarPedido')?.addEventListener('click', () => { document.getElementById('pvPedDetOverlay')?.remove(); showTomarPedido(p); });
-
-        if (siguiente) document.getElementById('pvAvanzar')?.addEventListener('click', () => cambiarEstadoPedido(p.id, siguiente));
-        if (anterior && p.estado !== 'entregado') document.getElementById('pvRetroceder')?.addEventListener('click', () => {
-            _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${pvEstadoInfo(anterior).label}</strong>? (esto NO es cerrar; cambia el estado del pedido)`, () => cambiarEstadoPedido(p.id, anterior), 'Sí, regresar', () => {});
-        });
-        if (puedeAnular) document.getElementById('pvAnularEntrega')?.addEventListener('click', () => anularEntrega(p));
-
-    }
-
-// ═══════════════════════════════════════════════════════════
-    // ENTREGAR PEDIDO (cierra el ciclo de pre-venta) — PARTE 3.
-    // Al entregar:
-    //   1. Descuenta del inventario del VENDEDOR que tomó el pedido,
-    //      SOLO lo del ticket congelado (ticketDespacho).
-    //   2. Genera una VENTA real en el historial del vendedor
-    //      (entra a cierre / CXC / reportes como una venta normal).
-    //   3. Marca el pedido como entregado.
-    // Todo dentro de una transacción para que sea atómico.
-    // ═══════════════════════════════════════════════════════════
-    // Antes de entregar: si algún producto del despacho maneja vacíos, pedir
-    // cuántos devolvió el cliente (solo los tipos presentes). Si no, entrega directa.
-    async function iniciarEntregaConVacios(pedido) {
-        if (!pedido) return;
-        // Asegurar catálogo cargado (para saber manejaVacios/tipoVacio)
-        if (!_pvProductos || !_pvProductos.length) {
+          // vendedorInfo SIEMPRE (antes dependía de userRole==='user', que tras la
+          // normalización a 'vendedor' nunca se cumplía y dejaba el cierre sin nombre)
+          let vendedorInfo = { userId: _userId };
             try {
-                const ps = await (window.getCatalogoSnapshot ? window.getCatalogoSnapshot() : _getDocs(_collection(_db, pathProductos())));
-                _pvProductos = ps.docs.map(d => ({ id: d.id, ...d.data() }));
-            } catch (e) { console.warn('No se pudo cargar el catálogo para vacíos:', e); }
-        }
-        // Despacho (mismo criterio que entregarPedido): ticket congelado o,
-        // si no hay, clasificando disponibilidad ahora. Así las cajas de vacío
-        // se calculan sobre lo REALMENTE entregado.
-        let despacho = pedido.ticketDespacho;
-        if (!despacho || !despacho.length) {
-            const clasif = await _pvClasificarProductos(pedido);
-            despacho = _pvCongelarDespacho(clasif.disponibles);
-        }
-        despacho = despacho.filter(d => (d.unidadesDespacho || 0) > 0);
-        // Cajas por tipo de vacío
-        const cajasPorTipo = {};
-        despacho.forEach(d => {
-            const cat = (_pvProductos || []).find(x => x.id === d.id) || {};
-            if (cat.manejaVacios && cat.tipoVacio && (d.cantCj || 0) > 0) {
-                cajasPorTipo[cat.tipoVacio] = (cajasPorTipo[cat.tipoVacio] || 0) + (d.cantCj || 0);
-            }
-        });
-        const tipos = Object.keys(cajasPorTipo);
-        // Sin vacíos → entrega directa
-        if (!tipos.length) { entregarPedido(pedido, {}); return; }
+                 const uDoc = await _getDoc(_doc(_db, "users", _userId)); 
+                 const uData = uDoc.exists() ? uDoc.data() : {};
+                 vendedorInfo = { userId: _userId, nombre: uData.nombre || '', apellido: uData.apellido || '', camion: uData.camion || '', email: uData.email || '' };
+            } catch (e) { console.error('Ventas: no se pudieron leer los datos del vendedor; la venta se registra sin ellos.', e); }
 
-        // Modal de vacíos
-        document.getElementById('pvVaciosOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvVaciosOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        const filas = tipos.map(t => `
-            <div class="flex items-center justify-between gap-3 py-2.5 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0">
-                    <div class="text-sm font-medium text-slate-800">${t}</div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">Entregadas: ${cajasPorTipo[t]} Cj</div>
-                </div>
-                <input type="number" min="0" value="0" inputmode="numeric" data-tipo="${t}"
-                    class="pv-vac-input w-20 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-cyan-500 outline-none">
-            </div>`).join('');
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Entrega · Vacíos</div>
-                    <div class="font-semibold text-base leading-tight truncate">${pedido.clienteNombre || '(sin cliente)'}</div>
-                    <div class="text-xs text-slate-300 mt-0.5">Ingresa cuántos vacíos devolvió el cliente.</div>
-                </div>
-                <div class="overflow-y-auto p-5 flex-1">
-                    <div class="border border-slate-200 rounded-lg overflow-hidden">${filas}</div>
-                </div>
-                <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvVaciosConfirmar" class="w-full py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition">Confirmar entrega</button>
-                    <button id="pvVaciosCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm transition">Cancelar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvVaciosCancelar').addEventListener('click', () => ov.remove());
-        document.getElementById('pvVaciosConfirmar').addEventListener('click', () => {
-            const devueltos = {};
-            ov.querySelectorAll('.pv-vac-input').forEach(inp => {
-                const t = inp.dataset.tipo;
-                const v = parseInt(inp.value, 10) || 0;
-                if (v > 0) devueltos[t] = v;
+            const fechaCierre = new Date();
+            let obsequiosTotal = 0;
+            obsequios.forEach(o => {
+                 const p = _masterCatalogCache[o.productoId] || {};
+                 obsequiosTotal += (o.cantidadCajas || 0) * (p.precios?.cj || 0);
             });
-            ov.remove();
-            entregarPedido(pedido, devueltos);
+          
+          const cierreDataForExport = { 
+               fecha: { toDate: () => fechaCierre }, 
+               ventas: ventas.map(({id, ...rest}) => rest), 
+               obsequios: obsequios.map(({id, ...rest}) => rest),
+               total: ventas.reduce((s, v) => s + (v.total || 0), 0) + obsequiosTotal,
+               cargaInicialInventario: cargaParaExcel,
+               vendedorInfo: vendedorInfo
+          }; 
+
+            if (window.dataModule?.exportSingleClosingToExcel) {
+                await window.dataModule.exportSingleClosingToExcel(cierreDataForExport, true); 
+                document.getElementById('modalContainer')?.classList.add('hidden');
+            } else { throw new Error("Módulo de reportes no cargado."); }
+      } catch(e) { _showModal('Error', `Fallo al generar Cierre Previo: ${e.message}`); }
+  }
+
+    function renderVentasList() {
+        const cont = document.getElementById('ventasListContainer'); if (!cont) return;
+        const vRef = _collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`); const q = _query(vRef);
+        
+        const unsub = _onSnapshot(q, (snap) => {
+            _ventasGlobal = snap.docs.map(d => ({ id: d.id, ...d.data() })); 
+            _ventasGlobal.sort((a,b) => (b.fecha?.toDate()??0) - (a.fecha?.toDate()??0));
+          
+          cont.innerHTML = window.ventasUI.getSalesListTemplate(_ventasGlobal);
+            
+        }, (err) => { 
+            if (err.code === 'permission-denied' || err.code === 'unauthenticated') return;
+            console.error("Error lista ventas:", err); 
+          if(cont) cont.innerHTML = `<p class="text-red-500">Error al cargar.</p>`; 
         });
+        
+        _activeListeners.push(unsub);
     }
 
-    async function entregarPedido(pedido, devueltosPorTipo = {}) {
-        if (!pedido) return;
-        // Guard anti doble-entrega: un pedido ya entregado no se vuelve a procesar
-        // (evitaría duplicar la venta y descontar inventario dos veces).
-        if ((pedido.estado || '') === 'entregado') {
-            if (_showModal) _showModal('Ya entregado', 'Este pedido ya fue entregado.');
-            return;
-        }
+    function showCierreSubMenuView() {
+         _mainContent.innerHTML = window.ventasUI.getClosingMenuTemplate();
+         
+        document.getElementById('verCierreBtn').addEventListener('click', showVerCierreView);
+        document.getElementById('ejecutarCierreBtn').addEventListener('click', ejecutarCierre); 
+        document.getElementById('backToVentasTotalesBtn').addEventListener('click', showVentasTotalesView);
+    }
 
-        // Determinar qué se despacha: el ticket congelado si existe; si no,
-        // se CLASIFICA la disponibilidad ahora (igual que el ticket) para que
-        // la venta refleje solo lo entregado y no descuadre el inventario.
-        let despacho = pedido.ticketDespacho;
-        if (!despacho || !despacho.length) {
-            const clasif = await _pvClasificarProductos(pedido);
-            despacho = _pvCongelarDespacho(clasif.disponibles);
-        }
-        // Solo items con algo que despachar
-        despacho = despacho.filter(d => (d.unidadesDespacho || 0) > 0);
-        if (!despacho.length) {
-            if (_showModal) _showModal('Sin productos', 'Este pedido no tiene productos para entregar.');
-            return;
-        }
-
-        if (!_runTransaction) {
-            if (_showModal) _showModal('Error', 'No se puede completar la entrega sin conexión estable. Intenta de nuevo.');
-            return;
-        }
-
-        const vendedorId = pedido.vendedorId;
-        const invBase = `artifacts/${_appId}/users/${vendedorId}/inventario`;
-        const ventaRef = _doc(_collection(_db, `artifacts/${_appId}/users/${vendedorId}/ventas`));
-        const clienteRef = pedido.clienteId ? _doc(_db, pathClientes(), pedido.clienteId) : null;
-        const _devueltos = devueltosPorTipo || {};
-
+    // --- NUEVO SISTEMA DE VISTA PREVIA FULL SCREEN (TABS POR HOJAS) ---
+    async function showVerCierreView() {
+        _showModal('Progreso', 'Generando vista previa interactiva...');
         try {
-            await _runTransaction(_db, async (transaction) => {
-                // Leer inventario de cada producto del despacho + el cliente (todas las lecturas primero)
-                const refs = despacho.map(d => ({ d, ref: _doc(_db, invBase, d.id) }));
-                const [docs, clienteDoc] = await Promise.all([
-                    Promise.all(refs.map(r => transaction.get(r.ref))),
-                    clienteRef ? transaction.get(clienteRef) : Promise.resolve(null)
-                ]);
+            const ventasSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`));
+            const ventas = ventasSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const obsequiosSnap = await _getDocs(_collection(_db, `artifacts/${_appId}/users/${_userId}/obsequios_entregados`));
+            const obsequios = obsequiosSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
-                let totalVenta = 0;
-                const itemsVenta = [];
-                const cajasVaciosPorTipo = {};  // deuda de vacíos que genera esta entrega
+            if (ventas.length === 0 && obsequios.length === 0) { 
+                _showModal('Aviso', 'No hay ventas ni obsequios registrados.'); 
+                return; 
+            }
 
-                refs.forEach((r, i) => {
-                    const invDoc = docs[i];
-                    const stockActual = invDoc.exists() ? (invDoc.data().cantidadUnidades || 0) : 0;
-                    const qty = r.d.unidadesDespacho || 0;
-                    // Modelos: si el producto maneja modelos, se descuenta por modelo y
-                    // cantidadUnidades se DERIVA de la suma (invariante garantizada).
-                    const _plE = (pedido.productos || []).find(x => x.id === r.d.id) || {};
-                    const _distE = r.d.modelosDistribucion || _plE.modelosDistribucion || null;
-                    const _manejaModE = (r.d.manejaModelos || _plE.manejaModelos) && _distE;
-                    if (invDoc.exists()) {
-                        if (_manejaModE) {
-                            const curMod = { ...(invDoc.data().modelosStock || {}) };
-                            for (const _m in _distE) curMod[_m] = Math.max(0, (curMod[_m] || 0) - (_distE[_m] || 0));
-                            // El TOTAL se descuenta del real (no se deriva de los modelos): así
-                            // cantidadUnidades sigue correcta aunque modelosStock haya derivado por
-                            // ventas directas u otros ajustes. modelosStock es orientativo.
-                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: Math.max(0, stockActual - qty) });
-                        } else {
-                            transaction.update(r.ref, { cantidadUnidades: Math.max(0, stockActual - qty) });
-                        }
-                    }
-                    // Subtotal según los precios guardados en el pedido
-                    const pr = r.d.precios || {};
-                    const sub = (pr.cj || 0) * (r.d.cantCj || 0) + (pr.paq || 0) * (r.d.cantPaq || 0) + (pr.und || 0) * (r.d.cantUnd || 0);
-                    totalVenta += sub;
-                    // Vacíos: buscar en el catálogo si el producto maneja vacío
-                    const _cat = (_pvProductos || []).find(x => x.id === r.d.id) || {};
-                    const _maneja = !!_cat.manejaVacios;
-                    const _tipoV = _cat.tipoVacio || null;
-                    if (_maneja && _tipoV && (r.d.cantCj || 0) > 0) {
-                        cajasVaciosPorTipo[_tipoV] = (cajasVaciosPorTipo[_tipoV] || 0) + (r.d.cantCj || 0);
-                    }
-                    itemsVenta.push({
-                        id: r.d.id, presentacion: r.d.presentacion, marca: r.d.marca || null,
-                        precios: r.d.precios || null,
-                        cantidadVendida: { cj: r.d.cantCj || 0, paq: r.d.cantPaq || 0, und: r.d.cantUnd || 0 },
-                        totalUnidadesVendidas: qty,
-                        unidadesPorCaja: r.d.unidadesPorCaja || 1, unidadesPorPaquete: r.d.unidadesPorPaquete || 1,
-                        manejaVacios: _maneja, tipoVacio: _tipoV,
-                        manejaModelos: !!_manejaModE, modelosDistribucion: _distE || null
-                    });
-                });
+            const { cargaParaExcel, ventasPostSnapshot, obsequiosPostSnapshot } = await calcularStockTeoricoExacto(_userId, ventas, obsequios);
 
-                // Vacíos: neto por tipo = cajas entregadas − devueltos; actualizar saldo del cliente
-                const saldoVaciosAplicado = {};
-                const _tipos = new Set([...Object.keys(cajasVaciosPorTipo), ...Object.keys(_devueltos)]);
-                _tipos.forEach(t => {
-                    const neto = (cajasVaciosPorTipo[t] || 0) - (_devueltos[t] || 0);
-                    if (neto !== 0) saldoVaciosAplicado[t] = neto;
-                });
-                if (clienteDoc && clienteDoc.exists() && Object.keys(saldoVaciosAplicado).length) {
-                    const sVac = { ...(clienteDoc.data().saldoVacios || {}) };
-                    for (const t in saldoVaciosAplicado) sVac[t] = (sVac[t] || 0) + saldoVaciosAplicado[t];
-                    transaction.update(clienteRef, { saldoVacios: sVac }); window.invalidarClientes?.();
-                }
+            if (!window.dataModule?._processSalesDataForModal) throw new Error("Módulo de datos no disponible.");
 
-                // Registrar la venta (marcada como originada en pre-venta)
-                const ventaData = {
-                    clienteId: pedido.clienteId || null,
-                    clienteNombre: pedido.clienteNombre || '',
-                    clienteNombrePersonal: pedido.clienteNombrePersonal || '',
-                    fecha: new Date(),
-                    total: totalVenta,
-                    productos: itemsVenta,
-                    vaciosDevueltosPorTipo: _devueltos,
-                    origen: 'preventa',
-                    pedidoId: pedido.id,
-                    tipoOperacion: 'contado'
-                };
-                transaction.set(ventaRef, ventaData);
+            // Extraemos finalData para obtener los subtotales por rubro
+            const { clientData, grandTotalValue, sortedClients, finalProductOrder, vaciosMovementsPorTipo, finalData } = 
+                await window.dataModule._processSalesDataForModal(ventasPostSnapshot, obsequiosPostSnapshot, cargaParaExcel, _userId);
 
-                // Marcar el pedido como entregado. Congelamos 'ticketDespacho' con lo
-                // REALMENTE entregado, para que una eventual anulación restaure exactamente
-                // eso (ni más ni menos) al inventario.
-                const pedRef = _doc(_db, pathPedidos(), pedido.id);
-                transaction.update(pedRef, {
-                    estado: 'entregado',
-                    ventaGenerada: ventaRef.id,
-                    saldoVaciosAplicado: saldoVaciosAplicado,
-                    ticketDespacho: despacho,
-                    historialEstados: (pedido.historialEstados || []).concat([{ estado: 'entregado', fecha: new Date().toISOString(), por: _userId }])
-                });
+            const enrichedProductOrder = finalProductOrder.map(p => {
+                const liveProd = _inventarioCache.find(inv => inv.id === p.id);
+                return liveProd ? { ...p, ventaPor: liveProd.ventaPor, unidadesPorCaja: liveProd.unidadesPorCaja, unidadesPorPaquete: liveProd.unidadesPorPaquete } : p;
             });
 
-            if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-            document.getElementById('pvLPDetOverlay')?.remove();
-            document.getElementById('pvPedDetOverlay')?.remove();
-            if (_showModal) _showModal('Pedido entregado', `Se entregó el pedido de <strong>${pedido.clienteNombre || 'el cliente'}</strong>. El inventario se ajustó y la venta quedó registrada.`);
-        } catch (e) {
-            console.error('Error entregando pedido:', e);
-            if (_showModal) _showModal('Error', 'No se pudo completar la entrega. Verifica la conexión e intenta de nuevo.');
-        }
-    }
+            // Agrupar por Rubro para las pestañas
+            const rubrosMap = {};
+            enrichedProductOrder.forEach(p => {
+                const r = p.rubro || 'SIN RUBRO';
+                if(!rubrosMap[r]) rubrosMap[r] = [];
+                rubrosMap[r].push(p);
+            });
+            const rubrosKeys = Object.keys(rubrosMap).sort();
 
-    // ═══════════════════════════════════════════════════════════
-    // ANULAR ENTREGA — deshace una entrega ya realizada:
-    //   1. Devuelve al inventario del vendedor las unidades del ticket despachado.
-    //   2. Elimina la venta generada (sale de Ventas Totales).
-    //   3. Regresa el pedido a 'cargado' (conserva su ticket para re-entregar).
-    // Permitido: admin, o el vendedor dueño del pedido. Todo atómico.
-    // ═══════════════════════════════════════════════════════════
-    async function anularEntrega(pedido) {
-        if (!pedido) return;
-        const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        const permitido = (rol === 'vendedor' && pedido.vendedorId === _userId);
-        if (!permitido) { if (_showModal) _showModal('No permitido', 'Solo el vendedor dueño del pedido puede anular la entrega.'); return; }
-        if (pedido.estado !== 'entregado') { if (_showModal) _showModal('No aplica', 'Solo se puede anular la entrega de un pedido que ya fue entregado.'); return; }
-        if (!_runTransaction) { if (_showModal) _showModal('Error', 'No se puede anular sin conexión estable. Intenta de nuevo.'); return; }
-
-        // Qué se devuelve: lo despachado (ticket congelado) o, en su defecto, el pedido completo.
-        let despacho = pedido.ticketDespacho;
-        if (!despacho || !despacho.length) {
-            despacho = (pedido.productos || []).map(pr => ({ id: pr.id, unidadesDespacho: _pvUnidadesProducto(pr) }));
-        }
-        despacho = despacho.filter(d => (d.unidadesDespacho || 0) > 0);
-
-        _showModal('Anular entrega', `¿Seguro que deseas anular la entrega del pedido de <strong>${pedido.clienteNombre || 'este cliente'}</strong>?<br><br>Se devolverá el inventario, se eliminará la venta generada y el pedido volverá a <strong>\u201ccargado\u201d</strong>.`, async () => {
+            // Info Vendedor
+            let vendedorInfo = { userId: _userId };
             try {
-                const vendedorId = pedido.vendedorId;
-                const invBase = `artifacts/${_appId}/users/${vendedorId}/inventario`;
-                const saldoAplicado = pedido.saldoVaciosAplicado || {};
-                const clienteRef = pedido.clienteId ? _doc(_db, pathClientes(), pedido.clienteId) : null;
-                await _runTransaction(_db, async (transaction) => {
-                    // 1. Leer inventario de cada producto despachado + cliente (todas las lecturas primero)
-                    const refs = despacho.map(d => ({ d, ref: _doc(_db, invBase, d.id) }));
-                    const [docs, clienteDoc] = await Promise.all([
-                        Promise.all(refs.map(r => transaction.get(r.ref))),
-                        clienteRef ? transaction.get(clienteRef) : Promise.resolve(null)
-                    ]);
-                    // 2. Devolver las unidades (solo si el doc existe)
-                    refs.forEach((r, i) => {
-                        const invDoc = docs[i];
-                        if (!invDoc.exists()) return;
-                        const _plA = (pedido.productos || []).find(x => x.id === r.d.id) || {};
-                        const _distA = r.d.modelosDistribucion || _plA.modelosDistribucion || null;
-                        const _manejaModA = (r.d.manejaModelos || _plA.manejaModelos) && _distA;
-                        if (_manejaModA) {
-                            const curMod = { ...(invDoc.data().modelosStock || {}) };
-                            for (const _m in _distA) curMod[_m] = (curMod[_m] || 0) + (_distA[_m] || 0);
-                            const stockActual = invDoc.data().cantidadUnidades || 0;
-                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: stockActual + (r.d.unidadesDespacho || 0) });
-                        } else {
-                            const stockActual = invDoc.data().cantidadUnidades || 0;
-                            transaction.update(r.ref, { cantidadUnidades: stockActual + (r.d.unidadesDespacho || 0) });
-                        }
-                    });
-                    // 3. Revertir los vacíos aplicados al cliente en la entrega
-                    if (clienteDoc && clienteDoc.exists() && Object.keys(saldoAplicado).length) {
-                        const sVac = { ...(clienteDoc.data().saldoVacios || {}) };
-                        for (const t in saldoAplicado) sVac[t] = (sVac[t] || 0) - saldoAplicado[t];
-                        transaction.update(clienteRef, { saldoVacios: sVac }); window.invalidarClientes?.();
-                    }
-                    // 4. Eliminar la venta generada por la entrega (si existe)
-                    if (pedido.ventaGenerada) {
-                        const ventaRef = _doc(_db, `artifacts/${_appId}/users/${vendedorId}/ventas`, pedido.ventaGenerada);
-                        transaction.delete(ventaRef);
-                    }
-                    // 5. Regresar el pedido a 'cargado'
-                    const pedRef = _doc(_db, pathPedidos(), pedido.id);
-                    transaction.update(pedRef, {
-                        estado: 'cargado',
-                        ventaGenerada: null,
-                        saldoVaciosAplicado: null,
-                        historialEstados: (pedido.historialEstados || []).concat([{ estado: 'cargado', fecha: new Date().toISOString(), por: _userId, nota: 'Entrega anulada' }])
-                    });
-                });
-
-                if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-                document.getElementById('pvPedDetOverlay')?.remove();
-                document.getElementById('pvLPDetOverlay')?.remove();
-                if (_showModal) _showModal('Entrega anulada', `Se anuló la entrega del pedido de <strong>${pedido.clienteNombre || 'el cliente'}</strong>. El inventario se devolvió y la venta se eliminó.`);
-            } catch (e) {
-                console.error('Error anulando entrega:', e);
-                if (_showModal) _showModal('Error', 'No se pudo anular la entrega. Verifica la conexión e intenta de nuevo.');
+                 const uDoc = await _getDoc(_doc(_db, "users", _userId));
+                 const uData = uDoc.exists() ? uDoc.data() : {};
+                 vendedorInfo = { userId: _userId, nombre: uData.nombre || '', apellido: uData.apellido || '', camion: uData.camion || '', email: uData.email || '' };
+            } catch (e) { console.error('Ventas: no se pudieron leer los datos del vendedor; la venta se registra sin ellos.', e); }
+            let vNameModal = vendedorInfo.nombre || 'Desconocido';
+            if(!vendedorInfo.nombre && vendedorInfo.userId && window._usersMapCache && window._usersMapCache.has(vendedorInfo.userId)){
+                 vNameModal = window._usersMapCache.get(vendedorInfo.userId).nombre;
             }
-        }, 'Sí, anular entrega', () => {});
-    }
+            const fechaCierreStr = new Date().toLocaleString('es-ES', { timeZone: 'America/Caracas' });
 
-        async function cambiarEstadoPedido(id, nuevoEstado) {
-        const p = _pvPedidos.find(x => x.id === id) || _pvLista.find(x => x.id === id);
-        if (!p) return;
-        // La ENTREGA cierra el ciclo: descuenta inventario y genera la venta.
-        if (nuevoEstado === 'entregado') { iniciarEntregaConVacios(p); return; }
-        const nuevoHist = (p.historialEstados || []).concat([{ estado: nuevoEstado, fecha: new Date().toISOString(), por: _userId }]);
-        try {
-            if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-            await _pvGuardar(_setDoc(_doc(_db, pathPedidos(), id), {
-                estado: nuevoEstado,
-                historialEstados: nuevoHist
-            }, { merge: true }), 'Cambio de estado');
-            document.getElementById('pvPedDetOverlay')?.remove();
-            // El onSnapshot refresca la lista automáticamente
-        } catch (e) {
-            console.error('Error cambiando estado:', e);
-            if (_showModal) _showModal('Error', 'No se pudo actualizar el estado del pedido.');
-        }
-    }
+            const overlayId = 'fullScreenPreviewOverlay';
+            const existing = document.getElementById(overlayId);
+            if(existing) existing.remove();
 
+            const overlay = document.createElement('div');
+            overlay.id = overlayId;
+            overlay.className = 'fixed inset-0 z-[9999] bg-gray-100 flex flex-col overflow-hidden animate-fade-in font-sans';
+            overlay.innerHTML = `<style>.hide-scrollbar::-webkit-scrollbar { display: none; } .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }</style>`;
 
-    // ═══════════════════════════════════════════════════════════
-    // TICKET DE GALPÓN — orden de carga para almacenistas
-    // Documento interno (NO es factura). Lista productos con casillas
-    // para marcar lo cargado. Se puede compartir como imagen o imprimir texto.
-    // ═══════════════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════════════
-    // TICKET DE PEDIDO (Pre-Venta) — solo productos DISPONIBLES.
-    // Al generarlo: congela lo que se va a despachar en el pedido
-    // (ticketDespacho) y guarda lo NO despachado (noDespachado), y
-    // pasa el pedido a "preparación" automáticamente (Opción A).
-    // Este ticket es la orden de carga Y el respaldo de la entrega.
-    // ═══════════════════════════════════════════════════════════
-    // Congela el despacho (lo que realmente se entrega) recalculando Cj/Paq/Und
-    // para los parciales. Se usa tanto en el ticket como en la entrega, para que
-    // la venta y el descuento de inventario SIEMPRE coincidan.
-    function _pvCongelarDespacho(disponibles) {
-        return (disponibles || []).map(pr => {
-            const cat = (_pvProductos || []).find(x => x.id === pr.id) || {};
-            const uCj = pr.unidadesPorCaja || cat.unidadesPorCaja || 1;
-            const uPaq = pr.unidadesPorPaquete || cat.unidadesPorPaquete || 1;
-            let restante = (pr.unidadesDespacho != null) ? pr.unidadesDespacho : _pvUnidadesProducto(pr);
-            let cj, paq, und;
-            if (pr.parcial) {
-                cj = Math.floor(restante / uCj); restante -= cj * uCj;
-                paq = uPaq > 1 ? Math.floor(restante / uPaq) : 0; restante -= paq * uPaq;
-                und = restante;
-            } else {
-                cj = pr.cantCj || 0; paq = pr.cantPaq || 0; und = pr.cantUnd || 0;
-            }
-            return {
-                id: pr.id, presentacion: pr.presentacion, marca: pr.marca || null,
-                cantCj: cj, cantPaq: paq, cantUnd: und,
-                unidadesPorCaja: uCj, unidadesPorPaquete: uPaq,
-                unidadesDespacho: (pr.unidadesDespacho != null) ? pr.unidadesDespacho : _pvUnidadesProducto(pr),
-                precios: pr.precios || null, parcial: !!pr.parcial,
-                manejaModelos: !!pr.manejaModelos, modelosDistribucion: pr.modelosDistribucion || null
-            };
-        });
-    }
+            let html = `
+                <div class="bg-gray-800 text-white p-3 sm:p-4 flex justify-between items-center shadow-md shrink-0">
+                    <div>
+                        <h2 class="text-lg sm:text-xl font-bold uppercase tracking-wider">Vista Previa de Cierre</h2>
+                        <p class="text-xs sm:text-sm text-gray-300">Vend: ${vNameModal} ${vendedorInfo.apellido||''} | Camión: ${vendedorInfo.camion||'N/A'}</p>
+                    </div>
+                    <button id="closePreviewOverlayBtn" class="bg-red-600 hover:bg-red-700 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded shadow font-bold transition-colors">Cerrar</button>
+                </div>
+            `;
 
-    async function generarTicketPedido(pedido, disponibles, noDisponibles) {
-        // 1) Construir el "ticket congelado": lo que realmente se despacha.
-        const ticketItems = _pvCongelarDespacho(disponibles);
+            const sheets = [{ id: 'tab-consolidado', name: 'Consolidado', type: 'summary' }];
+            rubrosKeys.forEach((r, i) => sheets.push({ id: `tab-rubro-${i}`, name: r, type: 'rubro', rubroKey: r, prods: rubrosMap[r] }));
+            sheets.push({ id: 'tab-vacios', name: 'Vacíos', type: 'vacios' });
 
-        // Lo NO despachado (para el reporte de faltantes de la Parte 4)
-        const noDespachado = noDisponibles.map(pr => ({
-            id: pr.id, presentacion: pr.presentacion, marca: pr.marca || null,
-            unidadesFaltantes: pr.unidadesFaltantes || 0
-        }));
+            html += `<div class="bg-white border-b border-gray-300 flex overflow-x-auto shrink-0 hide-scrollbar shadow-sm">`;
+            sheets.forEach((s, i) => {
+                const activeCls = i === 0 ? 'border-b-4 border-blue-600 text-blue-800 font-bold bg-blue-50' : 'text-gray-600 hover:bg-gray-50 font-medium';
+                html += `<button data-target="${s.id}" class="preview-tab-btn px-4 sm:px-5 py-2.5 sm:py-3 whitespace-nowrap text-xs sm:text-sm uppercase tracking-wide transition-colors ${activeCls}">${s.name}</button>`;
+            });
+            html += `</div>`;
 
-        // 2) Guardar en el pedido y pasar a preparación (si aún no estaba más avanzado)
-        try {
-            const estActual = pedido.estado || 'pendiente';
-            const nuevoEstado = (estActual === 'pendiente') ? 'preparacion' : estActual;
-            const cambios = {
-                ticketGenerado: true,
-                ticketDespacho: ticketItems,
-                noDespachado: noDespachado,
-                ticketFecha: new Date().toISOString()
-            };
-            if (nuevoEstado !== estActual) {
-                cambios.estado = nuevoEstado;
-                cambios.historialEstados = (pedido.historialEstados || []).concat([{ estado: nuevoEstado, fecha: new Date().toISOString(), por: _userId }]);
-            }
-            if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-            await _pvGuardar(_setDoc(_doc(_db, pathPedidos(), pedido.id), cambios, { merge: true }), 'Entrega de pedido');
-            // Actualizar copia local para el render
-            Object.assign(pedido, cambios);
-        } catch (e) {
-            console.error('Error guardando ticket:', e);
-            if (_showModal) _showModal('Error', 'No se pudo preparar el ticket.');
-            return;
-        }
+            html += `<div class="flex-1 overflow-auto bg-gray-50 p-1 sm:p-4 hide-scrollbar" style="-webkit-overflow-scrolling: touch;">`;
 
-        // 3) Mostrar el ticket visual (solo disponibles)
-        _renderTicketVisual(pedido, ticketItems);
-    }
+            sheets.forEach((sheet, index) => {
+                const isHidden = index === 0 ? '' : 'hidden';
+                html += `<div id="${sheet.id}" class="preview-sheet ${isHidden} bg-white rounded shadow-md border border-gray-200 h-full flex flex-col overflow-hidden">`;
 
-    function _renderTicketVisual(p, items) {
-        document.getElementById('pvTicketOverlay')?.remove();
-        let quienCarga = 'Vendedor';
-        const _yoT = (_pvUsuarios || []).find(u => u.id === _userId);
-        if (_yoT) quienCarga = _pvNombreVendedor(_yoT);
-        else if (window.userNombre) quienCarga = window.userNombre;
-        const ov = document.createElement('div');
-        ov.id = 'pvTicketOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-4';
+                if (sheet.type === 'vacios') {
+                    // --- VISTA DE VACÍOS (Mantiene lógica anterior) ---
+                    const TIPOS_VACIO_GLOBAL = window.TIPOS_VACIO_GLOBAL || ["1/4 - 1/3", "ret 350 ml", "ret 1.25 Lts"];
+                    const cliVacios = Object.keys(vaciosMovementsPorTipo || {}).filter(cli =>
+                        TIPOS_VACIO_GLOBAL.some(t => ((vaciosMovementsPorTipo[cli][t]?.entregados || 0) > 0 || (vaciosMovementsPorTipo[cli][t]?.devueltos || 0) > 0))
+                    ).sort();
 
-        const fecha = new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
-        const hora = new Date().toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
-
-        const filas = items.map(pr => {
-            const partes = [];
-            if (pr.cantCj) partes.push(`${pr.cantCj} Caja(s)`);
-            if (pr.cantPaq) partes.push(`${pr.cantPaq} Paq`);
-            if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
-            return `<tr>
-                <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(pr.presentacion || '').toUpperCase()}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(pr.marca || '')}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ')}</div>` : ''}</td>
-                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
-            </tr>`;
-        }).join('');
-
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="overflow-y-auto flex-1 bg-gray-200 p-2">
-                    <div id="pvTicketCapturable" class="bg-white text-black p-4 font-bold mx-auto" style="width:768px;font-family:'Courier New',Courier,monospace;transform-origin:top left;">
-                        <div style="text-align:center;">
-                            <div style="font-size:40px;font-weight:800;">TICKET DE CARGA</div>
-                            <div style="font-size:30px;">DISTRIBUIDORA CASTILLO YAÑEZ</div>
-                            <div style="font-size:22px;">(documento interno - no es factura)</div>
+                    if (cliVacios.length > 0) {
+                        html += `
+                        <div class="p-3 sm:p-4 bg-gray-50 border-b border-gray-200 shrink-0">
+                            <h3 class="text-base sm:text-lg font-bold text-gray-800 uppercase tracking-wide">Resumen de Envases (Vacíos)</h3>
                         </div>
-                        <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                            <div>CLIENTE: ${(p.clienteNombre || '-').toUpperCase()}</div>
-                            <div>RUTA: ${(p.ruta || p.zona || '-')}</div>
-                            <div>VENDEDOR: ${(p.vendedorNombre || '-')}</div>
-                            <div>FECHA: ${fecha} ${hora}</div>
-                        </div>
-                        <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
-                            <thead>
+                        <div class="flex-1 overflow-auto hide-scrollbar">
+                            <table class="min-w-full bg-white text-xs sm:text-sm">
+                                <thead class="bg-gray-800 text-white sticky top-0 z-10 shadow-sm">
+                                    <tr>
+                                        <th class="py-2.5 px-2 sm:px-4 text-left font-semibold uppercase min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none truncate text-white">Cliente</th>
+                                        <th class="py-2.5 px-2 sm:px-4 text-center font-semibold uppercase text-white">Tipo</th>
+                                        <th class="py-2.5 px-2 sm:px-4 text-center font-semibold uppercase text-white">Entreg.</th>
+                                        <th class="py-2.5 px-2 sm:px-4 text-center font-semibold uppercase text-white">Devuel.</th>
+                                        <th class="py-2.5 px-2 sm:px-4 text-center font-semibold uppercase text-white">Pendiente</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200">`;
+                        cliVacios.forEach(cli => {
+                            const movs = vaciosMovementsPorTipo[cli];
+                            TIPOS_VACIO_GLOBAL.forEach(t => {
+                                const mov = movs[t];
+                                if (mov && (mov.entregados > 0 || mov.devueltos > 0)) {
+                                    const neto = mov.entregados - mov.devueltos;
+                                    const nClass = neto > 0 ? 'text-red-600 font-bold bg-red-50' : (neto < 0 ? 'text-green-600 font-bold bg-green-50' : 'text-gray-500');
+                                    html += `
+                                    <tr class="hover:bg-gray-50 transition-colors">
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-gray-800 font-medium min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none truncate" title="${cli}">${cli}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center text-gray-600 whitespace-nowrap">${t}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${mov.entregados}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${mov.devueltos}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center whitespace-nowrap ${nClass}">${neto > 0 ? '+'+neto : neto}</td>
+                                    </tr>`;
+                                }
+                            });
+                        });
+                        html += `</tbody></table></div>`;
+                    } else {
+                        html += `<div class="p-8 text-center text-gray-500 font-medium">No hay movimientos de vacíos registrados.</div>`;
+                    }
+
+                } else if (sheet.type === 'summary') {
+                    // --- VISTA CONSOLIDADA (SIN PRODUCTOS) ---
+                    html += `
+                        <div class="flex-1 overflow-auto hide-scrollbar">
+                            <table class="min-w-full text-sm sm:text-base border-collapse">
+                                <thead class="bg-gray-200 sticky top-0 z-30 shadow-sm">
+                                    <tr>
+                                        <th class="p-4 border-b border-gray-300 text-left uppercase tracking-wider text-gray-700 font-bold">Cliente</th>
+                                        <th class="p-4 border-b border-gray-300 text-right uppercase tracking-wider text-gray-700 font-bold w-40">Total Venta ($)</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200">`;
+
+                    sortedClients.forEach(cli => {
+                        const cCli = clientData[cli];
+                        let rowClass = 'hover:bg-blue-50';
+                        if (cCli.isObsequioRow) rowClass = 'bg-blue-100 hover:bg-blue-200 text-blue-900';
+                        if (cCli.isConsignacionRow) rowClass = 'bg-orange-50 hover:bg-orange-100 text-orange-900';
+
+                        html += `<tr class="${rowClass} transition-colors">
+                            <td class="p-4 border-b border-gray-100 font-bold text-gray-800">${cli}</td>
+                            <td class="p-4 border-b border-gray-100 text-right font-black text-blue-700">$${cCli.totalValue.toFixed(2)}</td>
+                        </tr>`;
+                    });
+
+                    html += `</tbody>
+                            <tfoot class="bg-gray-200 sticky bottom-0 z-30 font-black shadow-[0_-1px_0_0_#d1d5db]">
                                 <tr>
-                                    <th style="padding:4px;text-align:center;border-bottom:3px solid #000;width:70px;">OK</th>
-                                    <th style="padding:4px;text-align:left;border-bottom:3px solid #000;">PRODUCTO</th>
-                                    <th style="padding:4px;text-align:right;border-bottom:3px solid #000;">CANTIDAD</th>
+                                    <td class="p-4 border-t border-gray-300 uppercase">Totales Jornada</td>
+                                    <td class="p-4 border-t border-gray-300 text-right text-lg">$${grandTotalValue.toFixed(2)}</td>
+                                </tr>
+                            </tfoot>
+                        </table></div>`;
+
+                } else {
+                    // --- VISTA DE RUBRO ESPECÍFICO ---
+                    const rubroData = finalData.rubros[sheet.rubroKey];
+                    
+                    html += `<div class="flex-1 overflow-auto hide-scrollbar" style="-webkit-overflow-scrolling: touch;">
+                        <table class="min-w-full text-[11px] sm:text-sm border-collapse">
+                            <thead class="bg-gray-200 sticky top-0 z-30 shadow-sm">
+                                <tr>
+                                    <th class="p-1.5 sm:p-3 border-b border-gray-300 sticky left-0 z-40 bg-gray-200 min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate text-left uppercase tracking-wider text-gray-700 shadow-[1px_0_0_0_#d1d5db]">Cliente</th>`;
+
+                    sheet.prods.forEach(p => {
+                        html += `<th class="p-1.5 sm:p-3 border-b border-gray-300 whitespace-nowrap uppercase tracking-wider text-gray-700 align-bottom" title="${p.marca||''} - ${p.segmento||''}">
+                            <div class="flex flex-col items-center justify-end h-full">
+                                <span class="text-[8px] sm:text-[10px] text-gray-400 font-semibold leading-none mb-0.5">${p.segmento || 'S/S'}</span>
+                                <span class="text-[9px] sm:text-[11px] text-gray-500 font-bold leading-none mb-1">${p.marca || 'S/M'}</span>
+                                <span>${p.presentacion}</span>
+                            </div>
+                        </th>`;
+                    });
+
+                    html += `<th class="p-1.5 sm:p-3 border-b border-gray-300 sticky right-0 z-40 bg-gray-200 text-right uppercase tracking-wider text-gray-700 shadow-[-1px_0_0_0_#d1d5db]">Sub-Total</th>
                                 </tr>
                             </thead>
-                            <tbody>${filas || '<tr><td colspan="3" style="padding:16px;text-align:center;font-size:26px;">Sin productos disponibles</td></tr>'}</tbody>
-                        </table>
-                        <div style="margin-top:40px;padding-top:16px;border-top:2px dashed #000;font-size:26px;line-height:1.8;">
-                            <div>CARGADO POR: ${(quienCarga || '').toUpperCase()}</div>
-                            <div style="margin-top:12px;">RECIBIDO (CLIENTE): _______________</div>
-                            <div style="margin-top:12px;">FIRMA: __________________________</div>
-                        </div>
-                        <div style="margin-top:20px;font-size:22px;text-align:center;">
-                            Solo incluye productos disponibles.
-                        </div>
-                        <hr style="border:none;border-top:2px dashed #000;margin-top:16px;">
-                    </div>
-                </div>
-                <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">Compartir / Imprimir</button>
-                    <button id="pvTicketCerrar" class="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvTicketCerrar').addEventListener('click', () => {
-            ov.remove();
-            // Refrescar el detalle para reflejar el nuevo estado y "ticket generado"
-            document.getElementById('pvLPDetOverlay')?.remove();
-        });
-        document.getElementById('pvTicketImg').addEventListener('click', () =>
-            _pvCapturarCompartir(document.getElementById('pvTicketCapturable'), `Ticket_${(p.clienteNombre || 'pedido').replace(/[\s/]/g, '_')}`));
-    }
+                            <tbody class="divide-y divide-gray-200">`;
 
-        async function generarTicketGalpon(p) {
-        document.getElementById('pvTicketOverlay')?.remove();
+                    sortedClients.forEach(cli => {
+                        const cCliInRubro = rubroData.clients[cli];
+                        if (!cCliInRubro) return; // Si el cliente no tiene nada en este rubro, saltar
 
-        // Determinar QUÉ productos van en el ticket: solo los DISPONIBLES.
-        // Si ya hay ticket congelado (ticketDespacho), se usa ese; si no, se clasifica en vivo.
-        let itemsTicket = p.ticketDespacho;
-        if (!itemsTicket || !itemsTicket.length) {
-            const clasif = await _pvClasificarProductos(p);
-            itemsTicket = clasif.disponibles.map(pr => {
-                const cat = (_pvProductos || []).find(x => x.id === pr.id) || {};
-                const uCj = pr.unidadesPorCaja || cat.unidadesPorCaja || 1;
-                const uPaq = pr.unidadesPorPaquete || cat.unidadesPorPaquete || 1;
-                let restante = (pr.unidadesDespacho != null) ? pr.unidadesDespacho : _pvUnidadesProducto(pr);
-                let cj, paq, und;
-                if (pr.parcial) { cj = Math.floor(restante / uCj); restante -= cj * uCj; paq = uPaq > 1 ? Math.floor(restante / uPaq) : 0; restante -= paq * uPaq; und = restante; }
-                else { cj = pr.cantCj || 0; paq = pr.cantPaq || 0; und = pr.cantUnd || 0; }
-                return { presentacion: pr.presentacion, marca: pr.marca, cantCj: cj, cantPaq: paq, cantUnd: und, parcial: !!pr.parcial };
-            });
-        }
+                        let rowClass = 'hover:bg-blue-50';
+                        if (cCliInRubro.isObsequioRow) rowClass = 'bg-blue-100 hover:bg-blue-200 text-blue-900';
+                        if (cCliInRubro.isConsignacionRow) rowClass = 'bg-orange-50 hover:bg-orange-100 text-orange-900';
 
-        // Nombre de quien realiza la carga (usuario logueado: despachador o vendedor)
-        let quienCarga = 'Vendedor';
-        const yo = (_pvUsuarios || []).find(u => u.id === _userId);
-        if (yo) quienCarga = _pvNombreVendedor(yo);
-        else if (window.userNombre) quienCarga = window.userNombre;
+                        html += `<tr class="${rowClass} transition-colors">
+                            <td class="p-1.5 sm:p-3 border-b border-gray-200 font-bold bg-white sticky left-0 z-20 min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate shadow-[1px_0_0_0_#e5e7eb]" title="${cli}">${cli}</td>`;
 
-        const ov = document.createElement('div');
-        ov.id = 'pvTicketOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4';
+                        sheet.prods.forEach(p => {
+                            const qU = cCliInRubro.products[p.id] || 0;
+                            const qtyDisplay = window.dataModule.getDisplayQty(qU, p);
+                            let suffix = cCliInRubro.isObsequioRow && qU > 0 ? ` <span class="text-[9px] text-blue-600 font-black ml-0.5">(R)</span>` : '';
+                            let dQ = qU > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) + suffix : '';
+                            let cellClass = qU > 0 ? 'font-bold text-gray-900' : 'text-gray-400';
+                            html += `<td class="p-1.5 sm:p-3 border-b border-gray-200 text-center whitespace-nowrap ${cellClass}">${dQ}</td>`;
+                        });
 
-        const fecha = new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
-        const hora = new Date().toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
+                        // Aquí mostramos el SUBTOTAL del rubro para este cliente
+                        html += `<td class="p-1.5 sm:p-3 border-b border-gray-200 text-right font-black bg-white sticky right-0 z-20 shadow-[-1px_0_0_0_#e5e7eb]">$${cCliInRubro.totalValue.toFixed(2)}</td>
+                        </tr>`;
+                    });
 
-        // Filas de productos con casilla de "cargado" (SOLO disponibles).
-        // Formato de 80mm igual al de Venta Directa: ancho 768px, Courier New, texto grande, negro.
-        const filas = itemsTicket.map((pr) => {
-            const partes = [];
-            if (pr.cantCj) partes.push(`${pr.cantCj} Caja(s)`);
-            if (pr.cantPaq) partes.push(`${pr.cantPaq} Paq`);
-            if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
-            return `<tr>
-                <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(pr.presentacion || '').toUpperCase()}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(pr.marca || '')}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ')}</div>` : ''}</td>
-                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
-            </tr>`;
-        }).join('');
-
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="overflow-y-auto flex-1 bg-gray-200 p-2">
-                    <div id="pvTicketCapturable" class="bg-white text-black p-4 font-bold mx-auto" style="width:768px;font-family:'Courier New',Courier,monospace;transform-origin:top left;">
-                        <div style="text-align:center;">
-                            <div style="font-size:40px;font-weight:800;">TICKET DE CARGA</div>
-                            <div style="font-size:30px;">DISTRIBUIDORA CASTILLO YAÑEZ</div>
-                            <div style="font-size:22px;">(documento interno - no es factura)</div>
-                        </div>
-                        <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                            <div>CLIENTE: ${(p.clienteNombre || '-').toUpperCase()}</div>
-                            <div>RUTA: ${(p.ruta || p.zona || '-')}</div>
-                            <div>VENDEDOR: ${(p.vendedorNombre || '-')}</div>
-                            <div>FECHA: ${fecha} ${hora}</div>
-                        </div>
-                        <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
-                            <thead>
+                    html += `</tbody>
+                            <tfoot class="bg-gray-200 sticky bottom-0 z-30 font-black shadow-[0_-1px_0_0_#d1d5db]">
                                 <tr>
-                                    <th style="padding:4px;text-align:center;border-bottom:3px solid #000;width:70px;">OK</th>
-                                    <th style="padding:4px;text-align:left;border-bottom:3px solid #000;">PRODUCTO</th>
-                                    <th style="padding:4px;text-align:right;border-bottom:3px solid #000;">CANTIDAD</th>
+                                    <td class="p-1.5 sm:p-3 border-t border-gray-300 sticky left-0 z-40 bg-gray-200 uppercase shadow-[1px_0_0_0_#d1d5db] min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate" title="Totales">Totales Rubro</td>`;
+
+                    sheet.prods.forEach(p => {
+                        const tQ = rubroData.productTotals[p.id]?.totalSold || 0;
+                        const qtyDisplay = window.dataModule.getDisplayQty(tQ, p);
+                        let dT = tQ > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) : '';
+                        html += `<td class="p-1.5 sm:p-3 border-t border-gray-300 text-center whitespace-nowrap text-blue-800">${dT}</td>`;
+                    });
+
+                    html += `<td class="p-1.5 sm:p-3 border-t border-gray-300 text-right sticky right-0 z-40 bg-gray-200 shadow-[-1px_0_0_0_#d1d5db]">$${rubroData.totalValue.toFixed(2)}</td>
                                 </tr>
-                            </thead>
-                            <tbody>${filas || '<tr><td colspan="3" style="padding:16px;text-align:center;font-size:26px;">Sin productos</td></tr>'}</tbody>
-                        </table>
-                        <div style="margin-top:40px;padding-top:16px;border-top:2px dashed #000;font-size:26px;line-height:1.8;">
-                            <div>CARGADO POR: ${(quienCarga || '').toUpperCase()}</div>
-                            <div style="margin-top:12px;">FIRMA: __________________________</div>
-                            <div style="margin-top:12px;">RECIBIDO (CLIENTE): _______________</div>
-                        </div>
-                        <div style="margin-top:20px;font-size:22px;text-align:center;">
-                            Marque cada casilla al cargar el producto.
-                        </div>
-                        <hr style="border:none;border-top:2px dashed #000;margin-top:16px;">
-                    </div>
-                </div>
-                <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">Compartir / Imprimir</button>
-                    <button id="pvTicketCerrar" class="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvTicketCerrar').addEventListener('click', () => ov.remove());
-        document.getElementById('pvTicketImg').addEventListener('click', () =>
-            _pvCapturarCompartir(document.getElementById('pvTicketCapturable'), `Carga_${(p.clienteNombre || 'pedido').replace(/[\s/]/g, '_')}`));
-    }
-
-    // Captura un elemento como PNG y lo comparte (o descarga como fallback)
-    async function _pvCapturarCompartir(elemento, nombreArchivo) {
-        if (typeof html2canvas === 'undefined') {
-            if (_showModal) _showModal('Aviso', 'No se pudo generar la imagen en este dispositivo.');
-            return;
-        }
-        try {
-            const canvas = await html2canvas(elemento, { scale: 2, backgroundColor: '#ffffff' });
-            canvas.toBlob(async (blob) => {
-                if (!blob) return;
-                const file = new File([blob], `${nombreArchivo}.png`, { type: 'image/png' });
-                if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-                    try { await navigator.share({ files: [file], title: nombreArchivo }); return; } catch (e) { if (e && e.name !== 'AbortError') console.error('Preventa: no se pudo compartir el archivo.', e); }
+                            </tfoot>
+                        </table></div>`;
                 }
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url; a.download = `${nombreArchivo}.png`;
-                a.click();
-                URL.revokeObjectURL(url);
-            }, 'image/png');
-        } catch (e) {
-            console.error('Error al capturar:', e);
-            if (_showModal) _showModal('Error', 'No se pudo generar la imagen.');
+                html += `</div>`;
+            });
+
+            html += `</div>`;
+            overlay.insertAdjacentHTML('beforeend', html);
+            document.body.appendChild(overlay);
+
+            const m = document.getElementById('modalContainer');
+            if (m) m.classList.add('hidden');
+
+            overlay.querySelector('#closePreviewOverlayBtn').addEventListener('click', () => overlay.remove());
+
+            overlay.querySelectorAll('.preview-tab-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    overlay.querySelectorAll('.preview-tab-btn').forEach(b => {
+                        b.classList.remove('border-b-4', 'border-blue-600', 'text-blue-800', 'font-bold', 'bg-blue-50');
+                        b.classList.add('text-gray-600', 'font-medium');
+                    });
+                    overlay.querySelectorAll('.preview-sheet').forEach(s => s.classList.add('hidden'));
+                    e.target.classList.add('border-b-4', 'border-blue-600', 'text-blue-800', 'font-bold', 'bg-blue-50');
+                    e.target.classList.remove('text-gray-600', 'font-medium');
+                    overlay.querySelector(`#${e.target.getAttribute('data-target')}`).classList.remove('hidden');
+                });
+            });
+
+        } catch (error) { 
+            console.error("Error generando detalle:", error); 
+            _showModal('Error', `No se pudo generar la vista previa: ${error.message}`); 
         }
     }
 
+  async function ejecutarCierre() {
+      // Verificar consignaciones activas antes de cerrar
+      const ventasRef2 = _collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`);
+      const snapCheck = await _getDocs(ventasRef2);
+      const consignacionesActivas = snapCheck.docs.filter(d => d.data().tipoOperacion === 'consignacion');
+      const totalConsig = consignacionesActivas.reduce((s, d) => s + (d.data().total || 0), 0);
 
-    // ═══════════════════════════════════════════════════════════
-    // EDITAR / AUMENTAR PEDIDO EN DESPACHO
-    // Permite a despacho ajustar cantidades y agregar productos (excedente).
-    // Guarda el pedido ORIGINAL la primera vez (para comparar pedido vs entregado).
-    // Escribe solo en preventa_pedidos.
-    // ═══════════════════════════════════════════════════════════
-    let _pvEditProductos = {}; // estado temporal de edición
+      const msgCierre = consignacionesActivas.length > 0
+          ? `Tienes <strong>${consignacionesActivas.length} consignación(es) activa(s)</strong> por un total de <strong>$${totalConsig.toFixed(2)}</strong> que también serán incluidas en el cierre.<br><br>Se generará el reporte y se limpiará la jornada. ¿Deseas continuar?`
+          : 'Se generará el reporte y se limpiará la jornada para iniciar una nueva. ¿Deseas continuar?';
+
+      _showModal('Confirmar Cierre Definitivo', msgCierre, async () => {
+          _showModal('Progreso', 'Guardando reporte de cierre y limpiando jornada...', null, '', null, false);
+          try {
+                const ventasRef = _collection(_db, `artifacts/${_appId}/users/${_userId}/ventas`); 
+                const ventasSnap = await _getDocs(ventasRef); 
+                const ventas = ventasSnap.docs.map(d=>({id: d.id, ...d.data()}));
+              
+                const obsequiosRef = _collection(_db, `artifacts/${_appId}/users/${_userId}/obsequios_entregados`);
+                const obsequiosSnap = await _getDocs(obsequiosRef);
+                const obsequios = obsequiosSnap.docs.map(d => ({id: d.id, ...d.data()}));
+
+                if (ventas.length === 0 && obsequios.length === 0) { _showModal('Aviso', 'No hay ventas activas ni obsequios para cerrar.'); return false; }
 
 
-    function agregarProdEdit(pid) {
-        if (_pvEditProductos[pid]) return; // ya está
-        const prod = _pvProductos.find(x => x.id === pid);
-        if (!prod) return;
-        _pvEditProductos[pid] = {
-            id: prod.id, presentacion: prod.presentacion, marca: prod.marca || null,
-            precios: prod.precios || { und: prod.precioPorUnidad || 0 },
-            unidadesPorCaja: prod.unidadesPorCaja || 1, unidadesPorPaquete: prod.unidadesPorPaquete || 1,
-            cantCj: 0, cantPaq: 0, cantUnd: 0
-        };
-        renderEditLista();
-    }
+              const { cargaParaExcel, ventasPostSnapshot, obsequiosPostSnapshot } = await calcularStockTeoricoExacto(_userId, ventas, obsequios);
 
-    function renderEditLista() {
-        const cont = document.getElementById('pvEditLista');
-        if (!cont) return;
-        const items = Object.values(_pvEditProductos);
-        if (!items.length) {
-            cont.innerHTML = '<p class="text-center text-gray-400 text-xs py-6">Busca productos arriba para agregarlos.</p>';
-            actualizarTotalEdit();
-            return;
-        }
-        cont.innerHTML = items.map(pr => {
-            const prod = _pvProductos.find(x => x.id === pr.id) || {};
-            const vPor = prod.ventaPor || { cj: pr.cantCj > 0, paq: pr.cantPaq > 0, und: true };
-            const campo = (tipo, label, val) => `
-                <div class="flex items-center gap-1">
-                    <input type="number" min="0" value="${val || 0}" data-pid="${pr.id}" data-tipo="${tipo}"
-                           class="pv-edit-inp w-12 p-1 text-center border rounded text-xs font-bold">
-                    <span class="text-[9px] text-gray-400">${label}</span>
-                </div>`;
-            return `<div class="border border-gray-200 rounded-lg p-2 mb-1.5">
-                <div class="flex items-center justify-between mb-1">
-                    <div class="text-xs font-bold text-gray-700 truncate">${pr.presentacion}</div>
-                    <button class="pv-edit-del text-[10px] text-red-400 hover:underline shrink-0" data-id="${pr.id}">quitar</button>
-                </div>
-                <div class="flex gap-2">
-                    ${vPor.cj ? campo('cantCj', 'Cj', pr.cantCj) : ''}
-                    ${vPor.paq ? campo('cantPaq', 'Paq', pr.cantPaq) : ''}
-                    ${campo('cantUnd', 'Und', pr.cantUnd)}
-                </div>
-            </div>`;
-        }).join('');
 
-        cont.querySelectorAll('.pv-edit-inp').forEach(inp => inp.addEventListener('input', () => {
-            const pid = inp.dataset.pid, tipo = inp.dataset.tipo;
-            if (_pvEditProductos[pid]) _pvEditProductos[pid][tipo] = parseInt(inp.value, 10) || 0;
-            actualizarTotalEdit();
-        }));
-        cont.querySelectorAll('.pv-edit-del').forEach(btn => btn.addEventListener('click', () => {
-            delete _pvEditProductos[btn.dataset.id];
-            renderEditLista();
-        }));
-        actualizarTotalEdit();
-    }
+              _showModal('Progreso', 'Generando Reporte y Finalizando...');
 
-    function calcularTotalEdit() {
-        return Object.values(_pvEditProductos).reduce((s, p) => {
-            const pr = p.precios || {};
-            return s + (pr.cj || 0) * (p.cantCj || 0) + (pr.paq || 0) * (p.cantPaq || 0) + (pr.und || 0) * (p.cantUnd || 0);
-        }, 0);
-    }
-    function actualizarTotalEdit() {
-        const el = document.getElementById('pvEditTotal');
-        if (el) el.textContent = _pvFmtUSD(calcularTotalEdit());
-    }
+              let vendedorInfo = { userId: _userId };
+                try {
+                    const uDoc = await _getDoc(_doc(_db, "users", _userId)); 
+                    vendedorInfo = uDoc.exists() ? { userId:_userId, nombre:uDoc.data().nombre||'', apellido:uDoc.data().apellido||'', camion:uDoc.data().camion||'', email:uDoc.data().email||'' } : { userId: _userId };
+                } catch (e) { console.error('Ventas: no se pudieron leer los datos del vendedor; la venta se registra sin ellos.', e); }
 
-    async function guardarEdicionPedido(pedidoOriginal) {
-        // Filtrar productos con cantidad 0
-        const productos = Object.values(_pvEditProductos)
-            .filter(p => (p.cantCj || 0) > 0 || (p.cantPaq || 0) > 0 || (p.cantUnd || 0) > 0)
-            .map(p => ({
-                id: p.id, presentacion: p.presentacion, marca: p.marca || null,
-                cantCj: p.cantCj || 0, cantPaq: p.cantPaq || 0, cantUnd: p.cantUnd || 0,
-                precios: p.precios,
-                subtotal: (p.precios?.cj || 0) * (p.cantCj || 0) + (p.precios?.paq || 0) * (p.cantPaq || 0) + (p.precios?.und || 0) * (p.cantUnd || 0)
-            }));
+                const fechaCierre = new Date();
+                let obsequiosTotal = 0;
+                obsequiosPostSnapshot.forEach(o => { obsequiosTotal += (o.cantidadCajas || 0) * (_masterCatalogCache[o.productoId]?.precios?.cj || 0); });
+                
+                const cierreData = { 
+                   fecha: fechaCierre, 
+                   ventas: ventasPostSnapshot.map(({id,...r})=>r), 
+                   obsequios: obsequiosPostSnapshot.map(({id,...r})=>r),
+                   total: ventasPostSnapshot.reduce((s,v)=>s+(v.total||0),0) + obsequiosTotal,
+                  cargaInicialInventario: cargaParaExcel, 
+                  vendedorInfo: vendedorInfo 
+              }; 
 
-        if (!productos.length) {
-            if (_showModal) _showModal('Aviso', 'El pedido debe tener al menos un producto.');
-            return;
-        }
-        const total = productos.reduce((s, p) => s + p.subtotal, 0);
+              if (window.dataModule?.exportSingleClosingToExcel) await window.dataModule.exportSingleClosingToExcel({ ...cierreData, fecha: { toDate: () => fechaCierre } });
+                
+              const batchLimp = _writeBatch(_db);
+                batchLimp.set(_doc(_collection(_db, `artifacts/${_appId}/users/${_userId}/cierres`)), cierreData);
+              
+                ventasPostSnapshot.forEach(v => { batchLimp.delete(_doc(ventasRef, v.id)); });
+                obsequiosPostSnapshot.forEach(o => { batchLimp.delete(_doc(obsequiosRef, o.id)); });
 
-        const btn = document.getElementById('pvEditGuardar');
-        btn.disabled = true; btn.textContent = 'Guardando...';
+                // Limpiar los PEDIDOS de pre-venta cuyas VENTAS se están cerrando en este cierre.
+                // Se cierra exactamente el pedido que generó cada venta de preventa incluida,
+                // evitando dejar pedidos o ventas huérfanas.
+                try {
+                    const pedidoIdsCerrados = new Set(
+                        ventasPostSnapshot
+                            .filter(v => v.origen === 'preventa' && v.pedidoId)
+                            .map(v => v.pedidoId)
+                    );
+                    if (pedidoIdsCerrados.size) {
+                        const pedidosRef = _collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/preventa_pedidos`);
+                        pedidoIdsCerrados.forEach(pid => { batchLimp.delete(_doc(pedidosRef, pid)); });
+                    }
+                } catch (ePed) { console.warn('No se pudieron limpiar pedidos de preventa en el cierre:', ePed); }
 
-        // Guardar el pedido ORIGINAL la primera vez que se edita
-        const cambios = {
-            productos: productos,
-            total: total,
-            editadoEnDespacho: true,
-            fechaEdicion: new Date().toISOString(),
-            editadoPor: _userId
-        };
-        if (!pedidoOriginal.pedidoOriginal) {
-            cambios.pedidoOriginal = {
-                productos: pedidoOriginal.productos || [],
-                total: pedidoOriginal.total || 0
-            };
-        }
+                await batchLimp.commit();
+                if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
+                _showModal('Éxito', 'Cierre completado. La jornada se ha limpiado correctamente.', showVentasTotalesView);
+                return true;
 
+          } catch(e) { _showModal('Error', `Error al cerrar: ${e.message}`); return false; }
+      }, 'Sí, Ejecutar Cierre', null, true);
+  }
+
+    async function ensureHybridCacheLoaded() {
         try {
-            await _pvGuardar(_setDoc(_doc(_db, pathPedidos(), pedidoOriginal.id), cambios, { merge: true }), 'Cambio de estado');
-            if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
-            document.getElementById('pvEditOverlay')?.remove();
-            document.getElementById('pvPedDetOverlay')?.remove();
-            // onSnapshot refresca la bandeja
-        } catch (e) {
-            console.error('Error guardando edición:', e);
-            if (_showModal) _showModal('Error', 'No se pudo guardar la edición.');
-            btn.disabled = false; btn.textContent = 'Guardar cambios';
-        }
-    }
-
-
-    // ═══════════════════════════════════════════════════════════
-    // INVENTARIO POR RUTA — control lógico del stock partido por ruta
-    // Colección aislada preventa_inventario_ruta. NO toca el inventario
-    // real del sistema tradicional (users/{userId}/inventario).
-    // ═══════════════════════════════════════════════════════════
-    let _pvInvRutaActual = {};  // {productoId: cantCajas} de la ruta elegida
-    let _pvInvRutaVendedor = null;
-
-    async function showInventarioRuta() {
-        if (!window.esAdmin()) return;
-
-        _mainContent.innerHTML = `
-            <div class="p-2 sm:p-3 pt-5 w-full max-w-2xl mx-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${window.Comun.cabeceraCard('Inventario por Ruta', 'Stock comprometido y disponible por ruta', 'pvInvBack')}<p class="text-[11px] text-gray-500 mb-3">Reparte el stock del galpón entre las rutas. Es un control lógico independiente; no afecta el inventario que usan los vendedores en la calle.</p>
-
-                    <div id="pvInvLoading" class="text-center py-8 text-gray-400 text-sm">
-                        <svg class="animate-spin h-6 w-6 mx-auto mb-2 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
-                        Cargando...
-                    </div>
-
-                    <div id="pvInvForm" class="hidden">
-                        <div class="mb-2">
-                            <label class="text-[10px] font-bold text-blue-700 uppercase">Ruta / Vendedor</label>
-                            <select id="pvInvVendedor" class="w-full text-sm border border-blue-300 rounded p-2 bg-white outline-none">
-                                <option value="">— Elige la ruta —</option>
-                            </select>
-                        </div>
-                        <div class="mb-2">
-                            <input type="text" id="pvInvBuscar" placeholder="Buscar producto..." class="w-full text-xs border border-blue-300 rounded p-1.5 outline-none">
-                        </div>
-                        <div id="pvInvProductos" class="border border-gray-200 rounded max-h-[46vh] overflow-y-auto">
-                            <p class="text-center text-gray-400 text-xs py-6">Elige una ruta para ver/asignar su stock.</p>
-                        </div>
-                        <div class="sticky bottom-0 bg-white border-t pt-2 mt-2">
-                            <button id="pvInvGuardar" class="w-full py-2.5 bg-blue-600 text-white rounded-lg font-bold text-sm hover:bg-blue-700 transition disabled:opacity-40" disabled>Guardar inventario de la ruta</button>
-                        </div>
-                    </div>
-                </div>
-            </div>`;
-
-        document.getElementById('pvInvBack').addEventListener('click', () => window.showPreventaMenu());
-
-        // Cargar productos y vendedores
-        try {
-            const [prodSnap, usersSnap] = await Promise.all([
-                _pvProductos.length ? Promise.resolve(null) : (window.getCatalogoSnapshot ? window.getCatalogoSnapshot() : _getDocs(_collection(_db, pathProductos()))),
-                _pvUsuarios.length ? Promise.resolve(null) : (window.getUsuariosSnapshot ? window.getUsuariosSnapshot() : _getDocs(_collection(_db, 'users')))
+            const [masterSnap, stockSnap] = await Promise.all([
+                (window.getCatalogoSnapshot ? window.getCatalogoSnapshot() : _getDocs(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/productos`))),
+                _getDocs(_collection(_db, `artifacts/${_appId}/users/${_userId}/inventario`))
             ]);
-            if (prodSnap) _pvProductos = prodSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-            if (usersSnap) _pvUsuarios = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        } catch (e) {
-            console.error('Error cargando inv ruta:', e);
-            { const _l = document.getElementById('pvInvLoading'); if (_l) _l.innerHTML = '<span class="text-red-500">Error al cargar.</span>'; }
-            return;
-        }
+            
+            _masterCatalogCache = {};
+            masterSnap.forEach(d => { _masterCatalogCache[d.id] = { id: d.id, ...d.data() }; });
+            
+            _userStockCache = {};
+            stockSnap.forEach(d => { 
+                const data = d.data();
+                _userStockCache[d.id] = { cantidadUnidades: data.cantidadUnidades || 0, _legacyData: data };
+          });
+          
+          mergeInventarioCache();
 
-        { const _l = document.getElementById('pvInvLoading'); if (!_l) return; _l.classList.add('hidden'); }
-        document.getElementById('pvInvForm').classList.remove('hidden');
-
-        const vendedores = _pvUsuarios.filter(u => u.role === 'user' || u.role === 'vendedor');
-        const selV = document.getElementById('pvInvVendedor');
-        selV.innerHTML = '<option value="">— Elige la ruta —</option>' +
-            vendedores.map(u => `<option value="${u.id}">${_pvNombreVendedor(u)}${u.zonaPreventa ? ' · ' + u.zonaPreventa : ''}</option>`).join('');
-        selV.addEventListener('change', () => cargarInvDeRuta(selV.value));
-
-        document.getElementById('pvInvBuscar').addEventListener('input', renderInvProductos);
-        document.getElementById('pvInvGuardar').addEventListener('click', guardarInvRuta);
-    }
-
-    async function cargarInvDeRuta(vendedorId) {
-        _pvInvRutaActual = {};
-        _pvInvRutaVendedor = _pvUsuarios.find(u => u.id === vendedorId) || null;
-        const guardar = document.getElementById('pvInvGuardar');
-        if (!vendedorId) {
-            document.getElementById('pvInvProductos').innerHTML = '<p class="text-center text-gray-400 text-xs py-6">Elige una ruta para ver/asignar su stock.</p>';
-            guardar.disabled = true;
-            return;
-        }
-        // Leer el doc de esa ruta si existe
-        try {
-            const ref = _doc(_db, pathInvRuta(), vendedorId);
-            const snap = await _getDoc(ref);
-            if (snap.exists()) {
-                const data = snap.data();
-                _pvInvRutaActual = data.productos || {};
-            }
-        } catch (e) { console.warn('Sin inventario previo para esta ruta:', e); }
-        guardar.disabled = false;
-        renderInvProductos();
-    }
-
-    function renderInvProductos() {
-        const cont = document.getElementById('pvInvProductos');
-        if (!cont || !_pvInvRutaVendedor) return;
-        const term = (document.getElementById('pvInvBuscar')?.value || '').toLowerCase().trim();
-        let lista = _pvProductos.slice();
-        if (term) lista = lista.filter(p => (p.presentacion || '').toLowerCase().includes(term) || (p.marca || '').toLowerCase().includes(term));
-        lista.sort((a, b) => (a.segmento || '').localeCompare(b.segmento || '') || (a.presentacion || '').localeCompare(b.presentacion || ''));
-
-        if (!lista.length) { cont.innerHTML = '<p class="text-center text-gray-400 text-xs py-6">Sin productos.</p>'; return; }
-
-        let html = '';
-        let lastSeg = null;
-        lista.forEach(prod => {
-            const seg = prod.segmento || 'Sin segmento';
-            if (seg !== lastSeg) { lastSeg = seg; html += `<div class="bg-gray-100 px-2 py-1 font-bold text-[11px] text-gray-600 sticky top-0">${seg}</div>`; }
-            const asignado = _pvInvRutaActual[prod.id]?.cantCajas || 0;
-            html += `<div class="flex items-center gap-2 py-1 px-2 border-b border-gray-50">
-                <input type="number" min="0" value="${asignado}" data-pid="${prod.id}"
-                       class="pv-inv-inp w-16 p-1 text-center border rounded text-sm font-bold focus:ring-2 focus:ring-blue-400">
-                <div class="flex-1 min-w-0">
-                    <div class="text-xs font-medium text-gray-700 truncate">${prod.presentacion}</div>
-                    <div class="text-[10px] text-gray-400">${prod.marca || 'S/M'} · cajas asignadas</div>
-                </div>
-            </div>`;
-        });
-        cont.innerHTML = html;
-        cont.querySelectorAll('.pv-inv-inp').forEach(inp => inp.addEventListener('input', () => {
-            const pid = inp.dataset.pid;
-            const val = parseInt(inp.value, 10) || 0;
-            if (val > 0) _pvInvRutaActual[pid] = { cantCajas: val };
-            else delete _pvInvRutaActual[pid];
-        }));
-    }
-
-    async function guardarInvRuta() {
-        if (!_pvInvRutaVendedor) return;
-        const btn = document.getElementById('pvInvGuardar');
-        btn.disabled = true; btn.textContent = 'Guardando...';
-        const v = _pvInvRutaVendedor;
-        try {
-            await _setDoc(_doc(_db, pathInvRuta(), v.id), {
-                vendedorId: v.id,
-                vendedorNombre: _pvNombreVendedor(v),
-                zona: v.zonaPreventa || '',
-                productos: _pvInvRutaActual,
-                actualizado: new Date().toISOString(),
-                actualizadoPor: _userId
-            }, { merge: true });
-            if (_showModal) _showModal('Inventario guardado', `El inventario de la ruta de <strong>${_pvNombreVendedor(v)}</strong> se guardó correctamente.`);
-            btn.textContent = 'Guardar inventario de la ruta';
-            btn.disabled = false;
-        } catch (e) {
-            console.error('Error guardando inv ruta:', e);
-            if (_showModal) _showModal('Error', 'No se pudo guardar el inventario.');
-            btn.textContent = 'Guardar inventario de la ruta';
-            btn.disabled = false;
+      } catch (err) {
+          console.error("Error al cargar caché híbrido para edición:", err);
+          throw err;
         }
     }
 
+    window.showPastSaleOptions = function(ventaId, tipo = 'ticket') {
+        const venta = _ventasGlobal.find(v => v.id === ventaId);
 
-    // ═══════════════════════════════════════════════════════════
-    // REPORTES DE PREVENTA — analítica sobre preventa_pedidos
-    // Solo lectura. No toca el sistema tradicional.
-    // ═══════════════════════════════════════════════════════════
+      if (!venta) { _showModal('Error', 'Venta no encontrada.'); return; }
 
-    // ═══════════════════════════════════════════════════════════
-    // CORTE DE CARGA — ayuda EFÍMERA e imprimible: consolida los pedidos
-    // elegidos ("hasta aquí") y muestra el total a cargar. No se guarda en la
-    // base de datos ni marca los pedidos; solo avanza Pendiente→Preparación.
-    // ═══════════════════════════════════════════════════════════
+      const productosFormateados = (venta.productos || []).map(p => ({
+          ...p,
+          cantidadVendida: p.cantidadVendida || { cj: 0, paq: 0, und: 0 },
+          totalUnidadesVendidas: p.totalUnidadesVendidas || 0,
+          precios: p.precios || { und: 0, paq: 0, cj: 0 }
+      }));
 
-    function _pvConsolidarProductos(pedidos) {
-        const map = {};
-        pedidos.forEach(p => (p.productos || []).forEach(pr => {
-            if (!map[pr.id]) {
-                const cat = (_pvProductos || []).find(x => x.id === pr.id) || {};
-                map[pr.id] = {
-                    productoId: pr.id,
-                    presentacion: pr.presentacion || cat.presentacion || '',
-                    marca: pr.marca || cat.marca || '',
-                    rubro: cat.rubro || 'SIN RUBRO',
-                    segmento: cat.segmento || '',
-                    ordenSegmento: cat.ordenSegmento ?? null, ordenMarca: cat.ordenMarca ?? null, ordenProducto: cat.ordenProducto ?? null,
-                    totalCj: 0, totalPaq: 0, totalUnd: 0, totalUnidades: 0, modelosTotales: {}
-                };
-            }
-            map[pr.id].totalCj  += pr.cantCj  || 0;
-            map[pr.id].totalPaq += pr.cantPaq || 0;
-            map[pr.id].totalUnd += pr.cantUnd || 0;
-            map[pr.id].totalUnidades += _pvUnidadesProducto(pr);
-            if (pr.manejaModelos && pr.modelosDistribucion) {
-                for (const _m in pr.modelosDistribucion) map[pr.id].modelosTotales[_m] = (map[pr.id].modelosTotales[_m] || 0) + (pr.modelosDistribucion[_m] || 0);
-            }
-        }));
-        const arr = Object.values(map);
-        if (_pvSortFnPedido) arr.sort(_pvSortFnPedido);
-        else arr.sort((a, b) => (a.rubro || '').localeCompare(b.rubro || '') || (a.presentacion || '').localeCompare(b.presentacion || ''));
-        return arr;
+      // PASO CLAVE: Leer de la db el tipo, si no existe asumir 'venta' a menos que el origen diga Consignacion
+      const tipoOp = venta.tipoOperacion || (venta.origen === 'Consignación' ? 'consignacion' : 'venta');
+
+      showSharingOptions(venta, productosFormateados, venta.vaciosDevueltosPorTipo || {}, tipo, showVentasActualesView, tipoOp);
+  };
+
+
+  function editVenta(ventaId) {
+      const venta = _ventasGlobal.find(v => v.id === ventaId);
+      if (!venta) { _showModal('Error', 'Venta no encontrada.'); return; }
+      if (venta.origen === 'preventa') {
+          _showModal('No permitido', 'Esta venta proviene de un <strong>pedido de Pre-Venta</strong>, por eso no se puede editar desde Ventas Totales. Para corregirla, usa <strong>\u201cAnular entrega\u201d</strong> en Pre-Venta \u2192 Estado del Pedido y vuelve a tomarla/entregarla.');
+          return;
+      }
+       _originalVentaForEdit = JSON.parse(JSON.stringify(venta));
+      showEditVentaView(venta);
     }
+    
+    function deleteVenta(ventaId) {
+         const venta = _ventasGlobal.find(v => v.id === ventaId);
 
-    // Agrupa el consolidado por rubro (respetando el orden ya aplicado)
-    function _pvAgruparPorRubro(consolidado) {
-        const grupos = []; const idx = {};
-        (consolidado || []).forEach(c => {
-            const r = c.rubro || 'SIN RUBRO';
-            if (idx[r] === undefined) { idx[r] = grupos.length; grupos.push({ rubro: r, items: [] }); }
-            grupos[idx[r]].items.push(c);
-        });
-        return grupos;
-    }
+       if (!venta) { _showModal('Error', 'Venta no encontrada en la lista actual.'); return; }
+       if (venta.origen === 'preventa') {
+           _showModal('No permitido', 'Esta venta proviene de un <strong>pedido de Pre-Venta</strong>, por eso no se puede eliminar desde Ventas Totales. Para revertirla, usa <strong>\u201cAnular entrega\u201d</strong> en Pre-Venta \u2192 Estado del Pedido.');
+           return;
+       }
+
+      _showModal('Confirmar Eliminación', `¿Eliminar venta de ${venta.clienteNombre}? <strong class="text-red-600">Esta acción revertirá el stock y el saldo de vacíos asociados a esta venta.</strong> ¿Continuar?`, async () => {
+          _showModal('Progreso', 'Eliminando venta y ajustando datos...');
+          try {
+                const ventaRef = _doc(_db, `artifacts/${_appId}/users/${_userId}/ventas`, ventaId);
+                const clienteRef = _doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, venta.clienteId);
+
+                if (!_runTransaction) throw new Error("Dependencia crítica 'runTransaction' no disponible.");
+
+                await _runTransaction(_db, async (transaction) => {
+                    const ventaDoc = await transaction.get(ventaRef);
+                    const clienteDoc = await transaction.get(clienteRef);
+                    if (!ventaDoc.exists()) throw new Error("La venta ya no existe.");
+
+                  const ventaData = ventaDoc.data();
+                  const productosVendidos = ventaData.productos || [];
+
+                  const inventarioRefs = {};
+                    const productoIds = productosVendidos.map(p => p.id).filter(id => id);
+                    const inventarioDocsMap = new Map();
+                    if (productoIds.length > 0) {
+                        const uniqueProductIds = [...new Set(productoIds)];
+                        const inventarioGetPromises = uniqueProductIds.map(id => {
+                            const ref = _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, id);
+                            inventarioRefs[id] = ref;
+                            return transaction.get(ref);
+                        });
+                        const inventarioDocs = await Promise.all(inventarioGetPromises);
+                        inventarioDocs.forEach((docSnap, index) => {
+                            inventarioDocsMap.set(uniqueProductIds[index], docSnap);
+                        });
+                  }
+
+                  const nuevosSaldoVaciosCliente = { ...(clienteDoc.exists() ? clienteDoc.data().saldoVacios : {}) };
+                  const ajustesInventario = [];
+                  const ajustesVaciosNetos = {};
+
+                  for (const productoVendido of productosVendidos) {
+                      const unidadesARestaurar = productoVendido.totalUnidadesVendidas || 0;
+                      if (unidadesARestaurar > 0) {
+                          const productoInventarioRef = inventarioRefs[productoVendido.id];
+                          if (productoInventarioRef) {
+                              ajustesInventario.push({ ref: productoInventarioRef, cantidad: unidadesARestaurar, id: productoVendido.id, datosBackup: productoVendido });
+                          }
+                      }
+                      if (productoVendido.manejaVacios && productoVendido.tipoVacio) {
+                          const tipo = productoVendido.tipoVacio;
+                          const cajasEntregadas = productoVendido.cantidadVendida?.cj || 0;
+                          if (cajasEntregadas > 0) ajustesVaciosNetos[tipo] = (ajustesVaciosNetos[tipo] || 0) - cajasEntregadas;
+                      }
+                  }
+
+                  const vaciosDevueltosEnVenta = ventaData.vaciosDevueltosPorTipo || {};
+                  for (const tipo in vaciosDevueltosEnVenta) {
+                      const cajasDevueltas = vaciosDevueltosEnVenta[tipo] || 0;
+                      if (cajasDevueltas > 0) ajustesVaciosNetos[tipo] = (ajustesVaciosNetos[tipo] || 0) + cajasDevueltas;
+                  }
+                
+                    for (const ajuste of ajustesInventario) {
+                         const invDoc = inventarioDocsMap.get(ajuste.id);
+                         let dataToSet = {};
+                         if (invDoc && invDoc.exists()) {
+                             const stockActual = invDoc.data().cantidadUnidades || 0;
+                             dataToSet = { cantidadUnidades: stockActual + ajuste.cantidad };
+                             const _bk = ajuste.datosBackup || {};
+                             if (_bk.manejaModelos && _bk.modelosDistribucion) {
+                                 const _newMod = { ...(invDoc.data().modelosStock || {}) };
+                                 for (const _m in _bk.modelosDistribucion) _newMod[_m] = (_newMod[_m] || 0) + (_bk.modelosDistribucion[_m] || 0);
+                                 dataToSet.modelosStock = _newMod;
+                             }
+                         } else {
+                             const bk = ajuste.datosBackup;
+                             dataToSet = {
+                                 presentacion: bk.presentacion || 'Producto Restaurado',
+                                 rubro: bk.rubro || 'Restaurados',
+                                 marca: bk.marca || 'Genérica',
+                                 cantidadUnidades: ajuste.cantidad,
+                                 precios: bk.precios,
+                                 unidadesPorCaja: bk.unidadesPorCaja,
+                                 unidadesPorPaquete: bk.unidadesPorPaquete,
+                                 ventaPor: bk.ventaPor
+                             };
+                         }
+                         transaction.set(ajuste.ref, dataToSet, { merge: true });
+                  }
+                
+                    if (clienteDoc.exists()) {
+                        let modificado = false;
+                        for (const tipo in ajustesVaciosNetos) {
+                            if (ajustesVaciosNetos[tipo] !== 0) {
+                                nuevosSaldoVaciosCliente[tipo] = (nuevosSaldoVaciosCliente[tipo] || 0) + ajustesVaciosNetos[tipo];
+                                modificado = true;
+                            }
+                      }
+                      if (modificado) transaction.update(clienteRef, { saldoVacios: nuevosSaldoVaciosCliente }); window.invalidarClientes?.();
+                  }
+                  
+                  transaction.delete(ventaRef);
+              });
+
+              _showModal('Éxito', 'Venta eliminada. Inventario y saldos de vacíos ajustados.');
+
+          } catch (error) { console.error("Error eliminando:", error); _showModal('Error', `No se pudo eliminar: ${error.message}`); }
+
+      }, 'Sí, Eliminar y Revertir', null, true);
+  }
+
+    async function showEditVentaView(venta) {
+        if (_floatingControls) _floatingControls.classList.add('hidden'); _monedaActual = 'USD';
+        
+        _mainContent.innerHTML = window.ventasUI.getEditSaleTemplate(venta, TIPOS_VACIO);
+
+      document.getElementById('saveChangesBtn').addEventListener('click', handleGuardarVentaEditada); 
+      document.getElementById('backToVentasBtn').addEventListener('click', showVentasActualesView);
+
+      _showModal('Progreso', 'Cargando datos de la venta...', null, '', null, false);
+
+      try {
+          await ensureHybridCacheLoaded();
+
+          // Cargar el Acuerdo Comercial del cliente para que la edición respete sus descuentos
+          await cargarAcuerdoCliente(venta.clienteId);
+
+          _ventaActual = { 
+              cliente: { id: venta.clienteId, nombreComercial: venta.clienteNombre, nombrePersonal: venta.clienteNombrePersonal }, 
+              productos: (venta.productos||[]).reduce((acc,p)=>{
+                  const pComp=aplicarAcuerdo(_inventarioCache.find(inv=>inv.id===p.id)||p); 
+                    const cant=p.cantidadVendida||{}; 
+                    acc[p.id]={
+                        ...pComp, 
+                        cantCj:cant.cj||0, 
+                        cantPaq:cant.paq||0, 
+                        cantUnd:cant.und||0, 
+                        totalUnidadesVendidas:p.totalUnidadesVendidas||0,
+                        // Restaurar la distribución de modelos de la venta original.
+                        // Sin esto, al editar una venta con modelos la distribución
+                        // aparecía vacía y el guardado quedaba bloqueado.
+                        modelosDistribucion: p.modelosDistribucion || null
+                  }; 
+                  return acc;
+              },{}), 
+              vaciosDevueltosPorTipo: venta.vaciosDevueltosPorTipo||{} 
+          };
+
+          TIPOS_VACIO.forEach(t => { if(!_ventaActual.vaciosDevueltosPorTipo[t]) _ventaActual.vaciosDevueltosPorTipo[t]=0; });
+
+          document.getElementById('rubroFilter').addEventListener('change', renderEditVentasInventario); 
+          populateRubroFilter(); 
+          document.getElementById('rubroFilter').value = '';
+          
+          renderEditVentasInventario(); 
+          const m = document.getElementById('modalContainer'); if(m) m.classList.add('hidden');
+
+      } catch (error) { 
+          console.error("Error edit init:", error); 
+          _showModal('Error', `Error al inicializar edición: ${error.message}`); 
+          showVentasActualesView(); 
+      }
+  }
 
 
-    function previsualizarCorte(pedidos, rutaLabel) {
-        rutaLabel = rutaLabel || 'General';
-        if (!pedidos || !pedidos.length) { if (_showModal) _showModal('Sin pedidos', 'No hay pedidos para incluir en el corte.'); return; }
-        const consolidado = _pvConsolidarProductos(pedidos);
-        const clientes = [...new Set(pedidos.map(p => p.clienteNombre).filter(Boolean))];
-        document.getElementById('pvCorteOverlay')?.remove();
-        const ov = document.createElement('div');
-        ov.id = 'pvCorteOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        const filas = _pvAgruparPorRubro(consolidado).map(g => {
-            const filasG = g.items.map(c => {
-                const partes = [];
-                if (c.totalCj)  partes.push(`${c.totalCj} Cj`);
-                if (c.totalPaq) partes.push(`${c.totalPaq} Paq`);
-                if (c.totalUnd) partes.push(`${c.totalUnd} Und`);
-                const _md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('  ·  ') : '';
-                return `<tr class="border-b border-slate-100">
-                    <td class="py-1.5 px-2 text-xs text-slate-700">${(c.presentacion || '').toUpperCase()} <span class="text-slate-400">${c.marca || ''}</span>${_md ? `<div class="text-[10px] text-indigo-600 mt-0.5">${_md}</div>` : ''}</td>
-                    <td class="py-1.5 px-2 text-xs text-right font-semibold text-slate-800 whitespace-nowrap">${partes.join(' + ') || '-'}</td>
-                </tr>`;
-            }).join('');
-            return `<tr><td colspan="2" class="pt-3 pb-1 px-2 text-[11px] font-bold text-purple-700 uppercase tracking-wide">${g.rubro}</td></tr>${filasG}`;
-        }).join('');
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-purple-700 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-purple-200 font-semibold">Corte de Carga · ${new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' })} ${new Date().toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' })}</div>
-                    <div class="font-semibold text-base">${pedidos.length} pedido(s) · ${clientes.length} cliente(s)</div>
-                    <div class="text-[11px] text-purple-100 mt-1 leading-snug"><span class="text-purple-300">Clientes:</span> ${clientes.join(' · ') || '-'}</div>
-                </div>
-                <div class="overflow-y-auto p-4 flex-1"><table class="w-full"><tbody>${filas}</tbody></table></div>
-                <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvCorteConfirmar" class="w-full py-3 bg-purple-700 text-white rounded-lg font-bold text-sm hover:bg-purple-800 transition">Generar corte e imprimir</button>
-                    <button id="pvCorteCancelar2" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvCorteCancelar2').addEventListener('click', () => ov.remove());
-        document.getElementById('pvCorteConfirmar').addEventListener('click', () => { ov.remove(); generarCorte(rutaLabel, pedidos, consolidado); });
-    }
+  async function handleGuardarVentaEditada() {
+      if (!_originalVentaForEdit) { _showModal('Error', 'Venta original no encontrada.'); return; }
+      const prods = Object.values(_ventaActual.productos).filter(p => p.totalUnidadesVendidas > 0);
+      const hayVac = Object.values(_ventaActual.vaciosDevueltosPorTipo || {}).some(c => c > 0);
 
-    async function generarCorte(ruta, pedidos, consolidado) {
-        if (_showModal) _showModal('Progreso', 'Generando corte...');
-        try {
-            const yo = (_pvUsuarios || []).find(u => u.id === _userId);
-            const despNombre = yo ? _pvNombreVendedor(yo) : (window.userNombre || 'Despachador');
-            const fechaISO = new Date().toISOString();
-            // El corte es EFÍMERO: solo una ayuda imprimible. No se guarda en la base de
-            // datos ni marca los pedidos. Único efecto: los pedidos Pendientes avanzan a
-            // Preparación (se están preparando para cargar); el resto de estados es manual.
-            await Promise.all(pedidos.map(p => {
-                if ((p.estado || 'pendiente') !== 'pendiente') return Promise.resolve();
-                return _setDoc(_doc(_db, pathPedidos(), p.id), {
-                    estado: 'preparacion',
-                    historialEstados: (p.historialEstados || []).concat([{ estado: 'preparacion', fecha: fechaISO, por: _userId, nota: 'Incluido en corte de carga' }])
-                }, { merge: true });
-            }));
-            const corteData = {
-                fecha: fechaISO, despachadorNombre: despNombre,
-                totalPedidos: pedidos.length,
-                clientes: [...new Set(pedidos.map(p => p.clienteNombre).filter(Boolean))],
-                consolidado
-            };
-            const modalC = document.getElementById('modalContainer'); if (modalC) modalC.classList.add('hidden');
-            generarTicketCorte(corteData);
-        } catch (e) {
-            console.error('Error generando corte:', e);
-            if (_showModal) _showModal('Error', 'No se pudo generar el corte. Verifica la conexión e intenta de nuevo.');
-        }
-    }
+      if (prods.length === 0 && !hayVac && Object.values(_originalVentaForEdit.vaciosDevueltosPorTipo || {}).every(c => c === 0)) { _showModal('Error', 'La venta no puede quedar vacía.'); return; }
 
-    function generarTicketCorte(corte) {
-        document.getElementById('pvTicketOverlay')?.remove();
-        const fechaD = corte.fecha ? new Date(corte.fecha) : new Date();
-        const fecha = fechaD.toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
-        const hora = fechaD.toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
-        const filas = _pvAgruparPorRubro(corte.consolidado || []).map(g => {
-            const filasG = g.items.map(c => {
-                const partes = [];
-                if (c.totalCj)  partes.push(`${c.totalCj} Caja(s)`);
-                if (c.totalPaq) partes.push(`${c.totalPaq} Paq`);
-                if (c.totalUnd) partes.push(`${c.totalUnd} Und`);
-                const _md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ') : '';
-                return `<tr>
-                    <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                    <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(c.presentacion || '').toUpperCase()} <span style="font-size:22px;">${c.marca || ''}</span>${_md ? `<div style="font-size:22px;padding-left:18px;">${_md}</div>` : ''}</td>
-                    <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
-                </tr>`;
-            }).join('');
-            return `<tr><td colspan="3" style="padding:16px 4px 4px;font-size:26px;font-weight:800;text-transform:uppercase;border-bottom:3px solid #000;">${g.rubro}</td></tr>${filasG}`;
-        }).join('');
-        const clientesTxt = (corte.clientes || []).join(' · ') || '-';
-        const prevRubros = _pvAgruparPorRubro(corte.consolidado || []).map(g => {
-            const items = g.items.map(c => {
-                const partes = [];
-                if (c.totalCj)  partes.push(`${c.totalCj} Cj`);
-                if (c.totalPaq) partes.push(`${c.totalPaq} Paq`);
-                if (c.totalUnd) partes.push(`${c.totalUnd} Und`);
-                const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="text-[10px] text-indigo-600">${Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · ')}</div>` : '';
-                return `<div class="flex justify-between gap-2 py-1 border-b border-slate-50"><div class="min-w-0 text-xs text-slate-700">${(c.presentacion || '').toUpperCase()} <span class="text-slate-400">${c.marca || ''}</span>${md}</div><div class="text-xs font-semibold text-slate-800 whitespace-nowrap text-right">${partes.join(' + ') || '-'}<div class="text-[10px] text-slate-400 font-normal">${c.totalUnidades || 0} u</div></div></div>`;
-            }).join('');
-            return `<div class="mb-2"><div class="text-[11px] font-bold text-purple-700 uppercase tracking-wide mb-0.5">${g.rubro}</div>${items}</div>`;
-        }).join('');
-        const ov = document.createElement('div');
-        ov.id = 'pvTicketOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
-        ov.innerHTML = `
-            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Corte de Carga · ${fecha} ${hora}</div>
-                    <div class="font-semibold text-base">${corte.totalPedidos || 0} pedido(s)</div>
-                    <div class="text-[11px] text-slate-300 mt-1 leading-snug"><span class="text-slate-400">Clientes:</span> ${clientesTxt}</div>
-                    <div class="text-[10px] text-slate-400 mt-0.5">Despachador: ${corte.despachadorNombre || '-'}</div>
-                </div>
-                <div class="overflow-y-auto p-4 flex-1">${prevRubros || '<p class="text-sm text-slate-400 text-center py-4">Sin productos</p>'}</div>
-                <div class="p-3 border-t border-slate-100 shrink-0 grid grid-cols-2 gap-2">
-                    <button id="pvCorteTicketImg" class="py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">80mm (térmica)</button>
-                    <button id="pvCorteTicketEpson" class="py-2.5 bg-blue-700 text-white rounded-lg font-bold text-sm hover:bg-blue-800 transition">Carta (tinta/Epson)</button>
-                    <button id="pvCorteTicketCerrar" class="col-span-2 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
-                </div>
-            </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        document.getElementById('pvCorteTicketCerrar').addEventListener('click', () => ov.remove());
-        document.getElementById('pvCorteTicketEpson').addEventListener('click', () => generarTicketCorteEpson(corte));
-        document.getElementById('pvCorteTicketImg').addEventListener('click', () => {
-            // Ticket 80mm OCULTO (768px) solo para capturarlo como imagen (no llena la pantalla)
-            document.getElementById('pvCorte80Holder')?.remove();
-            const holder = document.createElement('div');
-            holder.id = 'pvCorte80Holder';
-            holder.style.cssText = 'position:fixed;left:-10000px;top:0;z-index:-1;';
-            holder.innerHTML = `
-                <div id="pvCorte80Cap" class="bg-white text-black p-4 font-bold" style="width:768px;font-family:'Courier New',Courier,monospace;">
-                    <div style="text-align:center;">
-                        <div style="font-size:40px;font-weight:800;">CORTE DE CARGA</div>
-                        <div style="font-size:30px;">DISTRIBUIDORA CASTILLO YAÑEZ</div>
-                        <div style="font-size:22px;">(documento interno - no es factura)</div>
-                    </div>
-                    <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                        <div>PEDIDOS: ${corte.totalPedidos} &middot; CLIENTES: ${(corte.clientes || []).length}</div>
-                        <div>DESPACHADOR: ${corte.despachadorNombre || '-'}</div>
-                        <div>FECHA: ${fecha} ${hora}</div>
-                        <div style="margin-top:8px;">CLIENTES: ${(corte.clientes || []).join(', ') || '-'}</div>
-                    </div>
-                    <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
-                        <thead><tr>
-                            <th style="padding:4px;text-align:center;border-bottom:3px solid #000;width:70px;">OK</th>
-                            <th style="padding:4px;text-align:left;border-bottom:3px solid #000;">PRODUCTO</th>
-                            <th style="padding:4px;text-align:right;border-bottom:3px solid #000;">TOTAL</th>
-                        </tr></thead>
-                        <tbody>${filas || '<tr><td colspan="3" style="padding:16px;text-align:center;font-size:26px;">Sin productos</td></tr>'}</tbody>
-                    </table>
-                    <div style="margin-top:20px;font-size:22px;text-align:center;">Total de productos a cargar en el camion.</div>
-                    <hr style="border:none;border-top:2px dashed #000;margin-top:16px;">
-                </div>`;
-            document.body.appendChild(holder);
-            _pvCapturarCompartir(document.getElementById('pvCorte80Cap'), 'Corte_de_Carga');
-            setTimeout(() => { document.getElementById('pvCorte80Holder')?.remove(); }, 6000);
-        });
-    }
+      const _faltanModE = prods.filter(p => {
+          if (!p.manejaModelos) return false;
+          const totU = p.totalUnidadesVendidas || 0;
+          const d = p.modelosDistribucion;
+          const sum = d ? Object.values(d).reduce((a, b) => a + (b || 0), 0) : 0;
+          return totU > 0 && (!d || sum !== totU);
+      });
+      if (_faltanModE.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanModE.map(p => p.presentacion).join('<br>• ')}`); return; }
 
-    // Impresión CARTA (Epson L1250 tinta/WiFi): documento estructurado, tabla por rubro
-    // con columna de total de unidades. Imprime vía diálogo del navegador (iframe oculto).
-    function generarTicketCorteEpson(corte) {
-        const fechaD = corte.fecha ? new Date(corte.fecha) : new Date();
-        const fecha = fechaD.toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
-        const hora = fechaD.toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
-        const grupos = _pvAgruparPorRubro(corte.consolidado || []);
-        const cuerpo = grupos.map(g => `
-            <div class="rubro">${g.rubro}</div>
-            <table>
-                <thead><tr>
-                    <th class="ok">OK</th><th>Producto</th><th>Marca</th>
-                    <th class="c">Cajas</th><th class="c">Paq</th><th class="c">Und</th><th class="c">Total Und</th>
-                </tr></thead>
-                <tbody>${g.items.map(c => {
-                    const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="mod">${Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · ')}</div>` : '';
-                    return `<tr>
-                        <td class="c">[ ]</td>
-                        <td>${(c.presentacion || '').toUpperCase()}${md}</td>
-                        <td>${c.marca || ''}</td>
-                        <td class="c">${c.totalCj || 0}</td>
-                        <td class="c">${c.totalPaq || 0}</td>
-                        <td class="c">${c.totalUnd || 0}</td>
-                        <td class="c"><b>${c.totalUnidades || 0}</b></td>
-                    </tr>`;
-                }).join('')}</tbody>
-            </table>`).join('');
-        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Corte de Carga</title>
-            <style>
-                @page { size: letter; margin: 12mm; }
-                * { box-sizing: border-box; }
-                body { font-family: Arial, Helvetica, sans-serif; color:#000; font-size:12px; margin:0; }
-                .hdr { text-align:center; margin-bottom:8px; }
-                .hdr h1 { font-size:20px; margin:0; letter-spacing:1px; }
-                .hdr .sub { font-size:13px; }
-                .hdr .fine { font-size:10px; color:#333; }
-                .meta { font-size:12px; margin:10px 0 14px; line-height:1.6; border:1px solid #000; padding:8px 10px; }
-                .meta b { display:inline-block; min-width:110px; }
-                .rubro { background:#e8e8e8; font-weight:bold; text-transform:uppercase; padding:5px 8px; margin-top:12px; border:1px solid #000; border-bottom:none; font-size:13px; }
-                table { width:100%; border-collapse:collapse; margin-bottom:2px; }
-                th, td { border:1px solid #444; padding:5px 6px; font-size:12px; vertical-align:top; }
-                th { background:#f2f2f2; text-align:left; }
-                .c { text-align:center; } .ok { width:34px; } .mod { font-size:10px; color:#333; margin-top:2px; }
-                .foot { margin-top:14px; font-size:11px; text-align:center; color:#333; }
-            </style></head><body>
-            <div class="hdr">
-                <h1>CORTE DE CARGA</h1>
-                <div class="sub">DISTRIBUIDORA CASTILLO YAÑEZ</div>
-                <div class="fine">(documento interno - no es factura)</div>
-            </div>
-            <div class="meta">
-                <div><b>Pedidos:</b> ${corte.totalPedidos} &nbsp;·&nbsp; <b style="min-width:0">Clientes:</b> ${(corte.clientes || []).length}</div>
-                <div><b>Despachador:</b> ${corte.despachadorNombre || '-'}</div>
-                <div><b>Fecha:</b> ${fecha} ${hora}</div>
-                <div><b>Clientes:</b> ${(corte.clientes || []).join(', ') || '-'}</div>
-            </div>
-            ${cuerpo || '<p style="text-align:center;">Sin productos</p>'}
-            <div class="foot">Total de productos a cargar en el camión.</div>
-            </body></html>`;
-        // Abrir en una pestaña/ventana nueva (página limpia) para imprimir correctamente
-        // en la Epson vía el diálogo del navegador / Epson Smart Panel.
-        const w = window.open('', '_blank');
-        if (!w) {
-            if (_showModal) _showModal('Permite ventanas', 'Tu navegador bloqueó la ventana de impresión. Habilita las <strong>ventanas emergentes</strong> para este sitio y vuelve a intentar.');
-            return;
-        }
-        w.document.open(); w.document.write(html); w.document.close();
-        w.onload = () => { try { w.focus(); w.print(); } catch (e) { console.warn('print:', e); } };
-        setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* segundo intento de imprimir; el primero ya avisó */ } }, 700);
-    }
+      // LEER EL SELECTOR EN LA VISTA DE EDICIÓN
+      const editTipoOperacionSelect = document.getElementById('editTipoOperacion');
+      const nuevoTipoOperacion = editTipoOperacionSelect ? editTipoOperacionSelect.value : (_originalVentaForEdit.tipoOperacion || 'venta');
 
-    // ── Historial de cortes (Reportes) ──────────────────────────
+      _showModal('Confirmar Cambios', '¿Guardar cambios? Stock y saldos se ajustarán.', async () => {
+          _showModal('Progreso', 'Guardando y ajustando...');
+          try {
+                const ventaRef = _doc(_db, `artifacts/${_appId}/users/${_userId}/ventas`, _originalVentaForEdit.id);
+                const clientRef = _doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, _originalVentaForEdit.clienteId);
+
+                if (!_runTransaction) throw new Error("Dependencia crítica 'runTransaction' no disponible.");
+
+                await _runTransaction(_db, async (transaction) => {
+                    const origProds = new Map((_originalVentaForEdit.productos||[]).map(p=>[p.id,p]));
+                    const newProds = new Map(Object.values(_ventaActual.productos).map(p=>[p.id,p]));
+                    const allPIds = new Set([...origProds.keys(),...newProds.keys()]);
+                    const clientDoc = await transaction.get(clientRef);
+                    
+                    const invRefs = [];
+                    allPIds.forEach(id => { invRefs.push({ id: id, ref: _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, id) }); });
+                    const invDocs = await Promise.all(invRefs.map(item => transaction.get(item.ref)));
+                    const invMap = new Map();
+                    invDocs.forEach((doc, i) => { if (doc.exists()) invMap.set(invRefs[i].id, doc); });
+
+                    const vaciosAdj = {}; TIPOS_VACIO.forEach(t=>vaciosAdj[t]=0);
+                    
+                    for (const pId of allPIds) {
+                          const origP = origProds.get(pId);
+                          const newP = newProds.get(pId);
+                          const origU = origP ? (origP.totalUnidadesVendidas||0) : 0;
+                          const newU = newP ? (newP.totalUnidadesVendidas||0) : 0;
+                          const deltaU = origU - newU; 
+                        
+                          const invDoc = invMap.get(pId);
+                        
+                          if (!invDoc) { 
+                              if (deltaU < 0) throw new Error(`Producto ${pId} no existe, imposible vender más.`); 
+                              if (deltaU > 0) {
+                                  const ref = invRefs.find(r=>r.id===pId).ref;
+                                  transaction.set(ref, { 
+                                      cantidadUnidades: deltaU,
+                                      presentacion: origP.presentacion || 'Restaurado (Edit)',
+                                      rubro: origP.rubro || 'Varios'
+                                  }, { merge: true });
+                                  continue;
+                              }
+                          }
+                        
+                          if (invDoc) {
+                              const pData = invDoc.data();
+                              const _emUpd = {};
+                              if (deltaU !== 0) {
+                                  const currentStock = pData.cantidadUnidades || 0;
+                                  if ((currentStock + deltaU) < 0) throw new Error(`Stock insuficiente: ${pData.presentacion}`);
+                                  _emUpd.cantidadUnidades = currentStock + deltaU;
+                              }
+                              // Modelos (orientativo): ajustar por diferencia origDist - newDist
+                              const _oD = (origP && origP.modelosDistribucion) || {};
+                              const _nD = (newP && newP.modelosDistribucion) || {};
+                              const _cl = new Set([...Object.keys(_oD), ...Object.keys(_nD)]);
+                              if (_cl.size) {
+                                  const _nm = { ...(pData.modelosStock || {}) };
+                                  _cl.forEach(m => { _nm[m] = Math.max(0, (_nm[m] || 0) + (_oD[m] || 0) - (_nD[m] || 0)); });
+                                  _emUpd.modelosStock = _nm;
+                              }
+                              if (Object.keys(_emUpd).length) transaction.update(invRefs.find(r=>r.id===pId).ref, _emUpd);
+
+                              if (pData.manejaVacios && pData.tipoVacio) {
+                                  const tV = pData.tipoVacio;
+                                  const deltaCj = (newP?.cantCj || 0) - (origP?.cantidadVendida?.cj || 0); 
+                                  if (vaciosAdj.hasOwnProperty(tV)) vaciosAdj[tV] += deltaCj;
+                              }
+                          }
+                    }
+
+                    const origVac = _originalVentaForEdit.vaciosDevueltosPorTipo || {};
+                    const newVac = _ventaActual.vaciosDevueltosPorTipo || {};
+                    TIPOS_VACIO.forEach(t => { if (vaciosAdj.hasOwnProperty(t)) vaciosAdj[t] -= ((newVac[t] || 0) - (origVac[t] || 0)); });
+
+                    if (clientDoc.exists() && Object.values(vaciosAdj).some(a => a !== 0)) {
+                        const sVac = clientDoc.data().saldoVacios || {};
+                        for (const tV in vaciosAdj) if (vaciosAdj[tV] !== 0) sVac[tV] = (sVac[tV] || 0) + vaciosAdj[tV];
+                        transaction.update(clientRef, { saldoVacios: sVac }); window.invalidarClientes?.();
+                    }
+
+                    let nTotal = 0;
+                    const nItems = Object.values(_ventaActual.productos).filter(p => p.totalUnidadesVendidas > 0).map(p => {
+                        const pr = p.precios || { und: p.precioPorUnidad || 0 };
+                        nTotal += (pr.cj || 0) * (p.cantCj || 0) + (pr.paq || 0) * (p.cantPaq || 0) + (pr.und || 0) * (p.cantUnd || 0);
+                        return {
+                            id: p.id, presentacion: p.presentacion, rubro: p.rubro, marca: p.marca, segmento: p.segmento,
+                            precios: p.precios, ventaPor: p.ventaPor, unidadesPorPaquete: p.unidadesPorPaquete, unidadesPorCaja: p.unidadesPorCaja,
+                            cantidadVendida: { cj: p.cantCj || 0, paq: p.cantPaq || 0, und: p.cantUnd || 0 },
+                            totalUnidadesVendidas: (p.cantCj||0)*(p.unidadesPorCaja||1) + (p.cantPaq||0)*(p.unidadesPorPaquete||1) + (p.cantUnd||0), 
+                            iva: p.iva ?? 0, manejaVacios: p.manejaVacios || false, tipoVacio: p.tipoVacio || null,
+                            descuentoAC: p._acDescuento || null, preciosOriginales: p._acPreciosOriginales || null
+                        };
+                    });
+                    
+                    transaction.update(ventaRef, { 
+                        productos: nItems, 
+                        total: nTotal, 
+                        vaciosDevueltosPorTipo: _ventaActual.vaciosDevueltosPorTipo, 
+                        fechaModificacion: new Date(),
+                        tipoOperacion: nuevoTipoOperacion 
+                    });
+              });
+              
+              const index = _ventasGlobal.findIndex(v => v.id === _originalVentaForEdit.id);
+                if(index !== -1) {
+                    _ventasGlobal[index].tipoOperacion = nuevoTipoOperacion;
+              }
+
+              _originalVentaForEdit=null; 
+              _showModal('Éxito','Venta actualizada.', showVentasActualesView);
+
+          } catch (error) { console.error("Error edit:", error); _showModal('Error', `Error: ${error.message}`); }
+      }, 'Sí, Guardar', null, true);
+  }
+
+  window.ventasModule = { toggleMoneda, handleQuantityChange,
+        handleTipoVacioChange, showPastSaleOptions, editVenta, deleteVenta, invalidateCache: () => { } };
 })();
