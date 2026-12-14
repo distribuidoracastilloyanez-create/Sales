@@ -43,6 +43,9 @@
     let _pestana = 'generar';
     let _busqueda = '';
     let _minDias = 15;             // filtro de la lista: más de X días de atraso
+    let _orden = 'monto';          // 'monto' | 'fecha' | 'vendedor' | 'ruta'
+    let _usuarios = [];            // para saber el vendedor de cada ruta
+    let _ultimaLista = [];         // lo que se ve en pantalla (para compartir)
     let _clienteSel = null;        // clave del cliente elegido
     let _historialCliente = null;
 
@@ -248,6 +251,10 @@ ${FIRMAS}` },
             (window.getTasaHoyBCV ? window.getTasaHoyBCV().catch(() => null) : Promise.resolve(null)),
             (window.cxcModule && window.cxcModule.obtenerClientesCXC ? window.cxcModule.obtenerClientesCXC() : Promise.resolve([]))
         ]);
+        try {
+            const us = window.getUsuariosSnapshot ? await window.getUsuariosSnapshot() : await _getDocs(_collection(_db, 'users'));
+            _usuarios = us && us.docs ? us.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+        } catch (e) { console.warn('Gestión CXC: usuarios no disponibles.', e); _usuarios = []; }
         _cfg = { ...CONFIG_DEFECTO, ...((snapCfg && snapCfg.exists()) ? snapCfg.data() : {}) };
         const guardadas = (snapPl && snapPl.exists() && snapPl.data().lista) || {};
         _plantillas = {};
@@ -307,7 +314,13 @@ ${FIRMAS}` },
             const vencidas = abiertas.filter(a => a.dias > 0);
             const vencido = vencidas.reduce((s, a) => s + a.monto, 0);
             const maxDias = vencidas.length ? Math.max(...vencidas.map(a => a.dias)) : 0;
-            return { clave, cxc: c, deuda, plazo, abiertas, vencidas, vencido, maxDias, app: _clienteApp(c) };
+            const app = _clienteApp(c);
+            const ruta = (app && app.ruta) ? String(app.ruta).trim() : '';
+            const vendedor = ruta ? _usuarios
+                .filter(u => (u.role === 'user' || u.role === 'vendedor') && String(u.zonaPreventa || '').trim() === ruta)
+                .map(u => [u.nombre, u.apellido].filter(Boolean).join(' ')).filter(Boolean).join(' / ') : '';
+            const venceDesde = vencidas.length ? vencidas[0].vence : null;
+            return { clave, cxc: c, deuda, plazo, abiertas, vencidas, vencido, maxDias, app, ruta, vendedor, venceDesde };
         });
     }
 
@@ -419,10 +432,17 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         cuerpo.innerHTML = `
             <input id="gcxBuscar" type="search" value="${_esc(_busqueda)}" placeholder="Buscar cliente..." autocomplete="off"
                 class="w-full text-base border border-gray-300 rounded-lg px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-300">
-            <div class="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1">
-                <span class="text-[11px] font-semibold text-gray-500 shrink-0">Atraso:</span>
-                ${[[7, 'Más de 7 días'], [15, 'Más de 15 días'], [21, 'Más de 21 días'], [30, 'Más de 1 mes']].map(([n, t]) => `
-                    <button onclick="window.gestionCXC.filtroDias(${n})" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${_minDias === n ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-gray-600 border-gray-300'}">${t}</button>`).join('')}
+            <div class="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                <label class="block min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Atraso</span>
+                    <select onchange="window.gestionCXC.filtroDias(Number(this.value))" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
+                        ${[[7, 'Más de 7 días'], [15, 'Más de 15 días'], [21, 'Más de 21 días'], [30, 'Más de 1 mes']].map(([n, t]) => `<option value="${n}" ${_minDias === n ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select></label>
+                <label class="block min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Ordenar por</span>
+                    <select onchange="window.gestionCXC.ordenar(this.value)" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
+                        ${[['monto', 'Monto vencido'], ['fecha', 'Fecha de vencimiento'], ['vendedor', 'Vendedor'], ['ruta', 'Ruta']].map(([k, t]) => `<option value="${k}" ${_orden === k ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select></label>
+                <button onclick="window.gestionCXC.compartirLista()" title="Compartir la lista por WhatsApp" class="h-[38px] px-3 rounded-lg text-sm font-bold text-white bg-emerald-600 active:bg-emerald-700 flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.12-.27-.2-.57-.35zM12.05 21.5a9.4 9.4 0 01-4.79-1.31l-.34-.2-3.56.93.95-3.47-.22-.36a9.4 9.4 0 01-1.44-5.01c0-5.2 4.23-9.43 9.43-9.43 2.52 0 4.89.98 6.67 2.76a9.36 9.36 0 012.76 6.67c0 5.2-4.23 9.43-9.43 9.43zm8.02-17.45A11.27 11.27 0 0012.05.75C5.8.75.72 5.83.72 12.08c0 2 .52 3.95 1.51 5.67L.63 23.25l5.63-1.48a11.3 11.3 0 005.78 1.47c6.25 0 11.33-5.08 11.33-11.33 0-3.03-1.18-5.87-3.31-8.01z"/></svg><span class="hidden sm:inline">Compartir</span></button>
             </div>
             <p id="gcxNota" class="text-[11px] text-gray-500 mt-1 mb-1 px-1"></p>
             <div id="gcxLista" class="space-y-1.5"></div>`;
@@ -431,32 +451,141 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         _pintarLista();
     }
 
+    const _ORDEN_TXT = { monto: 'de mayor a menor monto vencido', fecha: 'del vencimiento más antiguo al más reciente', vendedor: 'agrupados por vendedor', ruta: 'agrupados por ruta' };
+    const _textoAtraso = () => _minDias === 30 ? '1 mes' : `${_minDias} días`;
+    const _grupoDe = (a) => _orden === 'vendedor' ? (a.vendedor || 'Sin vendedor asignado') : (a.ruta || 'Sin ruta');
+    const _compNombre = (x, y) => x.localeCompare(y, 'es', { numeric: true, sensitivity: 'base' });
+    const _esSin = (g) => /^Sin /.test(g);
+
+    function _listaActual() {
+        const b = _norm(_busqueda);
+        const l = _analisis.filter(a => b ? (_norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b)) : (a.vencido >= 1 && a.maxDias > _minDias));
+        const porMonto = (x, y) => (y.vencido - x.vencido) || (y.deuda - x.deuda);
+        const porFecha = (x, y) => (y.maxDias - x.maxDias) || porMonto(x, y);
+        if (_orden === 'fecha') l.sort(porFecha);
+        else if (_orden === 'vendedor' || _orden === 'ruta') {
+            l.sort((x, y) => {
+                const gx = _grupoDe(x), gy = _grupoDe(y);
+                if (gx !== gy) return (_esSin(gx) - _esSin(gy)) || _compNombre(gx, gy);
+                return porMonto(x, y);
+            });
+        } else l.sort(porMonto);
+        return l;
+    }
+
+    function _tarjetaCliente(a) {
+        const propia = _datosClientes.get(a.clave) && _datosClientes.get(a.clave).plantillas && Object.keys(_datosClientes.get(a.clave).plantillas).length;
+        const extra = [];
+        if (_orden !== 'ruta' && a.ruta) extra.push(_esc(a.ruta));
+        if (_orden !== 'vendedor' && a.vendedor) extra.push(_esc(a.vendedor));
+        return `
+            <button onclick="window.gestionCXC.elegir('${_esc(a.clave)}')" class="w-full text-left bg-white border border-gray-200 rounded-lg px-3 py-2.5 active:bg-gray-50 hover:border-[#16305C] transition">
+                <div class="flex items-baseline justify-between gap-2">
+                    <p class="font-semibold text-gray-900 text-sm truncate min-w-0">${_esc(a.cxc.name)}</p>
+                    <p class="font-bold tabular-nums shrink-0 ${a.vencido > 0 ? 'text-red-700' : 'text-gray-800'}">$${_fmtUSD(a.deuda)}</p>
+                </div>
+                <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <p class="text-[11px] text-gray-500 truncate min-w-0">${_esc(a.cxc.personName || '')}${extra.length ? ' · ' + extra.join(' · ') : ''}${propia ? ' · <span class="text-indigo-700 font-semibold">plantilla propia</span>' : ''}</p>
+                    <p class="text-[11px] shrink-0 ${a.maxDias > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'}">${a.deuda <= 0.009 ? 'Sin deuda' : (a.maxDias > 0 ? `vencido $${_fmtUSD(a.vencido)} · ${a.maxDias} d · desde ${_fmtFecha(a.venceDesde).slice(0, 5)}` : 'Al día')}</p>
+                </div>
+            </button>`;
+    }
+
     function _pintarLista() {
         const cont = document.getElementById('gcxLista');
         if (!cont) return;
         const b = _norm(_busqueda);
-        let l = _analisis.filter(a => b ? (_norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b)) : (a.vencido >= 1 && a.maxDias > _minDias));
-        l.sort((x, y) => (y.vencido - x.vencido) || (y.deuda - x.deuda));
+        const l = _listaActual();
+        _ultimaLista = l;
         const nota = document.getElementById('gcxNota');
+        const totalVencido = l.reduce((s, a) => s + a.vencido, 0);
         if (nota) nota.textContent = b
             ? 'Búsqueda en todos los clientes del CXC, sin importar el atraso.'
-            : `${l.length} cliente${l.length === 1 ? '' : 's'} con facturas de más de ${_minDias === 30 ? '1 mes' : _minDias + ' días'} de atraso, de mayor a menor monto vencido.`;
-        const total = l.length;
-        l = l.slice(0, 80);
-        cont.innerHTML = l.map(a => `
-            <button onclick="window.gestionCXC.elegir('${_esc(a.clave)}')" class="w-full text-left bg-white border border-gray-200 rounded-lg px-3 py-2.5 active:bg-gray-50 hover:border-[#16305C] transition">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <p class="font-semibold text-gray-900 text-sm truncate">${_esc(a.cxc.name)}</p>
-                        <p class="text-[11px] text-gray-500 truncate">${_esc(a.cxc.personName || '')}${_datosClientes.get(a.clave) && _datosClientes.get(a.clave).plantillas && Object.keys(_datosClientes.get(a.clave).plantillas).length ? ' · <span class="text-indigo-700 font-semibold">plantilla propia</span>' : ''}</p>
-                    </div>
-                    <div class="text-right shrink-0">
-                        <p class="font-bold tabular-nums ${a.vencido > 0 ? 'text-red-700' : 'text-gray-800'}">$${_fmtUSD(a.deuda)}</p>
-                        <p class="text-[10px] ${a.maxDias > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'}">${a.deuda <= 0.009 ? 'Sin deuda' : (a.maxDias > 0 ? `vencido $${_fmtUSD(a.vencido)} · ${a.maxDias} d` : 'Al día')}</p>
-                    </div>
-                </div>
-            </button>`).join('') + (total > l.length ? `<p class="text-center text-[11px] text-gray-400 py-2">${total - l.length} más… use el buscador</p>` : '')
-            || `<p class="p-4 text-center text-sm text-gray-500">${b ? 'Sin coincidencias.' : 'Ningún cliente con ese atraso.'}</p>`;
+            : `${l.length} cliente${l.length === 1 ? '' : 's'} con más de ${_textoAtraso()} de atraso · vencido $${_fmtUSD(totalVencido)} · ${_ORDEN_TXT[_orden]}.`;
+        if (!l.length) { cont.innerHTML = `<p class="p-4 text-center text-sm text-gray-500">${b ? 'Sin coincidencias.' : 'Ningún cliente con ese atraso.'}</p>`; return; }
+
+        if (_orden === 'vendedor' || _orden === 'ruta') {
+            const grupos = [];
+            l.forEach(a => { const g = _grupoDe(a); let G = grupos[grupos.length - 1]; if (!G || G.nombre !== g) { G = { nombre: g, items: [] }; grupos.push(G); } G.items.push(a); });
+            cont.innerHTML = grupos.map((G, gi) => {
+                const v = G.items.reduce((s, a) => s + a.vencido, 0);
+                const sub = _orden === 'ruta' ? [...new Set(G.items.map(a => a.vendedor).filter(Boolean))].join(' / ') : [...new Set(G.items.map(a => a.ruta).filter(Boolean))].join(', ');
+                return `
+                    <div class="pt-2">
+                        <div class="flex items-center gap-2 px-1 pb-1.5 border-b-2 border-[#16305C]">
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm font-bold text-[#16305C] truncate">${_esc(G.nombre)}</p>
+                                <p class="text-[11px] text-gray-500 truncate">${G.items.length} cliente${G.items.length === 1 ? '' : 's'} · vencido $${_fmtUSD(v)}${sub ? ' · ' + _esc(sub) : ''}</p>
+                            </div>
+                            <button onclick="window.gestionCXC.compartirLista(${gi})" title="Compartir solo este grupo por WhatsApp" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold text-emerald-700 border border-emerald-600">Compartir</button>
+                        </div>
+                        <div class="space-y-1.5 mt-1.5">${G.items.map(_tarjetaCliente).join('')}</div>
+                    </div>`;
+            }).join('');
+            _ultimaLista.grupos = grupos;
+            return;
+        }
+        const max = 150;
+        cont.innerHTML = l.slice(0, max).map(_tarjetaCliente).join('')
+            + (l.length > max ? `<p class="text-center text-[11px] text-gray-400 py-2">${l.length - max} más… use el buscador (al compartir se envía la lista completa)</p>` : '');
+    }
+
+    // ── Compartir la lista por WhatsApp ──
+    // En el teléfono abre el menú de compartir (WhatsApp, Telegram, correo…);
+    // en la computadora abre WhatsApp Web con el texto escrito.
+    function _textoLista(items, titulo) {
+        const fechaCXC = _infoCXC.fechaArchivo ? new Date(_infoCXC.fechaArchivo) : _infoCXC.actualizado;
+        const b = _norm(_busqueda);
+        const lin = [];
+        lin.push(`*${_cfg.empresa || 'Clientes'} – Cuentas vencidas*`);
+        lin.push(b ? `Búsqueda: "${_busqueda.trim()}"` : `Clientes con más de ${_textoAtraso()} de atraso`);
+        if (titulo) lin.push(`*${titulo}*`);
+        lin.push(`CXC del ${_fmtFecha(fechaCXC)} · Generado el ${_fmtFecha(new Date())}`);
+        lin.push('');
+        const fila = (a, n) => `${n}. ${a.cxc.name} – vencido $${_fmtUSD(a.vencido)} · ${a.maxDias} d (desde ${_fmtFecha(a.venceDesde)})${a.deuda - a.vencido > 0.009 ? ` · deuda $${_fmtUSD(a.deuda)}` : ''}`;
+        if (!titulo && (_orden === 'vendedor' || _orden === 'ruta') && _ultimaLista.grupos) {
+            _ultimaLista.grupos.forEach(G => {
+                const v = G.items.reduce((s, a) => s + a.vencido, 0);
+                lin.push(`*${G.nombre}* – ${G.items.length} cliente${G.items.length === 1 ? '' : 's'} · $${_fmtUSD(v)}`);
+                G.items.forEach((a, i) => lin.push(fila(a, i + 1)));
+                lin.push('');
+            });
+        } else {
+            items.forEach((a, i) => lin.push(fila(a, i + 1)));
+            lin.push('');
+        }
+        const tv = items.reduce((s, a) => s + a.vencido, 0);
+        lin.push(`*Total: ${items.length} cliente${items.length === 1 ? '' : 's'} · vencido $${_fmtUSD(tv)}*`);
+        return lin.join('\n');
+    }
+
+    async function compartirLista(indiceGrupo) {
+        let items = _ultimaLista, titulo = '';
+        if (typeof indiceGrupo === 'number' && _ultimaLista.grupos && _ultimaLista.grupos[indiceGrupo]) {
+            const G = _ultimaLista.grupos[indiceGrupo];
+            items = G.items;
+            titulo = `${_orden === 'ruta' ? 'Ruta' : 'Vendedor'}: ${G.nombre}`;
+        }
+        if (!items.length) { _showModal('Nada que compartir', 'La lista está vacía.'); return; }
+        const texto = _textoLista(items, titulo);
+        const movil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        if (movil && navigator.share) {
+            try { await navigator.share({ text: texto }); return; }
+            catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        // Computadora (o si el menú de compartir falla): WhatsApp con el texto escrito.
+        // Si la lista es muy larga para un enlace, se copia y se abre WhatsApp vacío.
+        if (encodeURIComponent(texto).length < 7000) {
+            window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank');
+            return;
+        }
+        let copiado = false;
+        try { await navigator.clipboard.writeText(texto); copiado = true; } catch (e) { copiado = false; }
+        _showModal('Lista muy larga',
+            copiado
+                ? `La lista (${items.length} clientes) se copió. Se abrirá WhatsApp: elija el chat y pegue el texto.`
+                : `<p class="text-sm mb-2">Copie el texto y péguelo en WhatsApp:</p><textarea readonly class="w-full h-48 text-xs border rounded p-2">${_esc(texto)}</textarea>`,
+            copiado ? () => window.open('https://wa.me/', '_blank') : null, 'Abrir WhatsApp');
     }
 
     // ── Cliente elegido: resumen, datos legales y documentos ──
@@ -931,6 +1060,8 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
     window.gestionCXC = {
         pestana: (p) => { _pestana = p; _render(); },
         filtroDias: (n) => { _minDias = n; _renderLista(); },
+        ordenar: (k) => { _orden = k; _renderLista(); },
+        compartirLista,
         elegir, volverLista: () => { _clienteSel = null; _render(); },
         guardarCliente, generar, imprimir, cerrarEditor: () => cerrarEditor(false),
         formato, fila, insertarVariable,
