@@ -2,7 +2,7 @@
 
 (function() {
     // Variables locales del módulo que se inicializarán desde index.html
-    let _db, _userId, _userRole, _appId, _mainContent, _floatingControls, _activeListeners;
+    let _db, _storage, _userId, _userRole, _appId, _mainContent, _floatingControls, _activeListeners;
     let _showMainMenu, _showModal, _showAddItemModal, _populateDropdown;
     let _collection, _onSnapshot, _doc, _addDoc, _setDoc, _deleteDoc, _getDoc, _getDocs, _query, _where, _writeBatch, _runTransaction, _limit; 
 
@@ -25,6 +25,7 @@
      */
     window.initClientes = function(dependencies) {
         _db = dependencies.db;
+        _storage = dependencies.storage;
         _userId = dependencies.userId;
         _userRole = dependencies.userRole;
         _appId = dependencies.appId; 
@@ -643,7 +644,7 @@
         _mainContent.innerHTML = `
             <div class="p-4 pt-8 w-full max-w-4xl mx-auto flex flex-col">
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden border-t-4 border-indigo-600">
-                    ${window.Comun.cabeceraCard('Agregar Cliente', 'Alta de un cliente nuevo', 'backToClientesBtn')}<form id="clienteForm" class="space-y-4 text-left">
+                    ${window.Comun.cabeceraCard('Agregar Cliente', 'Alta de un cliente nuevo', 'backToClientesBtn')}<form id="clienteForm" class="space-y-4 text-left" novalidate>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <label for="sector" class="block text-gray-700 font-medium mb-2">Sector / Zona <span class="text-red-500">*</span></label>
@@ -652,9 +653,9 @@
                                     <button type="button" id="addSectorBtn" class="px-4 py-2 bg-gray-400 text-white font-bold rounded-lg hover:bg-gray-500 transition">+</button>
                                 </div>
                                 <div class="mt-2">
-                                    <label for="ruta" class="block text-gray-700 font-medium mb-1 text-sm">Ruta de reparto:</label>
+                                    <label for="ruta" class="block text-gray-700 font-medium mb-1 text-sm">Ruta de reparto: <span class="text-red-500">*</span></label>
                                     <select id="ruta" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                                        <option value="">— Sin ruta —</option>
+                                        <option value="">— Seleccione la ruta —</option>
                                         ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}">${r}</option>`).join('')}
                                     </select>
                                 </div>
@@ -662,7 +663,7 @@
 
                             <div class="grid grid-cols-3 gap-2">
                                 <div class="col-span-1">
-                                    <label for="tipoDoc" class="block text-gray-700 font-medium mb-2">Doc:</label>
+                                    <label for="tipoDoc" class="block text-gray-700 font-medium mb-2">Doc: <span class="text-red-500">*</span></label>
                                     <select id="tipoDoc" class="w-full px-2 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
                                         <option value="V">V (Cédula)</option>
                                         <option value="J">J (Jurídico)</option>
@@ -671,7 +672,7 @@
                                     </select>
                                 </div>
                                 <div class="col-span-2">
-                                    <label for="numDoc" class="block text-gray-700 font-medium mb-2">Número:</label>
+                                    <label for="numDoc" class="block text-gray-700 font-medium mb-2">Número: <span class="text-red-500">*</span></label>
                                     <input type="text" inputmode="numeric" id="numDoc" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ej: 12345678" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
                                 </div>
                             </div>
@@ -683,15 +684,15 @@
                                 <input type="text" id="nombreComercial" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500" required>
                             </div>
                             <div>
-                                <label for="nombrePersonal" class="block text-gray-700 font-medium mb-2">Nombre Representante:</label>
-                                <input type="text" id="nombrePersonal" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
+                                <label for="nombrePersonal" class="block text-gray-700 font-medium mb-2">Nombre y Apellido del Representante: <span class="text-red-500">*</span></label>
+                                <input type="text" id="nombrePersonal" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ej: María Pérez">
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
                             <div>
-                                <label for="telefono" class="block text-gray-700 font-medium mb-2">Teléfono:</label>
-                                <input type="tel" id="telefono" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500">
+                                <label for="telefono" class="block text-gray-700 font-medium mb-2">Teléfono: <span class="text-red-500">*</span></label>
+                                <input type="tel" id="telefono" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ej: 0414-1234567">
                             </div>
                             <div>
                                 <label for="codigoCEP" class="block text-gray-700 font-medium mb-2">Código CEP:</label>
@@ -704,7 +705,7 @@
                                 </div>
                             </div>
                             <div>
-                                <label for="coordenadas" class="block text-gray-700 font-medium mb-2">Coordenadas:</label>
+                                <label for="coordenadas" class="block text-gray-700 font-medium mb-2">Coordenadas: <span class="text-red-500">*</span></label>
                                 <div class="flex items-center space-x-2">
                                     <input type="text" id="coordenadas" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-sm" placeholder="Ej: 8.29, -71.98">
                                     <button type="button" id="getCoordsBtn" class="px-4 py-2 bg-blue-500 text-white font-bold rounded-lg hover:bg-blue-600 transition">GPS</button>
@@ -713,8 +714,15 @@
                         </div>
                         
                         <div class="mt-4">
-                            <label for="correo" class="block text-gray-700 font-medium mb-2">Correo Electrónico:</label>
+                            <label for="correo" class="block text-gray-700 font-medium mb-2">Correo Electrónico: <span class="text-red-500">*</span></label>
                             <input type="email" id="correo" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ej: cliente@correo.com">
+                        </div>
+
+                        <div class="mt-4 p-4 rounded-lg border-2 border-dashed border-indigo-200 bg-indigo-50/40">
+                            <label class="block text-gray-700 font-medium mb-1">Foto del documento (cédula o RIF): <span class="text-red-500">*</span></label>
+                            <p class="text-xs text-gray-500 mb-2">Tome la foto o elija una imagen o PDF. Se guarda en <b>Archivos &gt; Documentos</b> del cliente.</p>
+                            <input type="file" id="fotoDocumento" accept="image/*,.pdf,application/pdf" class="block w-full text-sm text-gray-700 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-bold">
+                            <div id="fotoDocumentoPrevia" class="mt-2 hidden"></div>
                         </div>
 
                         <div class="mt-4">
@@ -757,6 +765,68 @@
         document.getElementById('backToClientesBtn').addEventListener('click', showClientesSubMenu);
         document.getElementById('addSectorBtn').addEventListener('click', () => _showAddItemModal(SECTORES_COLLECTION_PATH, 'Sector', 'sector')); 
         document.getElementById('getCoordsBtn').addEventListener('click', () => getCurrentCoordinates('coordenadas'));
+        document.getElementById('fotoDocumento').addEventListener('change', _mostrarPreviaDocumento);
+    }
+
+    // ── Foto del documento al crear el cliente ──────────────────────────────
+    function _mostrarPreviaDocumento() {
+        const input = document.getElementById('fotoDocumento');
+        const cont = document.getElementById('fotoDocumentoPrevia');
+        if (!input || !cont) return;
+        const f = input.files && input.files[0];
+        if (cont.dataset.url) { try { URL.revokeObjectURL(cont.dataset.url); } catch (e) { /* ya liberada */ } delete cont.dataset.url; }
+        if (!f) { cont.classList.add('hidden'); cont.innerHTML = ''; return; }
+        const kb = Math.round(f.size / 1024);
+        if (f.type.startsWith('image/')) {
+            const url = URL.createObjectURL(f);
+            cont.dataset.url = url;
+            cont.innerHTML = `<img src="${url}" alt="Documento" class="max-h-40 rounded border border-gray-300"><p class="text-xs text-gray-500 mt-1">${f.name} · ${kb} KB</p>`;
+        } else {
+            cont.innerHTML = `<p class="text-sm text-gray-700">📄 ${f.name} · ${kb} KB</p>`;
+        }
+        cont.classList.remove('hidden');
+    }
+
+    // Reduce fotos muy pesadas (las de la cámara pueden pasar de 5 MB) sin perder
+    // legibilidad: lado mayor hasta 2000 px, JPEG de buena calidad. Los PDF y las
+    // imágenes livianas se suben tal cual. Si algo falla, se sube el original.
+    async function _prepararArchivoDocumento(file) {
+        if (!file || !file.type.startsWith('image/') || file.size <= 1.5 * 1024 * 1024) return file;
+        try {
+            const url = URL.createObjectURL(file);
+            const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
+            const escala = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.naturalWidth * escala);
+            canvas.height = Math.round(img.naturalHeight * escala);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(url);
+            const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.85));
+            if (!blob || blob.size >= file.size) return file;
+            const nombre = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+            return new File([blob], nombre, { type: 'image/jpeg' });
+        } catch (e) {
+            console.warn('No se pudo reducir la foto del documento; se sube la original.', e);
+            return file;
+        }
+    }
+
+    // Campos obligatorios del alta de cliente. Devuelve la lista de lo que falta.
+    function _faltantesAltaCliente(d) {
+        const faltan = [];
+        const digitosTel = (d.telefono || '').replace(/\D/g, '');
+        if (digitosTel.length < 10 || digitosTel.length > 13) faltan.push('Teléfono válido (ej: 0414-1234567)');
+        if (!d.nombreComercial) faltan.push('Nombre comercial / Razón social');
+        const palabras = (d.nombrePersonal || '').split(/\s+/).filter(w => w.replace(/[^A-ZÁÉÍÓÚÑÜ]/gi, '').length >= 2);
+        if (palabras.length < 2) faltan.push('Nombre y apellido del representante');
+        if (!d.sector) faltan.push('Sector / Zona');
+        if (!d.ruta) faltan.push('Ruta de reparto');
+        if (!d.tipoDoc || !/^\d{6,10}$/.test(d.numDoc || '')) faltan.push('Documento: cédula o RIF (número de 6 a 10 dígitos)');
+        if (!_coordsValidas(d.coordenadas)) faltan.push('Coordenadas (use el botón GPS)');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.correo || '')) faltan.push('Correo electrónico válido');
+        if (!d.archivo) faltan.push('Foto del documento (cédula o RIF)');
+        else if (d.archivo.size > 10 * 1024 * 1024) faltan.push('Foto del documento de menos de 10 MB');
+        return faltan;
     }
 
     async function agregarCliente(e) {
@@ -776,16 +846,23 @@
         const datosAdicionales = form.datosAdicionales.value.trim(); 
         
         const aplicaRetencion = document.getElementById('aplicaRetencion').checked;
+        const inputFoto = document.getElementById('fotoDocumento');
+        const archivoDoc = inputFoto && inputFoto.files && inputFoto.files[0] ? inputFoto.files[0] : null;
 
-        if (!sector) {
-            _showModal('Error', 'Debes seleccionar o agregar un sector.');
-            form.sector.focus();
+        // Todos los datos son obligatorios (incluida la foto del documento)
+        const faltan = _faltantesAltaCliente({ telefono, nombreComercial, nombrePersonal, sector, ruta, tipoDoc, numDoc, coordenadas, correo, archivo: archivoDoc });
+        if (faltan.length) {
+            _showModal('Faltan datos obligatorios',
+                `<div class="text-left"><p class="text-sm mb-2">Para crear el cliente complete:</p>
+                 <ul class="text-sm bg-red-50 border border-red-200 rounded p-3">${faltan.map(x => `<li class="py-0.5">• ${x}</li>`).join('')}</ul></div>`);
             return;
         }
-        
-        if (!nombreComercial) {
-            _showModal('Error', 'El Nombre Comercial (Razón Social) es obligatorio.');
-            form.nombreComercial.focus();
+        if (!navigator.onLine) {
+            _showModal('Sin conexión', 'Para crear el cliente se necesita internet, porque la foto del documento se sube a la nube. Intente de nuevo cuando tenga conexión.');
+            return;
+        }
+        if (!_storage || !window.firebaseStorageFunctions) {
+            _showModal('Error', 'El servicio para subir archivos no está disponible. Recargue la aplicación e intente de nuevo.');
             return;
         }
 
@@ -849,11 +926,44 @@
                 aplicaRetencion: aplicaRetencion,
                 saldoVacios: saldoVaciosInicial 
             };
+            // Orden: 1) se reserva el código del cliente, 2) se sube la foto del
+            // documento, 3) se guarda el cliente, 4) se registra la foto en
+            // Archivos > Documentos (igual que si se subiera desde ese módulo).
+            // Si la foto no sube, no se crea el cliente.
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) { btn.disabled = true; btn.textContent = 'GUARDANDO...'; }
+            const avisar = (titulo, msg) => setTimeout(() => _showModal(titulo, msg), 80);
+            let clienteGuardado = false;
             try {
-                await _addDoc(_collection(_db, CLIENTES_COLLECTION_PATH), clienteData);
+                _showModal('Guardando...', 'Subiendo la foto del documento y guardando el cliente...');
+                const nuevoRef = _doc(_collection(_db, CLIENTES_COLLECTION_PATH));
+                const clienteId = nuevoRef.id;
+                const archivo = await _prepararArchivoDocumento(archivoDoc);
+                const ahoraMs = Date.now();
+                const storagePath = `clientes/${clienteId}/documentos/${ahoraMs}_0_${archivo.name}`;
+                const refObj = window.firebaseStorageFunctions.ref(_storage, storagePath);
+                await window.firebaseStorageFunctions.uploadBytes(refObj, archivo);
+                const url = await window.firebaseStorageFunctions.getDownloadURL(refObj);
+
+                await _setDoc(nuevoRef, clienteData);
+                clienteGuardado = true;
                 window.invalidarClientes?.();
-                _showModal('Éxito', 'Cliente agregado correctamente.');
+
+                await _addDoc(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/archivos_clientes`), {
+                    clienteId,
+                    categoria: 'documentos',
+                    fileName: archivo.name,
+                    storagePath,
+                    url,
+                    fechaCreacion: new Date(ahoraMs).toISOString(),
+                    subidoPor: _userId,
+                    origen: 'alta_cliente'
+                });
+
+                document.getElementById('modalContainer')?.classList.add('hidden');
+                avisar('Éxito', 'Cliente agregado correctamente. La foto del documento quedó en Archivos > Documentos.');
                 form.reset();
+                _mostrarPreviaDocumento();
                  _populateDropdown(SECTORES_COLLECTION_PATH, 'sector', 'Sector'); 
                 const cepNACheckbox = document.getElementById('cepNA');
                 if (cepNACheckbox) {
@@ -863,7 +973,16 @@
                 document.getElementById('aplicaRetencion').checked = false;
             } catch (error) {
                 console.error("Error al agregar cliente:", error);
-                _showModal('Error', 'Hubo un error al guardar el cliente.');
+                document.getElementById('modalContainer')?.classList.add('hidden');
+                if (clienteGuardado) {
+                    avisar('Cliente guardado con aviso', 'El cliente se guardó, pero la foto del documento no quedó registrada en Archivos. Súbala desde <b>Archivos &gt; Documentos</b> del cliente.');
+                    form.reset();
+                    _mostrarPreviaDocumento();
+                } else {
+                    avisar('Error', `No se pudo guardar el cliente${/storage|upload|network|red/i.test(String(error && (error.code || error.message))) ? ' porque la foto del documento no se pudo subir' : ''}. No se guardó nada; revise la conexión e intente de nuevo.`);
+                }
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = 'GUARDAR CLIENTE'; }
             }
         };
 
