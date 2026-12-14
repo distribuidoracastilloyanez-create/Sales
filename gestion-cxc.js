@@ -43,6 +43,10 @@
     let _pestana = 'generar';
     let _busqueda = '';
     let _minDias = 15;             // filtro de la lista: más de X días de atraso
+    let _modoAtraso = 'dias';      // 'dias' | 'mes' (de un mes hacia atrás) | 'rango' (entre dos fechas)
+    let _mesHasta = '';            // 'aaaa-mm' para el modo 'mes'
+    let _rangoDesde = '';          // 'aaaa-mm-dd' para el modo 'rango' (vacío = sin límite)
+    let _rangoHasta = '';
     let _orden = 'monto';          // 'monto' (mayor a menor) | 'fecha' (más antigua a más reciente)
     let _ruta = '';                // filtro ruta / vendedor: '' todas, '__sin' sin ruta, o el nombre de la ruta
     let _usuarios = [];            // para saber el vendedor de cada ruta
@@ -435,15 +439,18 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
                 class="w-full text-base border border-gray-300 rounded-lg px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-300">
             <div class="mt-2 grid grid-cols-2 gap-2">
                 <label class="block min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Atraso</span>
-                    <select onchange="window.gestionCXC.filtroDias(Number(this.value))" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
-                        ${[[7, 'Más de 7 días'], [15, 'Más de 15 días'], [21, 'Más de 21 días'], [30, 'Más de 1 mes']].map(([n, t]) => `<option value="${n}" ${_minDias === n ? 'selected' : ''}>${t}</option>`).join('')}
+                    <select onchange="window.gestionCXC.filtroAtraso(this.value)" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
+                        ${[[7, 'Más de 7 días'], [15, 'Más de 15 días'], [21, 'Más de 21 días'], [30, 'Más de 1 mes']].map(([n, t]) => `<option value="${n}" ${_modoAtraso === 'dias' && _minDias === n ? 'selected' : ''}>${t}</option>`).join('')}
+                        <option value="mes" ${_modoAtraso === 'mes' ? 'selected' : ''}>Desde un mes hacia atrás…</option>
+                        <option value="rango" ${_modoAtraso === 'rango' ? 'selected' : ''}>Rango de fechas…</option>
                     </select></label>
                 <label class="block min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Ordenar</span>
                     <select onchange="window.gestionCXC.ordenar(this.value)" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
-                        <option value="monto" ${_orden === 'monto' ? 'selected' : ''}>Mayor monto primero</option>
-                        <option value="fecha" ${_orden === 'fecha' ? 'selected' : ''}>Más antigua primero</option>
+                        <option value="monto" ${_orden === 'monto' ? 'selected' : ''}>Mayor monto</option>
+                        <option value="fecha" ${_orden === 'fecha' ? 'selected' : ''}>Más antigua</option>
                     </select></label>
             </div>
+            <div id="gcxFechas"></div>
             <div class="mt-2 flex gap-2 items-end">
                 <label class="block flex-1 min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Ruta / vendedor</span>
                     <select onchange="window.gestionCXC.filtroRuta(this.value)" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
@@ -456,11 +463,85 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
             <div id="gcxLista" class="space-y-1.5"></div>`;
         const inp = document.getElementById('gcxBuscar');
         inp.addEventListener('input', () => { _busqueda = inp.value; _pintarLista(); });
+        _pintarFechas();
         _pintarLista();
+    }
+
+    // ── Filtro por fechas de factura ──
+    // 'mes'  : facturas vencidas emitidas en el mes elegido o antes.
+    // 'rango': facturas vencidas emitidas entre dos fechas.
+    // En ambos casos el monto vencido y los días de cada cliente cuentan solo esas facturas.
+    const _mesDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const _nombreMesClave = (k) => { const [y, m] = k.split('-').map(Number); return `${_MESES[m - 1].replace(/^./, c => c.toUpperCase())} ${y}`; };
+    const _fechaInput = (v) => { if (!v) return null; const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d); };
+    function _mesesConFacturas() {
+        const set = new Set();
+        _analisis.forEach(a => a.vencidas.forEach(x => set.add(_mesDe(x.fecha))));
+        return [...set].sort().reverse();
+    }
+    function _pintarFechas() {
+        const cont = document.getElementById('gcxFechas');
+        if (!cont) return;
+        const input = 'mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300';
+        if (_modoAtraso === 'mes') {
+            const meses = _mesesConFacturas();
+            if (!_mesHasta || !meses.includes(_mesHasta)) {
+                const ant = new Date(); ant.setDate(1); ant.setMonth(ant.getMonth() - 1);
+                _mesHasta = meses.find(m => m <= _mesDe(ant)) || meses[0] || '';
+            }
+            cont.innerHTML = `
+                <div class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <label class="block"><span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Facturas de este mes hacia atrás</span>
+                        <select onchange="window.gestionCXC.mesHasta(this.value)" class="${input}">
+                            ${meses.map(m => `<option value="${m}" ${m === _mesHasta ? 'selected' : ''}>${_nombreMesClave(m)} y anteriores</option>`).join('')}
+                        </select></label>
+                </div>`;
+        } else if (_modoAtraso === 'rango') {
+            cont.innerHTML = `
+                <div class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Facturas emitidas entre</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="block"><span class="text-[10px] text-gray-500">Desde</span>
+                            <input type="date" value="${_rangoDesde}" onchange="window.gestionCXC.rango('desde', this.value)" class="${input}"></label>
+                        <label class="block"><span class="text-[10px] text-gray-500">Hasta</span>
+                            <input type="date" value="${_rangoHasta}" onchange="window.gestionCXC.rango('hasta', this.value)" class="${input}"></label>
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-1">Deje una fecha vacía para no poner límite de ese lado.</p>
+                </div>`;
+        } else cont.innerHTML = '';
+    }
+
+    // Devuelve la "vista" de un cliente según el filtro de fechas (o null si no entra)
+    function _vistaFechas(a) {
+        let desde = null, hasta = null;
+        if (_modoAtraso === 'mes') {
+            if (!_mesHasta) return null;
+            const [y, m] = _mesHasta.split('-').map(Number);
+            hasta = new Date(y, m, 0);                 // último día del mes elegido
+        } else {
+            desde = _fechaInput(_rangoDesde);
+            hasta = _fechaInput(_rangoHasta);
+        }
+        const fs = a.vencidas.filter(x => (!desde || x.fecha >= desde) && (!hasta || x.fecha <= hasta));
+        if (!fs.length) return null;
+        const vencido = fs.reduce((s, x) => s + x.monto, 0);
+        if (vencido < 1) return null;
+        return { ...a, vencido, maxDias: Math.max(...fs.map(x => x.dias)), venceDesde: fs[0].vence, nFacturas: fs.length };
     }
 
     const _ORDEN_TXT = { monto: 'de mayor a menor monto vencido', fecha: 'del vencimiento más antiguo al más reciente' };
     const _textoAtraso = () => _minDias === 30 ? '1 mes' : `${_minDias} días`;
+    function _textoFiltro() {
+        if (_modoAtraso === 'mes') return _mesHasta ? `facturas vencidas de ${_nombreMesClave(_mesHasta).toLowerCase()} hacia atrás` : 'sin mes elegido';
+        if (_modoAtraso === 'rango') {
+            const d = _fechaInput(_rangoDesde), h = _fechaInput(_rangoHasta);
+            if (d && h) return `facturas vencidas emitidas del ${_fmtFecha(d)} al ${_fmtFecha(h)}`;
+            if (d) return `facturas vencidas emitidas desde el ${_fmtFecha(d)}`;
+            if (h) return `facturas vencidas emitidas hasta el ${_fmtFecha(h)}`;
+            return 'todas las facturas vencidas';
+        }
+        return `más de ${_textoAtraso()} de atraso`;
+    }
     const _compNombre = (x, y) => x.localeCompare(y, 'es', { numeric: true, sensitivity: 'base' });
 
     // Rutas con su vendedor: las oficiales y las que aparezcan en las fichas de los clientes
@@ -483,7 +564,10 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
 
     function _listaActual() {
         const b = _norm(_busqueda);
-        let l = _analisis.filter(a => b ? (_norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b)) : (a.vencido >= 1 && a.maxDias > _minDias));
+        let l;
+        if (b) l = _analisis.filter(a => _norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b));
+        else if (_modoAtraso === 'dias') l = _analisis.filter(a => a.vencido >= 1 && a.maxDias > _minDias);
+        else l = _analisis.map(_vistaFechas).filter(Boolean);
         if (_ruta === '__sin') l = l.filter(a => !a.ruta);
         else if (_ruta) l = l.filter(a => a.ruta === _ruta);
         const porMonto = (x, y) => (y.vencido - x.vencido) || (y.deuda - x.deuda);
@@ -519,8 +603,8 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         const totalVencido = l.reduce((s, a) => s + a.vencido, 0);
         if (nota) nota.textContent = b
             ? `Búsqueda en todos los clientes del CXC, sin importar el atraso${_ruta ? ' (' + _etiquetaRuta(_ruta) + ')' : ''}.`
-            : `${l.length} cliente${l.length === 1 ? '' : 's'} con más de ${_textoAtraso()} de atraso${_ruta ? ' · ' + _etiquetaRuta(_ruta) : ''} · vencido $${_fmtUSD(totalVencido)} · ${_ORDEN_TXT[_orden]}.`;
-        if (!l.length) { cont.innerHTML = `<p class="p-4 text-center text-sm text-gray-500">${b ? 'Sin coincidencias.' : 'Ningún cliente con ese atraso.'}</p>`; return; }
+            : `${l.length} cliente${l.length === 1 ? '' : 's'} · ${_textoFiltro()}${_ruta ? ' · ' + _etiquetaRuta(_ruta) : ''} · vencido $${_fmtUSD(totalVencido)} · ${_ORDEN_TXT[_orden]}.`;
+        if (!l.length) { cont.innerHTML = `<p class="p-4 text-center text-sm text-gray-500">${b ? 'Sin coincidencias.' : (_modoAtraso === 'dias' ? 'Ningún cliente con ese atraso.' : 'Ningún cliente con facturas vencidas en esas fechas.')}</p>`; return; }
 
         const max = 150;
         cont.innerHTML = l.slice(0, max).map(_tarjetaCliente).join('')
@@ -535,7 +619,7 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         const b = _norm(_busqueda);
         const lin = [];
         lin.push(`*${_cfg.empresa || 'Clientes'} – Cuentas vencidas*`);
-        lin.push(b ? `Búsqueda: "${_busqueda.trim()}"` : `Clientes con más de ${_textoAtraso()} de atraso`);
+        lin.push(b ? `Búsqueda: "${_busqueda.trim()}"` : `Clientes con ${_textoFiltro()}`);
         if (_ruta) lin.push(`*Ruta: ${_etiquetaRuta(_ruta)}*`);
         lin.push(`Orden: ${_ORDEN_TXT[_orden]}`);
         lin.push(`CXC del ${_fmtFecha(fechaCXC)} · Generado el ${_fmtFecha(new Date())}`);
@@ -1043,7 +1127,14 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
     // ═══════════════════════════ EXPORTAR ═══════════════════════════
     window.gestionCXC = {
         pestana: (p) => { _pestana = p; _render(); },
-        filtroDias: (n) => { _minDias = n; _pintarLista(); },
+        filtroDias: (n) => { _modoAtraso = 'dias'; _minDias = n; _pintarFechas(); _pintarLista(); },
+        filtroAtraso: (v) => {
+            if (v === 'mes' || v === 'rango') _modoAtraso = v;
+            else { _modoAtraso = 'dias'; _minDias = Number(v) || 15; }
+            _pintarFechas(); _pintarLista();
+        },
+        mesHasta: (m) => { _mesHasta = m; _pintarLista(); },
+        rango: (lado, v) => { if (lado === 'desde') _rangoDesde = v; else _rangoHasta = v; _pintarLista(); },
         ordenar: (k) => { _orden = k; _pintarLista(); },
         filtroRuta: (r) => { _ruta = r; _pintarLista(); },
         compartirLista,
