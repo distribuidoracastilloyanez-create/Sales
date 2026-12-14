@@ -879,9 +879,18 @@
             });
         }
 
+        // Corta las conexiones en vivo (onSnapshot) que abrió la pantalla anterior.
+        // Importante: se vacía la MISMA lista (length = 0) en vez de reemplazarla
+        // por una nueva, porque cada módulo guardó una referencia a esta lista al
+        // iniciar. Antes se reemplazaba: a partir de la segunda vez los módulos
+        // seguían anotando en la lista vieja, nadie la vaciaba y las conexiones
+        // se acumulaban (más datos, batería y lecturas de Firebase).
         function cleanupListeners() {
-            activeListeners.forEach(u => { if (typeof u === 'function') u(); });
-            activeListeners = [];
+            const pendientes = activeListeners.splice(0, activeListeners.length);
+            pendientes.forEach(u => {
+                if (typeof u !== 'function') return;
+                try { u(); } catch (e) { console.warn('No se pudo cerrar una conexión en vivo:', e); }
+            });
         }
 
         // ── Formulario de login ───────────────────────────────────────────────
