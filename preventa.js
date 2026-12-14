@@ -578,9 +578,23 @@
         }
     }
 
+    // Bloqueo por crédito (credito.js): solo al tomar un pedido NUEVO.
+    // Al editar un pedido que ya existe, el cliente se carga como siempre.
     function seleccionarClientePedido(id) {
         const c = _pvClientes.find(x => x.id === id);
         if (!c) return;
+        if (_pedidoEnEdicion || !window.Credito) { _aplicarClientePedido(c); return; }
+        const drop = document.getElementById('pvClienteDropdown');
+        if (drop) drop.classList.add('hidden');
+        window.Credito.verificar(c, 'Pre-Venta')
+            .then(puede => {
+                if (puede) { _aplicarClientePedido(c); return; }
+                const inp = document.getElementById('pvClienteSearch'); if (inp) inp.value = '';
+            })
+            .catch(e => { console.warn('Revisión de crédito (pre-venta):', e); _aplicarClientePedido(c); });
+    }
+
+    function _aplicarClientePedido(c) {
         _pedidoActual.cliente = c;
         // Acuerdo Comercial del cliente (si falla, el pedido sigue con precios normales)
         _pvAcuerdo = null;
