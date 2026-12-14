@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v215'; // v215: Conciliación Bancaria: opción "Todos los meses" para ver el total de las no reportadas. v214: Gestión CXC filtro ruta/vendedor y orden aparte; incluye v200-v213
+const CACHE_NAME = 'ventas-app-cache-v216'; // v216: Gestión CXC: atraso por mes hacia atrás o rango de fechas de factura. v215: Conciliación 'Todos los meses'; incluye v200-v214
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
