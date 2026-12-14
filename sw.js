@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v218'; // v218: crédito: vendedor y administrador autorizan con pago recibido (queda registrado); con 3 facturas sin pago bloqueo total. v217: bloqueo de crédito y alta de cliente con datos obligatorios; incluye v200-v216
+const CACHE_NAME = 'ventas-app-cache-v219'; // v219: conexiones en vivo se cierran al volver al menú; la caché nueva descarga archivos frescos; arreglos en Seguimiento y sectores con apóstrofo; incluye v200-v218
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
@@ -54,7 +54,10 @@ self.addEventListener('install', event => {
             console.log('[SW] Cacheando App Shell...');
             return Promise.all(
                 urlsToCache.map(url =>
-                    cache.add(url).catch(err => {
+                    // cache: 'reload' = pedir el archivo al servidor, sin usar la copia
+                    // que el navegador guarda unos minutos (GitHub Pages). Sin esto,
+                    // una versión nueva podía quedarse con un .js anterior.
+                    cache.add(new Request(url, { cache: 'reload' })).catch(err => {
                         console.warn(`[SW] No se pudo cachear: ${url}`, err);
                     })
                 )
