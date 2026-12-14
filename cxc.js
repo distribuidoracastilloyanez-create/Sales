@@ -1663,7 +1663,8 @@
                     <div class="flex items-center gap-2">
                         <label for="concMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
                         <select id="concMes" onchange="window.cxcModule.filtrarConciliacion()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white">
-                            ${meses.map(m => `<option value="${m}">${_nombreMes(m).replace(/^./, c => c.toUpperCase())} (${nPorMes(m)})</option>`).join('')}
+                            <option value="todos">Todos los meses (${meses.reduce((s, m) => s + nPorMes(m), 0)})</option>
+                            ${meses.map((m, i) => `<option value="${m}" ${i === 0 ? 'selected' : ''}>${_nombreMes(m).replace(/^./, c => c.toUpperCase())} (${nPorMes(m)})</option>`).join('')}
                         </select>
                     </div>
                     <div class="flex gap-1 bg-slate-100 rounded-xl p-1">
@@ -1701,10 +1702,12 @@
             cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Todavía no hay conciliación bancaria cargada. Un administrador debe cargarla con el botón <b>Conciliación</b>.</div>`;
             return;
         }
-        const mes = document.getElementById('concMes').value;     // aaaa-mm
+        const mes = document.getElementById('concMes').value;     // aaaa-mm, o 'todos'
+        const todos = mes === 'todos';
+        const nombrePeriodo = todos ? 'ningún mes' : _nombreMes(mes);
         const buscar = (document.getElementById('concBuscar').value || '').trim();
         const delMes = _obtenerMapaConciliacion().conc
-            .filter(r => _mesClave(new Date(r.ms)) === mes)
+            .filter(r => todos || _mesClave(new Date(r.ms)) === mes)
             .sort((a, b) => (b.ms - a.ms));
         // Contadores de los filtros (sobre el mes completo)
         const nNoRep = delMes.filter(_esNoReportada).length;
@@ -1737,7 +1740,7 @@
         if (!lista.length) {
             cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">${buscar
                 ? 'Ninguna transferencia coincide con la búsqueda.'
-                : (_concFiltro === 'noreport' ? `No hay transferencias no reportadas en ${_nombreMes(mes)}.` : `No hay transferencias en ${_nombreMes(mes)}.`)}</div>`;
+                : (_concFiltro === 'noreport' ? `No hay transferencias no reportadas en ${nombrePeriodo}.` : `No hay transferencias en ${nombrePeriodo}.`)}</div>`;
             return;
         }
 
@@ -1752,7 +1755,8 @@
             const f = new Date(r.ms);
             const noRep = _esNoReportada(r);
             const asig = asignadas.get(r);
-            const fecha = `<span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}<span class="hidden sm:inline">/${f.getFullYear()}</span>`;
+            // Con "Todos los meses" el teléfono también muestra el año (hay meses de años distintos)
+            const fecha = `<span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}${todos ? `<span class="sm:hidden">/${String(f.getFullYear()).slice(-2)}</span>` : ''}<span class="hidden sm:inline">/${f.getFullYear()}</span>`;
             const marca = asig && !noRep ? `<span class="text-emerald-600 font-bold" title="Cruzada con el CXC: ${asig.cliente} (${asig.fecha})">✓</span> ` : '';
             const cliente = noRep ? '<span class="font-bold text-amber-800">NO REPORTADA</span>' : `${marca}${r.c}`;
             filasHTML += `
