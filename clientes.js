@@ -1652,11 +1652,14 @@
                 container.innerHTML = `<p class="text-gray-500 text-center">No hay sectores definidos.</p>`;
                 return;
             }
+            // El nombre va escapado: un sector con apóstrofo (ej. D'KSA) rompía los botones
+            const html = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const arg = (t) => html(String(t || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
             container.innerHTML = items.map(item => `
                 <div class="flex justify-between items-center bg-gray-50 p-2 rounded">
-                    <span class="text-gray-800 flex-grow">${item.name}</span>
-                    <button onclick="window.clientesModule.editSector('${item.id}', '${item.name}')" class="px-3 py-1 bg-yellow-500 text-white text-xs rounded-lg hover:bg-yellow-600 mr-2">Editar</button>
-                    <button onclick="window.clientesModule.deleteSector('${item.id}', '${item.name}')" class="px-3 py-1 bg-red-500 text-white text-xs rounded-lg hover:bg-red-600">Eliminar</button>
+                    <span class="text-gray-800 flex-grow">${html(item.name)}</span>
+                    <button onclick="window.clientesModule.editSector('${arg(item.id)}', '${arg(item.name)}')" class="px-3 py-1 bg-yellow-500 text-white text-xs rounded-lg hover:bg-yellow-600 mr-2">Editar</button>
+                    <button onclick="window.clientesModule.deleteSector('${arg(item.id)}', '${arg(item.name)}')" class="px-3 py-1 bg-red-500 text-white text-xs rounded-lg hover:bg-red-600">Eliminar</button>
                 </div>
             `).join('');
         }, (error) => {
