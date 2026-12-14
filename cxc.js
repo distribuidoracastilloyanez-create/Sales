@@ -3091,7 +3091,15 @@
         abrirConciliacion,
         abrirNoReportadas: () => abrirConciliacion('noreport'),
         cambiarFiltroConciliacion,
-        filtrarConciliacion
+        filtrarConciliacion,
+        // Para Gestión CXC (gestion-cxc.js): lista de clientes del CXC. Si el CXC
+        // no se ha abierto en esta sesión, la carga (copia local o servidor).
+        obtenerClientesCXC: async () => {
+            if (!_cxcDataCache || !_cxcDataCache.length) {
+                try { await syncAndLoadData(); } catch (e) { console.error('CXC: no se pudieron cargar los datos.', e); }
+            }
+            return _cxcDataCache || [];
+        }
     };
 
     // Acceso directo desde otros módulos: abre la vista CXC y muestra el detalle
