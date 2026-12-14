@@ -270,6 +270,18 @@
     }
 
   async function selectCliente(cliente) {
+      // Bloqueo por crédito (credito.js): deuda de 15 días o más, o 2 facturas acumuladas sin ningún pago.
+      // Si no se puede vender, el cliente no queda elegido.
+      if (window.Credito) {
+          let puede = true;
+          try { puede = await window.Credito.verificar(cliente, 'Venta Directa'); }
+          catch (e) { console.warn('Revisión de crédito (venta directa):', e); puede = true; }
+          if (!puede) {
+              const si = document.getElementById('clienteSearch'); if (si) si.value = '';
+              const dd = document.getElementById('clienteDropdown'); if (dd) dd.classList.add('hidden');
+              return;
+          }
+      }
       _ventaActual.cliente = cliente; 
 
       // Aviso (no bloqueante) si el cliente tiene datos incompletos
