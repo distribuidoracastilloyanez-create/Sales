@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v217'; // v217: bloqueo de venta por crédito (credito.js) y datos obligatorios + foto del documento al crear cliente; incluye v200-v216
+const CACHE_NAME = 'ventas-app-cache-v218'; // v218: crédito: vendedor y administrador autorizan con pago recibido (queda registrado); con 3 facturas sin pago bloqueo total. v217: bloqueo de crédito y alta de cliente con datos obligatorios; incluye v200-v216
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
