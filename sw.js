@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v216'; // v216: Gestión CXC: atraso por mes hacia atrás o rango de fechas de factura. v215: Conciliación 'Todos los meses'; incluye v200-v214
+const CACHE_NAME = 'ventas-app-cache-v217'; // v217: bloqueo de venta por crédito (credito.js) y datos obligatorios + foto del documento al crear cliente; incluye v200-v216
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
@@ -25,6 +25,7 @@ const urlsToCache = [
     './AC.js',
   './seguimiento.js',
   './gestion-cxc.js',
+  './credito.js',
   './adc.js',
   './mercadeo.js',
   './catalogo-fisico.js',
