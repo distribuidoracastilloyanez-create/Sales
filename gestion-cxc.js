@@ -42,6 +42,7 @@
     let _tasa = null;
     let _pestana = 'generar';
     let _busqueda = '';
+    let _minDias = 15;             // filtro de la lista: más de X días de atraso
     let _clienteSel = null;        // clave del cliente elegido
     let _historialCliente = null;
 
@@ -418,7 +419,12 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         cuerpo.innerHTML = `
             <input id="gcxBuscar" type="search" value="${_esc(_busqueda)}" placeholder="Buscar cliente..." autocomplete="off"
                 class="w-full text-base border border-gray-300 rounded-lg px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-300">
-            <p class="text-[11px] text-gray-500 mt-2 mb-1 px-1">Clientes con deuda de $1 o más, de mayor a menor monto vencido. Con el buscador aparecen todos.</p>
+            <div class="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1">
+                <span class="text-[11px] font-semibold text-gray-500 shrink-0">Atraso:</span>
+                ${[[7, 'Más de 7 días'], [15, 'Más de 15 días'], [21, 'Más de 21 días'], [30, 'Más de 1 mes']].map(([n, t]) => `
+                    <button onclick="window.gestionCXC.filtroDias(${n})" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition ${_minDias === n ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-gray-600 border-gray-300'}">${t}</button>`).join('')}
+            </div>
+            <p id="gcxNota" class="text-[11px] text-gray-500 mt-1 mb-1 px-1"></p>
             <div id="gcxLista" class="space-y-1.5"></div>`;
         const inp = document.getElementById('gcxBuscar');
         inp.addEventListener('input', () => { _busqueda = inp.value; _pintarLista(); });
@@ -429,8 +435,12 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         const cont = document.getElementById('gcxLista');
         if (!cont) return;
         const b = _norm(_busqueda);
-        let l = _analisis.filter(a => b ? (_norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b)) : a.deuda >= 1);
+        let l = _analisis.filter(a => b ? (_norm(a.cxc.name).includes(b) || _norm(a.cxc.personName).includes(b)) : (a.vencido >= 1 && a.maxDias > _minDias));
         l.sort((x, y) => (y.vencido - x.vencido) || (y.deuda - x.deuda));
+        const nota = document.getElementById('gcxNota');
+        if (nota) nota.textContent = b
+            ? 'Búsqueda en todos los clientes del CXC, sin importar el atraso.'
+            : `${l.length} cliente${l.length === 1 ? '' : 's'} con facturas de más de ${_minDias === 30 ? '1 mes' : _minDias + ' días'} de atraso, de mayor a menor monto vencido.`;
         const total = l.length;
         l = l.slice(0, 80);
         cont.innerHTML = l.map(a => `
@@ -446,7 +456,7 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
                     </div>
                 </div>
             </button>`).join('') + (total > l.length ? `<p class="text-center text-[11px] text-gray-400 py-2">${total - l.length} más… use el buscador</p>` : '')
-            || '<p class="p-4 text-center text-sm text-gray-500">Sin coincidencias.</p>';
+            || `<p class="p-4 text-center text-sm text-gray-500">${b ? 'Sin coincidencias.' : 'Ningún cliente con ese atraso.'}</p>`;
     }
 
     // ── Cliente elegido: resumen, datos legales y documentos ──
@@ -920,6 +930,7 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
     // ═══════════════════════════ EXPORTAR ═══════════════════════════
     window.gestionCXC = {
         pestana: (p) => { _pestana = p; _render(); },
+        filtroDias: (n) => { _minDias = n; _renderLista(); },
         elegir, volverLista: () => { _clienteSel = null; _render(); },
         guardarCliente, generar, imprimir, cerrarEditor: () => cerrarEditor(false),
         formato, fila, insertarVariable,
