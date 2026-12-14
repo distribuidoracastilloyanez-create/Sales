@@ -357,7 +357,7 @@
                         });
                     });
                 });
-            } catch (e) { anotarFallo('los pedidos', uid, e); }
+            } catch (e) { anotarFallo('los pedidos', 'los vendedores elegidos', e); }
 
             renderResultado(dias, stockActual, desde, fallos);
         } catch (e) {
