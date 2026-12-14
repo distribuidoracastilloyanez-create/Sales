@@ -201,6 +201,7 @@
     <script src="preventa.js" defer></script>
     <script src="AC.js" defer></script>
     <script src="seguimiento.js" defer></script>
+    <script src="gestion-cxc.js" defer></script>
     <script src="adc.js" defer></script>
     <script src="mercadeo.js" defer></script>
     <script src="catalogo-fisico.js" defer></script>
@@ -649,6 +650,7 @@
                             ${isAdmin ? `<button id="administracionBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#22508A">Administración</button>` : ''}
                             ${isAdmin ? `<button id="acuerdoComercialBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#8A5A1E">Acuerdo Comercial</button>` : ''}
                             ${isAdmin ? `<button id="seguimientoProductoBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#1D5F59">Seguimiento de Producto</button>` : ''}
+                            ${isAdmin ? `<button id="gestionCxcBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#9F1D2B">Gestión CXC</button>` : ''}
                         </div>
                         <div class="mt-5 pt-3 border-t border-gray-200 flex items-center justify-center gap-3">
                              <span id="offline-toggle-text" class="text-xs font-medium text-gray-600">Online (Manual)</span>
@@ -689,6 +691,7 @@
             document.getElementById('administracionBtn')?.addEventListener('click', () => safeNav(window.showAdministracionMenu,      'Administración'));
             document.getElementById('acuerdoComercialBtn')?.addEventListener('click', () => safeNav(window.showAcuerdoComercial,   'Acuerdo Comercial'));
             document.getElementById('seguimientoProductoBtn')?.addEventListener('click', () => safeNav(window.showSeguimientoProducto, 'Seguimiento de Producto'));
+            document.getElementById('gestionCxcBtn')?.addEventListener('click',     () => safeNav(window.showGestionCXC,          'Gestión CXC'));
 
             // Navegación entre sistemas (solo admin): Venta Tradicional / Pre-Venta
             document.getElementById('preventaMenuBtn')?.addEventListener('click', () => {
@@ -851,6 +854,7 @@
                     if (window.initPreventa)      window.initPreventa(deps);      else console.warn("Módulo Pre-Venta no encontrado");
                     if (window.initAC)            window.initAC(deps);            else console.warn("Módulo Acuerdo Comercial no encontrado");
                     if (window.initSeguimiento)   window.initSeguimiento(deps);   else console.warn("Módulo Seguimiento de Producto no encontrado");
+                    if (window.initGestionCXC)    window.initGestionCXC(deps);    else console.warn("Módulo Gestión CXC no encontrado");
                     if (window.initADC)           window.initADC(deps);           else console.warn("Módulo Gestión de ADC no encontrado");
                     if (window.initMercadeo)      window.initMercadeo(deps);      else console.warn("Módulo Ejecución y Mercadeo no encontrado");
                     if (window.initCatalogoFisico) window.initCatalogoFisico(deps); else console.warn("Módulo Catálogo Físico no encontrado");
