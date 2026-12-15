@@ -2103,7 +2103,15 @@
                                 class="w-24 p-1.5 text-center border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 recarga-qty-input font-bold bg-white text-green-700 shadow-sm">
                             <span class="ml-2 text-xs font-bold text-gray-500 whitespace-nowrap">x ${unitLabel}</span>
                         </div>
-                        ${p.manejaModelos ? `<div class="mt-1.5"><button type="button" data-doc-id="${p.id}" class="recarga-modelos-btn text-[11px] font-bold ${_recargaModelosState[p.id] ? 'text-green-600' : 'text-indigo-600'} hover:underline">${_recargaModelosState[p.id] ? 'Modelos distribuidos' : 'Distribuir modelos'}</button></div>` : ''}
+                        ${p.manejaModelos ? (() => {
+                            // Stock que ya está en el inventario pero no está asignado a ningún modelo
+                            // (por ajustes, devoluciones o recargas viejas). Se muestra para que no
+                            // sorprenda verlo en "Distribuir modelos" aunque la recarga sea 0.
+                            const sinModelo = Math.floor(_unidadesSinModelo(p) / factor);
+                            const aviso = sinModelo > 0 && !_recargaModelosState[p.id]
+                                ? `<div class="text-[10px] font-semibold text-amber-700 mt-0.5">${sinModelo} ${unitLabel} en stock sin modelo</div>` : '';
+                            return `<div class="mt-1.5"><button type="button" data-doc-id="${p.id}" class="recarga-modelos-btn text-[11px] font-bold ${_recargaModelosState[p.id] ? 'text-green-600' : 'text-[#16305C]'} hover:underline">${_recargaModelosState[p.id] ? 'Modelos distribuidos' : 'Distribuir modelos'}</button>${aviso}</div>`;
+                        })() : ''}
                     </td>
                 </tr>`;
         });
@@ -2147,6 +2155,15 @@
         return res;
     }
 
+    // Unidades del stock actual que no están asignadas a ningún modelo
+    function _unidadesSinModelo(p) {
+        const total = Math.max(0, p.cantidadUnidades || 0);
+        const raw = {}; (p.modelos || []).forEach(m => { raw[m] = (p.modelosStock && p.modelosStock[m]) || 0; });
+        const existing = _scaleModelos(raw, total);
+        const asignado = (p.modelos || []).reduce((a, m) => a + (existing[m] || 0), 0);
+        return Math.max(0, total - asignado);
+    }
+
     // Modal para distribuir en modelos la cantidad a recargar (+ stock existente sin asignar).
     function abrirDistribucionRecarga(productId) {
         const p = _inventarioCache.find(x => x.id === productId);
@@ -2176,14 +2193,19 @@
         const filas = modelos.map(m => `
             <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
                 <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Actual: ${Math.floor((existing[m] || 0) / factor)} ${etiqU}</div></div>
-                <input type="number" min="0" value="${Math.round((prev[m] || 0) / factor)}" data-modelo="${m}" class="rec-mod-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+                <input type="number" min="0" value="${Math.round((prev[m] || 0) / factor)}" data-modelo="${m}" class="rec-mod-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-[#BBD2EE] outline-none">
             </div>`).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-indigo-700 text-white px-5 py-4 shrink-0">
-                    <div class="text-[10px] uppercase tracking-wider text-indigo-200 font-semibold">Recarga &middot; Modelos</div>
+                <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
+                    <div class="text-[10px] uppercase tracking-wider text-[#BBD2EE] font-semibold">Recarga &middot; Modelos</div>
                     <div class="font-semibold text-base truncate">${p.presentacion} &middot; ${p.marca || ''}</div>
-                    <div class="text-xs text-indigo-100 mt-0.5">Distribuye <strong>${totalVenta}</strong> ${etiqU} entre los modelos${unassignedVenta > 0 ? ` (incluye ${unassignedVenta} ${etiqU} ya en stock sin asignar)` : ''}.</div>
+                    <div class="text-xs text-[#DCE7F5] mt-1.5 space-y-0.5">
+                        <div class="flex justify-between gap-4"><span>Recarga de hoy</span><strong>${Math.round(toAdd / factor)} ${etiqU}</strong></div>
+                        ${unassignedVenta > 0 ? `<div class="flex justify-between gap-4"><span>Ya en stock sin modelo asignado</span><strong>${unassignedVenta} ${etiqU}</strong></div>` : ''}
+                        <div class="flex justify-between gap-4 border-t border-white/20 pt-0.5 text-white"><span>Total a distribuir</span><strong>${totalVenta} ${etiqU}</strong></div>
+                    </div>
+                    ${unassignedVenta > 0 ? `<div class="text-[10px] text-[#BBD2EE] mt-1.5">El stock sin modelo viene de ajustes, devoluciones o recargas anteriores sin distribuir. Al asignarlo no cambia el total del inventario.</div>` : ''}
                 </div>
                 <div class="overflow-y-auto p-4 flex-1">
                     <div class="border border-slate-200 rounded-lg overflow-hidden">${filas}</div>
