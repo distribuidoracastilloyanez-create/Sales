@@ -798,6 +798,7 @@
     }
 
     async function exportSingleClosingToExcel(closingData, isPreview = false) {
+        try { await window.cargarLibreria('exceljs'); } catch (e) { /* se avisa abajo: "Librería ExcelJS no cargada" */ }
         if (typeof ExcelJS === 'undefined') {
             _showModal('Error', 'Librería ExcelJS no cargada. No se puede exportar.');
             return;
@@ -1315,6 +1316,7 @@
     }
 
     async function downloadMissedClientsExcel() {
+        if (!(await window.asegurarLibreria('exceljs'))) return;
         const weekInput = document.getElementById('missed-clients-week').value;
         if (!weekInput) { _showModal('Aviso', 'Seleccione una semana válida.'); return; }
         
@@ -1583,6 +1585,7 @@
     }
     
     async function handleDownloadFilteredClients() {
+        try { await window.cargarLibreria('exceljs'); } catch (e) { /* se avisa abajo */ }
          if (typeof ExcelJS === 'undefined' || _filteredClientsCache.length === 0) { _showModal('Aviso', typeof ExcelJS === 'undefined'?'Librería ExcelJS no cargada.':'No hay clientes que exportar.'); return; }
         
         _showModal('Progreso', 'Generando Excel Maestro...', null, '', null, false);
