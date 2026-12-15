@@ -260,23 +260,47 @@
                     _getDocs(_collection(_db, `artifacts/${_appId}/users/${u.id}/cierres`))
                 ]);
                 const vendedor = [u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || u.id;
-                const proc = (v) => {
+                const proc = (v, fuente, fechaCierre) => {
                     if (!coincide(v)) return;
-                    const f = v.fecha?.toDate ? v.fecha.toDate() : (v.fecha ? new Date(v.fecha) : null);
+                    let f = v.fecha?.toDate ? v.fecha.toDate() : (v.fecha ? new Date(v.fecha) : null);
+                    if ((!f || isNaN(f.getTime())) && fechaCierre) f = fechaCierre.toDate ? fechaCierre.toDate() : new Date(fechaCierre);
                     if (!f || isNaN(f.getTime())) return;
                     compras.push({
                         fecha: f,
                         monto: Number(v.total) || 0,
                         vendedor,
+                        vendedorId: u.id,
+                        fuente,
                         items: (v.productos || []).length,
-                        tipoOperacion: v.tipoOperacion || ''
+                        tipoOperacion: v.tipoOperacion || (v.origen === 'Consignación' ? 'consignacion' : ''),
+                        venta: v            // la venta completa, para ver y compartir su ticket
                     });
                 };
-                ventasSnap.docs.forEach(d => proc(d.data()));
-                cierresSnap.docs.forEach(dc => (dc.data().ventas || []).forEach(proc));
+                ventasSnap.docs.forEach(d => proc(d.data(), 'activa', null));
+                cierresSnap.docs.forEach(dc => { const cd = dc.data(); (cd.ventas || []).forEach(v => proc(v, 'cierre:' + dc.id, cd.fecha)); });
             } catch (e) { console.warn('Historial compras: error leyendo', u.id, e); }
         }
         compras.sort((a, b) => a.fecha - b.fecha);
+        // Una misma venta puede estar guardada en varios registros (uno por rubro) con la
+        // misma hora. Se unen en UNA compra (igual que la lupa del CXC) para que el monto
+        // coincida con la factura y el ticket salga completo.
+        const unidas = [];
+        compras.forEach(c => {
+            const tipo = c.tipoOperacion === 'consignacion' ? 'consignacion' : 'venta';
+            const prev = unidas[unidas.length - 1];
+            const prevTipo = prev && (prev.tipoOperacion === 'consignacion' ? 'consignacion' : 'venta');
+            if (prev && prev.vendedorId === c.vendedorId && prev.fuente === c.fuente && prevTipo === tipo
+                && Math.abs(c.fecha - prev.ultimaFecha) <= 2 * 60 * 1000) {
+                prev.monto += c.monto;
+                prev.items += c.items;
+                prev.ventas.push(c.venta);
+                prev.ultimaFecha = c.fecha;
+            } else {
+                unidas.push({ ...c, ventas: [c.venta], ultimaFecha: c.fecha });
+            }
+        });
+        compras.length = 0;
+        unidas.forEach(c => { delete c.venta; compras.push(c); });
         _histComprasCache.set(clave, compras);
         return compras;
     }
@@ -293,12 +317,29 @@
             eventos.push({
                 fecha: c.fecha,
                 clase: 'compra',
-                etiqueta: 'Compra',
+                etiqueta: c.tipoOperacion === 'consignacion' ? 'Consignación (sistema)' : 'Compra',
                 monto: c.monto,
                 detalle: c.vendedor ? `Vendedor: ${c.vendedor}` : '',
-                origen: 'Sistema'
+                origen: 'Sistema',
+                compra: c
             });
         });
+
+        // Facturas (F) del CXC: para saber qué ventas del sistema SÍ están en el CXC
+        const DIA = 24 * 60 * 60 * 1000, MARGEN = 10 * DIA;
+        const facturasCXC = [];
+        ((cxcClient && cxcClient.transactions) || []).forEach(t => {
+            if ((t.type || '').toUpperCase() !== 'F') return;
+            const f = parseFechaCXC(t.date);
+            if (f) facturasCXC.push({ fecha: f, monto: Math.abs((Number(t.amount) || 0) + (Number(t.retencion) || 0)) });
+        });
+        const ventaEstaEnCXC = (c) => facturasCXC.some(fc => Math.abs(fc.monto - c.monto) <= 1 && Math.abs(fc.fecha - c.fecha) <= MARGEN);
+        // Un pago (T / E) del CXC que tiene el mismo monto que una venta del sistema
+        // (±$1, ±10 días) cuya factura NO aparece en el CXC, probablemente es esa venta
+        // marcada con la letra equivocada.
+        const ventaParaPago = (fecha, monto) => (compras || [])
+            .filter(c => c.tipoOperacion !== 'consignacion' && Math.abs(c.monto - monto) <= 1 && Math.abs(c.fecha - fecha) <= MARGEN && !ventaEstaEnCXC(c))
+            .sort((a, b) => Math.abs(a.fecha - fecha) - Math.abs(b.fecha - fecha))[0] || null;
 
         const TIPOS = {
             E: 'Pago en efectivo', T: 'Transferencia', P: 'Pago',
@@ -311,13 +352,15 @@
             const monto = Number(t.amount) || 0;
             if (tipo === 'F') return;            // la compra ya viene del sistema
             if (monto >= 0 && tipo !== 'R' && tipo !== 'D' && tipo !== 'C') return;
+            const esPago = !(tipo === 'R' || tipo === 'D' || tipo === 'C');
             eventos.push({
                 fecha,
-                clase: (tipo === 'R' || tipo === 'D' || tipo === 'C') ? 'otro' : 'pago',
+                clase: esPago ? 'pago' : 'otro',
                 etiqueta: TIPOS[tipo] || 'Movimiento',
                 monto: Math.abs(monto),
                 detalle: '',
-                origen: 'CXC'
+                origen: 'CXC',
+                ventaPosible: (esPago && (tipo === 'T' || tipo === 'E')) ? ventaParaPago(fecha, Math.abs(monto)) : null
             });
         });
 
@@ -2407,11 +2450,15 @@
         ov.innerHTML = `<div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
             <div class="bg-purple-600 text-white px-4 py-3 shrink-0"><div class="font-bold text-sm">${c.nombre}</div><div class="text-xs opacity-80">Productos que compra · ${prods.length} distintos</div></div>
             <div class="overflow-y-auto flex-1">${filas || '<p class="text-center text-gray-400 text-xs py-6">Sin detalle de productos.</p>'}</div>
-            <div class="p-3 border-t shrink-0"><button id="cliProdCerrar" class="w-full py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button></div>
+            <div class="p-3 border-t shrink-0 flex gap-2">
+                <button id="cliProdHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial y tickets</button>
+                <button id="cliProdCerrar" class="flex-1 py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button>
+            </div>
         </div>`;
         document.body.appendChild(ov);
         ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
         document.getElementById('cliProdCerrar').addEventListener('click', () => ov.remove());
+        document.getElementById('cliProdHist').addEventListener('click', () => mostrarHistorialCliente(c));
     }
 
     async function ejecutarPago(soloADC) {
@@ -2590,7 +2637,11 @@
                 // Agrupar por mes para que se lea fácil
                 let htmlFilas = '';
                 let mesActual = null;
+                const _fmtM = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const _ddmm = (d) => d.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' });
+                const btnLupa = (idx, titulo) => `<button data-ticket="${idx}" class="ml-1.5 w-7 h-7 rounded-full bg-blue-50 text-blue-700 border border-blue-200 active:bg-blue-100 flex items-center justify-center shrink-0" title="${titulo}"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg></button>`;
                 lista.forEach(e => {
+                    const idxEv = eventos.indexOf(e);
                     const mes = e.fecha.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', month: 'long', year: 'numeric' });
                     if (mes !== mesActual) {
                         mesActual = mes;
@@ -2601,14 +2652,25 @@
                     const color = esCompra ? 'text-slate-800' : (esPago ? 'text-emerald-700' : 'text-amber-600');
                     const signo = esCompra ? '' : '−';
                     const borde = esCompra ? 'border-slate-300' : (esPago ? 'border-emerald-400' : 'border-amber-400');
+                    // Lupa: en cada compra del sistema, y en los pagos del CXC que coinciden
+                    // con una venta que no aparece facturada en el CXC (letra equivocada).
+                    const lupa = (esCompra && e.compra) ? btnLupa(idxEv, 'Ver el ticket de esta venta')
+                               : (e.ventaPosible ? btnLupa(idxEv, 'Ver la venta que coincide') : '');
+                    const aviso = e.ventaPosible
+                        ? `<div class="text-[10px] text-amber-700 font-semibold mt-0.5">⚠ Coincide con una venta del ${_ddmm(e.ventaPosible.fecha)} por $${_fmtM(e.ventaPosible.monto)} que no está facturada en el CXC. Puede ser esa venta marcada con otra letra.</div>`
+                        : '';
                     htmlFilas += `
-                        <div class="flex items-start gap-2 py-1.5 border-l-2 ${borde} pl-2 mb-1">
-                            <div class="w-14 shrink-0 text-[11px] text-slate-500 font-semibold">${e.fecha.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' })}</div>
+                        <div class="flex items-start gap-2 py-1.5 border-l-2 ${e.ventaPosible ? 'border-amber-500 bg-amber-50/60' : borde} pl-2 mb-1">
+                            <div class="w-14 shrink-0 text-[11px] text-slate-500 font-semibold">${_ddmm(e.fecha)}</div>
                             <div class="flex-1 min-w-0">
-                                <div class="text-xs font-semibold ${color}">${e.etiqueta}</div>
+                                <div class="text-xs font-semibold ${color}">${e.etiqueta}${e.origen === 'CXC' ? ' <span class="text-[9px] font-bold text-slate-400">(CXC)</span>' : ''}</div>
                                 ${e.detalle ? `<div class="text-[10px] text-slate-400 truncate">${e.detalle}</div>` : ''}
+                                ${aviso}
                             </div>
-                            <div class="shrink-0 text-xs font-black ${color}">${signo}$${e.monto.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                            <div class="shrink-0 flex items-center">
+                                <span class="text-xs font-black ${color}">${signo}$${_fmtM(e.monto)}</span>
+                                ${lupa}
+                            </div>
                         </div>`;
                 });
 
@@ -2623,8 +2685,14 @@
                             <div class="text-[9px] text-emerald-600 uppercase">Total pagado</div>
                         </div>
                     </div>
-                    <p class="text-[9px] text-slate-400 mb-1">Ordenado por la fecha real del movimiento, sin importar cuándo se reportó en el CXC.</p>
+                    <p class="text-[9px] text-slate-400 mb-1">Ordenado por la fecha real del movimiento, sin importar cuándo se reportó en el CXC. Toque la lupa para ver y compartir el ticket.</p>
                     ${htmlFilas}`;
+                cuerpo.querySelectorAll('[data-ticket]').forEach(b => b.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    const e = eventos[Number(b.dataset.ticket)];
+                    const compra = e && (e.compra || e.ventaPosible);
+                    if (compra) abrirTicketCompra(compra, c, e.ventaPosible ? e : null);
+                }));
             };
 
             pintar();
@@ -2640,6 +2708,99 @@
             console.error('Historial cliente:', e);
             const cuerpo = document.getElementById('histCuerpo');
             if (cuerpo) cuerpo.innerHTML = '<p class="text-sm text-red-500 text-center py-8">No se pudo construir el historial.</p>';
+        }
+    }
+
+    // ─── TICKET DE UNA VENTA DEL HISTORIAL ───────────────────
+    // Igual que la lupa del CXC: arma el ticket original de la venta del sistema,
+    // lo muestra como imagen y permite compartirlo o llevarlo a Facturación.
+    // Sirve sobre todo cuando en el CXC una venta quedó marcada como pago (T/E) y
+    // allí no aparece la lupa, mientras se corrige el CXC que se carga al sistema.
+    async function abrirTicketCompra(compra, cliente, eventoPago) {
+        if (!window.ventasUI || typeof window.ventasUI.getTicketHTML !== 'function') {
+            _showModal('Error', 'El módulo de tickets no está disponible.');
+            return;
+        }
+        const ventas = compra.ventas || [];
+        const base = ventas[0] || {};
+        const productos = [];
+        const vacios = {};
+        ventas.forEach(v => {
+            (v.productos || []).forEach(p => productos.push({
+                ...p,
+                cantidadVendida: p.cantidadVendida || { cj: 0, paq: 0, und: 0 },
+                totalUnidadesVendidas: p.totalUnidadesVendidas || 0,
+                precios: p.precios || { und: 0, paq: 0, cj: 0 }
+            }));
+            const vd = v.vaciosDevueltosPorTipo || {};
+            for (const t in vd) vacios[t] = (vacios[t] || 0) + (vd[t] || 0);
+        });
+        const nombreCli = base.clienteNombre || (cliente && cliente.nombre) || 'Cliente';
+        const ventaTicket = {
+            cliente: { nombreComercial: nombreCli, nombrePersonal: base.clienteNombrePersonal || '' },
+            fecha: compra.fecha,
+            total: compra.monto
+        };
+        const tipoOp = compra.tipoOperacion === 'consignacion' ? 'consignacion' : (base.tipoOperacion || 'venta');
+
+        _showModal('Cargando ticket', 'Armando el ticket de la venta...', null, '', null, false);
+        const temp = document.createElement('div');
+        temp.style.position = 'absolute'; temp.style.left = '-9999px'; temp.style.top = '0';
+        temp.innerHTML = window.ventasUI.getTicketHTML(ventaTicket, productos, vacios, 'Recuperación de Venta', tipoOp);
+        document.body.appendChild(temp);
+        const el = temp.querySelector('#temp-ticket-for-image') || temp.firstElementChild;
+        try {
+            if (!el || typeof html2canvas !== 'function') throw new Error('No se pudo preparar la imagen del ticket.');
+            const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
+            const dataUrl = canvas.toDataURL('image/png');
+            const fechaTxt = compra.fecha.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric' });
+            const avisoPago = eventoPago
+                ? `<div class="text-left text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded-lg p-2 mb-3">En el CXC hay un movimiento <b>${eventoPago.etiqueta}</b> por <b>$${eventoPago.monto.toFixed(2)}</b> que coincide con esta venta, y la venta no aparece facturada en el CXC. Verifique y corrija el CXC de origen.</div>`
+                : '';
+            _showModal('Ticket de venta', `
+                ${avisoPago}
+                <div class="text-xs text-slate-500 mb-2">${fechaTxt} · ${compra.vendedor || ''} · $${compra.monto.toFixed(2)}</div>
+                <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
+                    <img src="${dataUrl}" class="w-full max-h-[55vh] object-contain shadow-sm rounded" alt="Ticket de venta" />
+                </div>
+                <button id="admTicketCompartir" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow transition-colors">Compartir Ticket</button>
+                <button id="admTicketFacturar" class="w-full mt-2 py-2.5 bg-[#EEF3FA] hover:bg-[#DCE7F5] text-[#16305C] font-bold rounded-lg border border-[#BBD2EE] transition-colors">Facturar esta venta →</button>
+            `, null, 'Cerrar');
+            document.getElementById('admTicketCompartir')?.addEventListener('click', () => {
+                canvas.toBlob(async (blob) => {
+                    if (!blob) return;
+                    const nombre = `Ticket_${nombreCli.replace(/[^\wÁÉÍÓÚÑáéíóúñ-]+/g, '_')}_${fechaTxt.replace(/\//g, '-')}`;
+                    const file = new File([blob], `${nombre}.png`, { type: 'image/png' });
+                    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+                        try { await navigator.share({ files: [file], title: 'Ticket' }); return; }
+                        catch (e) { if (e && e.name === 'AbortError') return; console.error('Administración: no se pudo compartir el ticket.', e); }
+                    }
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a'); a.href = url; a.download = `${nombre}.png`; a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 2000);
+                }, 'image/png');
+            });
+            document.getElementById('admTicketFacturar')?.addEventListener('click', () => {
+                if (typeof window.showFacturacionView !== 'function') { _showModal('Error', 'El módulo de Facturación no está disponible.'); return; }
+                window.__ventaDesdeCXC = {
+                    productos,
+                    total: compra.monto,
+                    clienteId: base.clienteId || '',
+                    clienteNombre: nombreCli,
+                    clienteNombrePersonal: base.clienteNombrePersonal || '',
+                    clienteRif: base.clienteRif || '',
+                    aplicaRetencion: base.aplicaRetencion || false,
+                    descuentoTotalAC: base.descuentoTotalAC || null
+                };
+                document.getElementById('modalContainer')?.classList.add('hidden');
+                ['cliHistOverlay', 'cliDetalleOverlay', 'cliProdOverlay'].forEach(id => document.getElementById(id)?.remove());
+                window.showFacturacionView();
+            });
+        } catch (e) {
+            console.error('Administración: no se pudo armar el ticket.', e);
+            _showModal('Error', 'No se pudo generar la imagen del ticket.');
+        } finally {
+            temp.remove();
         }
     }
 
@@ -2691,7 +2852,7 @@
                     <p class="text-[10px] text-gray-500 mt-1">Último pago: <strong>${c.compromiso && c.compromiso.diasDesdeUltimoAbono !== null && c.compromiso.diasDesdeUltimoAbono !== undefined ? 'hace ' + c.compromiso.diasDesdeUltimoAbono + ' día(s)' : 'sin abonos registrados'}</strong></p>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="cliDetHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial</button>
+                    <button id="cliDetHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial y tickets</button>
                     <button id="cliDetCXC" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Ver en CXC</button>
                     <button id="cliDetCerrar" class="flex-1 py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button>
                 </div>
