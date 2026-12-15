@@ -998,6 +998,7 @@
 
 
     async function exportRecargasToExcel() {
+        if (!(await window.asegurarLibreria('exceljs'))) return;
         if (!_recargasSearchCache || _recargasSearchCache.length === 0) return;
         _showModal('Progreso', 'Generando Reporte Excel...', null, '', null, false);
         try {
@@ -1530,6 +1531,7 @@
 
     // EXPORTACIÓN A EXCEL DE LA VISTA APERTURA/CIERRE POR HOJAS
     async function exportAperturaCierreToExcel() {
+        try { await window.cargarLibreria('exceljs'); } catch (e) { /* se avisa abajo: "La librería ExcelJS no está cargada" */ }
         if (!_currentSnapshotItems || _currentSnapshotItems.length === 0) return;
         
         if (typeof ExcelJS === 'undefined') {
@@ -1893,6 +1895,7 @@
     }
 
     async function exportHistorialToExcel() {
+        if (!(await window.asegurarLibreria('exceljs'))) return;
         if (!window._tempHistorialLogs || window._tempHistorialLogs.length === 0) {
             _showModal('Aviso', 'No hay datos para exportar.');
             return;
