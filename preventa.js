@@ -599,7 +599,7 @@
         // Acuerdo Comercial del cliente (si falla, el pedido sigue con precios normales)
         _pvAcuerdo = null;
         if (window.acGetAcuerdoCliente) {
-            window.acGetAcuerdoCliente(c.id)
+            window.acGetAcuerdoCliente(c.id, { paraVenta: true })
                 .then(a => { _pvAcuerdo = a; if (typeof renderPedidoProductos === 'function') { try { renderPedidoProductos(); } catch (e) { console.error('Preventa: fallo al redibujar los productos tras cargar el acuerdo.', e); } } })
                 .catch(() => { _pvAcuerdo = null; });
         }
@@ -941,26 +941,41 @@
             // esperara con "await", la pantalla quedaría congelada en "Guardando..." y el
             // vendedor registraría el pedido dos veces. Por eso offline no se espera.
             const _sinRed = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
-            const _guardar = _addDoc(_collection(_db, pathPedidos()), pedido);
-            if (_sinRed) {
-                _guardar.catch(err => console.warn('Pedido guardado localmente; se sincronizará luego.', err));
-            } else {
-                await _guardar;
+
+            // Reglas de uso limitado (próxima venta / X ventas) aplicadas en el pedido
+            const _idsAC = [];
+            (productosDoc || []).forEach(p => (p.acReglas || []).forEach(r => _idsAC.push(r)));
+            if (_reglaTotalId) _idsAC.push(_reglaTotalId);
+            const _idsLim = window.acReglasLimitadas ? window.acReglasLimitadas(_pvAcuerdo, _idsAC) : [];
+            if (_sinRed && _idsLim.length) {
+                if (_showModal) _showModal('Promoción no disponible sin conexión', 'Este pedido tiene una promoción de uso limitado (próxima venta / X ventas) y sin conexión no se puede verificar si ya se usó.<br><br>Conéctese para guardarlo, o vuelva a seleccionar el cliente para tomar el pedido sin esa promoción.');
+                btn.disabled = false; btn.textContent = 'Guardar Pedido';
+                return;
             }
 
-            // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
-            try {
-                if (window.acRegistrarUsoReglas) {
-                    const ids = [];
-                    (productosDoc || []).forEach(p => (p.acReglas || []).forEach(r => ids.push(r)));
-                    if (_reglaTotalId) ids.push(_reglaTotalId);
-                    if (ids.length) window.acRegistrarUsoReglas(c.id, ids);
+            if (_sinRed) {
+                const _guardar = _addDoc(_collection(_db, pathPedidos()), pedido);
+                _guardar.catch(err => console.warn('Pedido guardado localmente; se sincronizará luego.', err));
+            } else if (_idsLim.length && _runTransaction && window.acUsoTxLeer) {
+                // El pedido y el consumo de la promoción se guardan juntos (atómico):
+                // dos vendedores no pueden usar la misma 'próxima venta'.
+                try {
+                    const pedRef = _doc(_collection(_db, pathPedidos()));
+                    await _runTransaction(_db, async (tx) => {
+                        const ctx = await window.acUsoTxLeer(tx, c.id, _idsLim);
+                        tx.set(pedRef, pedido);
+                        window.acUsoTxEscribir(tx, ctx);
+                    });
+                } catch (e) {
+                    if (e && e.message === 'AC_AGOTADA') {
+                        if (_showModal) _showModal('Promoción ya usada', `La promoción <b>${e.regla}</b> de este cliente ya fue usada (posiblemente en otro pedido o venta). No se guardó el pedido.<br><br>Vuelva a seleccionar el cliente para tomarlo sin esa promoción.`);
+                        btn.disabled = false; btn.textContent = 'Guardar Pedido';
+                        return;
+                    }
+                    throw e;
                 }
-            } catch (e) {
-                // Si no se descuenta el uso, un acuerdo de "X ventas" nunca se agota
-                // y el descuento se seguiría aplicando de más.
-                console.error('Preventa: no se pudo registrar el uso de las reglas del acuerdo comercial.', e);
-                _avisoAcuerdo += '<br><br><strong>Atención:</strong> no se pudo descontar el uso del acuerdo comercial. Revise su vigencia en Acuerdos Comerciales.';
+            } else {
+                await _addDoc(_collection(_db, pathPedidos()), pedido);
             }
             if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
             if (_showModal) _showModal('Pedido guardado',
@@ -1541,7 +1556,7 @@
         if (!p) return;
         const est = pvEstadoInfo(p.estado || 'pendiente');
         const _rolPV = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        const puedeAnular = (p.estado === 'entregado') && (_rolPV === 'vendedor' && p.vendedorId === _userId);
+        const puedeAnular = (p.estado === 'entregado') && (_rolPV === 'admin' || (_rolPV === 'vendedor' && p.vendedorId === _userId));
 
         // Secuencia de avance (sin contar anulado). Se eliminó 'despachado'.
         const flujo = ['pendiente', 'preparacion', 'cargado', 'entregado'];
@@ -1758,6 +1773,20 @@
                     clienteRef ? transaction.get(clienteRef) : Promise.resolve(null)
                 ]);
 
+                // Verificar stock ANTES de descontar. Antes se descontaba con mínimo 0:
+                // el faltante desaparecía y, al anular, se devolvía de más.
+                const faltantes = [];
+                refs.forEach((r, i) => {
+                    const stockActual = docs[i].exists() ? (docs[i].data().cantidadUnidades || 0) : 0;
+                    const qty = r.d.unidadesDespacho || 0;
+                    if (stockActual < qty) faltantes.push({ nombre: r.d.presentacion || r.d.id, hay: stockActual, pide: qty });
+                });
+                if (faltantes.length) {
+                    const err = new Error('STOCK_INSUFICIENTE');
+                    err.faltantes = faltantes;
+                    throw err;
+                }
+
                 let totalVenta = 0;
                 const itemsVenta = [];
                 const cajasVaciosPorTipo = {};  // deuda de vacíos que genera esta entrega
@@ -1778,10 +1807,11 @@
                             // El TOTAL se descuenta del real (no se deriva de los modelos): así
                             // cantidadUnidades sigue correcta aunque modelosStock haya derivado por
                             // ventas directas u otros ajustes. modelosStock es orientativo.
-                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: Math.max(0, stockActual - qty) });
+                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: stockActual - qty });
                         } else {
-                            transaction.update(r.ref, { cantidadUnidades: Math.max(0, stockActual - qty) });
+                            transaction.update(r.ref, { cantidadUnidades: stockActual - qty });
                         }
+                        r.d.unidadesDescontadas = qty;   // lo que realmente salió del inventario (para anular)
                     }
                     // Subtotal según los precios guardados en el pedido
                     const pr = r.d.precios || {};
@@ -1818,13 +1848,21 @@
                     transaction.update(clienteRef, { saldoVacios: sVac }); window.invalidarClientes?.();
                 }
 
+                // Descuento del Acuerdo Comercial sobre el TOTAL, tal como quedó en el pedido.
+                // Antes se perdía al entregar y la venta se registraba por el monto completo.
+                const _dtPed = pedido.descuentoTotalAC || null;
+                const _pctPed = _dtPed ? (Number(_dtPed.porcentaje) || 0) : 0;
+                const totalConDescuento = _pctPed > 0 ? totalVenta * (1 - _pctPed / 100) : totalVenta;
+
                 // Registrar la venta (marcada como originada en pre-venta)
                 const ventaData = {
                     clienteId: pedido.clienteId || null,
                     clienteNombre: pedido.clienteNombre || '',
                     clienteNombrePersonal: pedido.clienteNombrePersonal || '',
                     fecha: new Date(),
-                    total: totalVenta,
+                    total: totalConDescuento,
+                    totalSinDescuento: _pctPed > 0 ? totalVenta : null,
+                    descuentoTotalAC: _pctPed > 0 ? _dtPed : null,
                     productos: itemsVenta,
                     vaciosDevueltosPorTipo: _devueltos,
                     origen: 'preventa',
@@ -1851,6 +1889,12 @@
             document.getElementById('pvPedDetOverlay')?.remove();
             if (_showModal) _showModal('Pedido entregado', `Se entregó el pedido de <strong>${pedido.clienteNombre || 'el cliente'}</strong>. El inventario se ajustó y la venta quedó registrada.`);
         } catch (e) {
+            if (e && e.message === 'STOCK_INSUFICIENTE' && e.faltantes) {
+                const fmt = (u) => `${u} und.`;
+                if (_showModal) _showModal('Stock insuficiente',
+                    `No se puede entregar: el inventario del vendedor no alcanza para:<br><br>${e.faltantes.map(f => `• <b>${f.nombre}</b>: hay ${fmt(f.hay)}, se entregan ${fmt(f.pide)}`).join('<br>')}<br><br>Corrija el inventario (Recarga o Edición de Inventario) y vuelva a intentar.`);
+                return;
+            }
             console.error('Error entregando pedido:', e);
             if (_showModal) _showModal('Error', 'No se pudo completar la entrega. Verifica la conexión e intenta de nuevo.');
         }
@@ -1866,8 +1910,8 @@
     async function anularEntrega(pedido) {
         if (!pedido) return;
         const rol = window.userRole === 'user' ? 'vendedor' : window.userRole;
-        const permitido = (rol === 'vendedor' && pedido.vendedorId === _userId);
-        if (!permitido) { if (_showModal) _showModal('No permitido', 'Solo el vendedor dueño del pedido puede anular la entrega.'); return; }
+        const permitido = rol === 'admin' || (rol === 'vendedor' && pedido.vendedorId === _userId);
+        if (!permitido) { if (_showModal) _showModal('No permitido', 'Solo un administrador o el vendedor dueño del pedido puede anular la entrega.'); return; }
         if (pedido.estado !== 'entregado') { if (_showModal) _showModal('No aplica', 'Solo se puede anular la entrega de un pedido que ya fue entregado.'); return; }
         if (!_runTransaction) { if (_showModal) _showModal('Error', 'No se puede anular sin conexión estable. Intenta de nuevo.'); return; }
 
@@ -1877,6 +1921,10 @@
             despacho = (pedido.productos || []).map(pr => ({ id: pr.id, unidadesDespacho: _pvUnidadesProducto(pr) }));
         }
         despacho = despacho.filter(d => (d.unidadesDespacho || 0) > 0);
+
+        // Se devuelve lo que realmente se descontó en la entrega (entregas nuevas lo guardan);
+        // en entregas anteriores a este cambio se usa lo despachado.
+        const _aDevolver = (d) => (d.unidadesDescontadas != null ? d.unidadesDescontadas : (d.unidadesDespacho || 0));
 
         _showModal('Anular entrega', `¿Seguro que deseas anular la entrega del pedido de <strong>${pedido.clienteNombre || 'este cliente'}</strong>?<br><br>Se devolverá el inventario, se eliminará la venta generada y el pedido volverá a <strong>\u201ccargado\u201d</strong>.`, async () => {
             try {
@@ -1902,10 +1950,10 @@
                             const curMod = { ...(invDoc.data().modelosStock || {}) };
                             for (const _m in _distA) curMod[_m] = (curMod[_m] || 0) + (_distA[_m] || 0);
                             const stockActual = invDoc.data().cantidadUnidades || 0;
-                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: stockActual + (r.d.unidadesDespacho || 0) });
+                            transaction.update(r.ref, { modelosStock: curMod, cantidadUnidades: stockActual + _aDevolver(r.d) });
                         } else {
                             const stockActual = invDoc.data().cantidadUnidades || 0;
-                            transaction.update(r.ref, { cantidadUnidades: stockActual + (r.d.unidadesDespacho || 0) });
+                            transaction.update(r.ref, { cantidadUnidades: stockActual + _aDevolver(r.d) });
                         }
                     });
                     // 3. Revertir los vacíos aplicados al cliente en la entrega
