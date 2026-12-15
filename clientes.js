@@ -1583,8 +1583,10 @@
                 coordenadas: (document.getElementById('editCoordenadas').value || '').trim(),
                 correo: (document.getElementById('editCorreo')?.value || '').trim(),
                 datosAdicionales: datosAdicionales, 
-                aplicaRetencion: aplicaRetencion,
-                saldoVacios: cliente.saldoVacios || {} 
+                aplicaRetencion: aplicaRetencion
+                // saldoVacios NO se envía: el guardado es con merge, así se conserva el saldo
+                // real del servidor (antes se pisaba con la copia de pantalla y se perdían
+                // los vacíos de ventas hechas mientras el formulario estaba abierto).
             };
 
             if (!updatedData.nombreComercial) {
