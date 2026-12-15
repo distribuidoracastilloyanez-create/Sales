@@ -268,6 +268,7 @@
         if (!file) return;
         _showModal('Procesando', 'Leyendo el archivo...', null, '', null, false);
         try {
+            await window.cargarLibreria('xlsx');
             const data = await file.arrayBuffer();
             const wb = XLSX.read(new Uint8Array(data), { type: 'array' });
             const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false });
