@@ -609,18 +609,27 @@
     };
     async function renderUserList() {
         const cont = document.getElementById('user-list-container'); if (!cont) return;
-        try { const uRef = _collection(_db, "users"); const snap = await _getDocs(uRef); const users = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b)=>(a.email||'').localeCompare(b.email||''));
+        try { const uRef = _collection(_db, "users"); const snap = await _getDocs(uRef); const _ROLES_OK = ['admin','vendedor','user','despachador'];
+            // Las cuentas pendientes de aprobación van primero
+            const users = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b)=>{
+                const pa = _ROLES_OK.includes(a.role) ? 1 : 0, pb = _ROLES_OK.includes(b.role) ? 1 : 0;
+                return (pa - pb) || (a.email||'').localeCompare(b.email||'');
+            });
             let tHTML = `<table class="min-w-full bg-white text-sm"><thead class="bg-gray-200 sticky top-0 z-10"><tr><th class="py-2 px-4 border-b text-left">Email</th><th class="py-2 px-4 border-b text-left">Rol</th><th class="py-2 px-4 border-b text-left">Ruta</th></tr></thead><tbody>`;
+            // El correo viene de la cuenta: se escapa antes de ponerlo en la tabla y en el onchange
+            const _escH = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const _escJ = (t) => String(t || '').replace(/[^a-zA-Z0-9@._+-]/g, '');
             users.forEach(u => {
                 // 'user' (antiguo) se considera Vendedor por compatibilidad
-                const rol = (u.role === 'user') ? 'vendedor' : (u.role || 'vendedor');
+                // Sin rol válido = pendiente de aprobación (sin acceso al sistema)
+                const rol = (u.role === 'user') ? 'vendedor' : (_ROLES_OK.includes(u.role) ? u.role : 'pendiente');
                 const rutaActual = u.zonaPreventa || '';
                 const rutasOpts = (window.RUTAS_REPARTO || ['Palo Gordo', 'Santa Teresa']);
                 // El admin no reparte ruta; a vendedores y despachadores se les puede asignar.
-                const celdaRuta = (rol === 'admin')
+                const celdaRuta = (rol === 'admin' || rol === 'pendiente')
                     ? '<span class="text-xs text-gray-400">—</span>'
                     : `<select onchange="window.adminModule.handleRutaChange('${u.id}', this.value)" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="">— Sin ruta —</option>${rutasOpts.map(r => `<option value="${r}" ${rutaActual === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
-                tHTML += `<tr class="hover:bg-gray-50"><td class="py-2 px-4 border-b">${u.email||'N/A'}</td><td class="py-2 px-4 border-b"><select onchange="window.adminModule.handleRoleChange('${u.id}', this.value, '${u.email||'N/A'}')" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="admin" ${rol==='admin'?'selected':''}>Administrador</option><option value="vendedor" ${rol==='vendedor'?'selected':''}>Vendedor</option><option value="despachador" ${rol==='despachador'?'selected':''}>Despachador / Mkt</option></select></td><td class="py-2 px-4 border-b">${celdaRuta}</td></tr>`;
+                tHTML += `<tr class="${rol==='pendiente' ? 'bg-amber-50' : 'hover:bg-gray-50'}"><td class="py-2 px-4 border-b">${_escH(u.email)||'N/A'}${rol==='pendiente' ? '<div class="text-[11px] font-bold text-amber-700">Pendiente de aprobación</div>' : ''}</td><td class="py-2 px-4 border-b"><select onchange="window.adminModule.handleRoleChange('${_escJ(u.id)}', this.value, '${_escJ(u.email)||'N/A'}')" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="pendiente" ${rol==='pendiente'?'selected':''}>Sin acceso (pendiente)</option><option value="admin" ${rol==='admin'?'selected':''}>Administrador</option><option value="vendedor" ${rol==='vendedor'?'selected':''}>Vendedor</option><option value="despachador" ${rol==='despachador'?'selected':''}>Despachador / Mkt</option></select></td><td class="py-2 px-4 border-b">${celdaRuta}</td></tr>`;
             });
             tHTML += `</tbody></table>`; cont.innerHTML = tHTML;
         } catch (error) { cont.innerHTML = `<p class="text-red-500">Error al cargar.</p>`; }
