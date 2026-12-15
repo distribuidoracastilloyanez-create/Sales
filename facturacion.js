@@ -289,7 +289,8 @@
             precios:         p.precios || { cj: 0, paq: 0, und: p.precioPorUnidad || 0 },
             cantidadVendida: p.cantidadVendida || { cj: 0, paq: 0, und: 0 },
             cantidad:        p.cantidad || 0,
-            total:           p.total || 0
+            total:           p.total || 0,
+            iva:             (p.iva !== undefined) ? p.iva : undefined
         }));
 
         _esVentaSimulada   = false;
@@ -300,7 +301,7 @@
             rif:             v.clienteRif || v.rif || 'N/A',
             aplicaRetencion: v.aplicaRetencion || false
         };
-        _ventaParaFacturar = { productos, total: v.total || 0, esMensual: false, desdeCXC: true };
+        _ventaParaFacturar = { productos, total: v.total || 0, esMensual: false, desdeCXC: true, descuentoTotalAC: v.descuentoTotalAC || null };
 
         // Ocultar los paneles de origen (cliente / simular / tipo de venta), ir directo al paso 3
         document.getElementById('facPanelCliente')?.classList.add('hidden');
@@ -428,10 +429,13 @@
         // porque _ventasEncontradas está ordenado descendente por fecha)
         const productosMap = {};
         ventasMes.forEach(v => {
+            const fDescV = _factorDescuentoVenta(v);
             (v.productos || []).forEach(p => {
-                const key = p.id || `${p.marca || ''}|${p.presentacion || ''}`;
+                // Ventas con distinto descuento del mismo producto van en líneas separadas
+                const key = (p.id || `${p.marca || ''}|${p.presentacion || ''}`) + (fDescV !== 1 ? `|d${fDescV}` : '');
                 if (!productosMap[key]) {
                     productosMap[key] = JSON.parse(JSON.stringify(p));
+                    productosMap[key]._factorDesc = fDescV;
                     productosMap[key].cantidadVendida = {
                         cj:  parseInt(p.cantidadVendida?.cj)  || 0,
                         paq: parseInt(p.cantidadVendida?.paq) || 0,
@@ -974,6 +978,12 @@
     // ─────────────────────────────────────────────
     let _isGeneratingFactura = false;
 
+    // Factor de precio por descuento sobre el total (Acuerdo Comercial). 1 = sin descuento.
+    function _factorDescuentoVenta(v) {
+        const pct = Number(v && v.descuentoTotalAC && v.descuentoTotalAC.porcentaje) || 0;
+        return (pct > 0 && pct < 100) ? (1 - pct / 100) : 1;
+    }
+
     async function generarFacturaFiscal() {
         if (_isGeneratingFactura) return;
 
@@ -1015,11 +1025,19 @@
         let subtotalBase   = 0;
         let subtotalExento = 0;
         let ivaTotal       = 0;
+        const baseBsPorAlicuota = {};   // para calcular el IVA sobre bases ya redondeadas
+        const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+        // Descuento del Acuerdo Comercial sobre el total de la venta: se reparte en
+        // cada línea para que la factura cuadre con lo cobrado. En la factura mensual
+        // cada producto trae su propio factor (las ventas del mes pueden tener distinto %).
+        const factorVenta = _factorDescuentoVenta(_ventaParaFacturar);
 
         const catMap = {};
         const lineasPlanas = [];
 
         productosFactura.forEach(p => {
+            const fDesc = (p._factorDesc != null) ? p._factorDesc : factorVenta;
             const prod     = _productosCache[p.id] || p;
             // El IVA debe ser el que tenía el producto EN LA VENTA, no el actual:
             // si después se cambió su condición fiscal, la factura de una venta
@@ -1048,16 +1066,22 @@
             const qPaq = parseInt(p.cantidadVendida?.paq) || 0;
             const qUnd = parseInt(p.cantidadVendida?.und) || 0;
 
-            const addLinea = (cantidad, unidadMedida, pvpUSD) => {
-                if (cantidad <= 0 || pvpUSD <= 0) return;
-                let baseUSD;
+            // Alícuota del producto en la venta (16 por defecto si no es exento)
+            const alic = esExento ? 0 : (parseFloat(ivaVenta) || 16);
+
+            const addLinea = (cantidad, unidadMedida, pvpUSDLista) => {
+                if (cantidad <= 0 || pvpUSDLista <= 0) return;
+                const pvpUSD = pvpUSDLista * fDesc;
+                const baseUSD = esExento ? pvpUSD : pvpUSD / (1 + alic / 100);
+                // Redondeo por línea a 2 decimales en Bs (precio unitario y total),
+                // y los subtotales se arman con esas líneas para que la suma cuadre.
+                const precioUnitBs = r2(baseUSD * tasaBs);
+                const totalLineaBs = r2(cantidad * precioUnitBs);
                 if (esExento) {
-                    baseUSD = pvpUSD;
-                    subtotalExento += cantidad * baseUSD;
+                    subtotalExento += totalLineaBs / tasaBs;
                 } else {
-                    baseUSD = pvpUSD / 1.16;
-                    subtotalBase += cantidad * baseUSD;
-                    ivaTotal     += cantidad * (pvpUSD - baseUSD);
+                    subtotalBase += totalLineaBs / tasaBs;
+                    baseBsPorAlicuota[alic] = (baseBsPorAlicuota[alic] || 0) + totalLineaBs;
                 }
                 const linea = {
                     productoId:       p.id || '',
@@ -1067,9 +1091,9 @@
                     cantidad,
                     unidadMedida,
                     exento:           esExento,
-                    alicuota:         esExento ? '' : '16',
-                    precioUnitarioBs: baseUSD * tasaBs,
-                    totalBs:          cantidad * baseUSD * tasaBs,
+                    alicuota:         esExento ? '' : String(alic),
+                    precioUnitarioBs: precioUnitBs,
+                    totalBs:          totalLineaBs,
                     marca:            p.marca || '',
                     segmento:         p.segmento || '',
                     presentacion:     p.presentacion || ''
@@ -1095,6 +1119,8 @@
                 ? a.orden - b.orden
                 : a.label.localeCompare(b.label));
 
+        ivaTotal = Object.keys(baseBsPorAlicuota)
+            .reduce((s, a) => s + r2(baseBsPorAlicuota[a] * parseFloat(a) / 100), 0) / tasaBs;
         const totalOp      = subtotalBase + subtotalExento + ivaTotal;
         const retencionUSD = _clienteSeleccionado.aplicaRetencion ? ivaTotal * 0.75 : 0;
         const totalPagar   = totalOp - retencionUSD;
