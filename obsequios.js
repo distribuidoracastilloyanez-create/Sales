@@ -320,7 +320,7 @@
             <div class="text-center space-y-4">
                 <p class="font-medium text-gray-700">Entrega de obsequio registrada exitosamente.<br>¿Cómo desea enviar el comprobante?</p>
                 <button id="btnImg" class="w-full py-3 bg-green-600 text-white font-bold rounded-lg shadow hover:bg-green-700 transition">Compartir Imagen (WhatsApp)</button>
-                <button id="btnTxt" class="w-full py-3 bg-blue-600 text-white font-bold rounded-lg shadow hover:bg-blue-700 transition">Copiar Texto</button>
+                <button id="btnTxt" class="w-full py-3 bg-[#16305C] text-white font-bold rounded-lg shadow hover:bg-[#0F2346] transition">Copiar Texto</button>
             </div>
         `;
         _showModal('Comprobante Generado', html, null, '');
@@ -437,14 +437,14 @@
                             <input type="date" id="obsDateEnd" value="${today}" class="w-full p-2.5 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                         </div>
                         <div class="flex items-end">
-                            <button id="btnSearch" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-lg shadow-md transition-colors">Buscar</button>
+                            <button id="btnSearch" class="w-full bg-[#16305C] hover:bg-[#0F2346] text-white font-bold px-4 py-2.5 rounded-lg shadow-md transition-colors">Buscar</button>
                         </div>
                     </div>
                     
                     <div id="rList" class="space-y-3 max-h-[60vh] overflow-y-auto pr-2 pb-4">
                         <p class="text-center text-gray-500 italic mt-10">Presione buscar para cargar los registros.</p>
                     </div>
-                    <button onclick="window.showGestionObsequiosView()" class="w-full mt-6 py-3 bg-gray-400 hover:bg-gray-500 text-white font-bold rounded-lg shadow transition">Volver al Menú</button>
+                    <button onclick="window.showGestionObsequiosView()" class="w-full mt-6 py-3 bg-white border border-[#16305C] hover:bg-[#EEF3FA] text-[#16305C] font-bold rounded-lg shadow transition">Volver al Menú</button>
                 </div>
             </div>
         `;
