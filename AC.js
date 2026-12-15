@@ -202,10 +202,10 @@
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-3 pt-5 w-full max-w-2xl mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Acuerdo Comercial</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Descuentos negociados por cliente</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Descuentos negociados por cliente</p>
                         </div>
                         <div class="flex gap-1.5">
                             <button id="acVerTodos" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Ver todos</button>
@@ -255,11 +255,11 @@
                                 <div id="acVigenciaWrap" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-2.5 mb-3">
                                     <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Vigencia</p>
                                     <div class="flex flex-wrap gap-1.5">
-                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-slate-800 has-[:checked]:bg-slate-800 has-[:checked]:text-white transition">
+                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-[#16305C] has-[:checked]:bg-[#16305C] has-[:checked]:text-white transition">
                                             <input type="radio" name="acTemp" value="proxima" class="hidden"><span>Próxima venta</span></label>
-                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-slate-800 has-[:checked]:bg-slate-800 has-[:checked]:text-white transition">
+                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-[#16305C] has-[:checked]:bg-[#16305C] has-[:checked]:text-white transition">
                                             <input type="radio" name="acTemp" value="cantidad" class="hidden"><span>Cantidad de ventas</span></label>
-                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-slate-800 has-[:checked]:bg-slate-800 has-[:checked]:text-white transition">
+                                        <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-white border border-slate-300 rounded-md px-2.5 py-1.5 has-[:checked]:border-[#16305C] has-[:checked]:bg-[#16305C] has-[:checked]:text-white transition">
                                             <input type="radio" name="acTemp" value="indefinido" checked class="hidden"><span>Indefinido</span></label>
                                     </div>
                                     <div id="acCantWrap" class="hidden mt-2 flex items-center gap-2">
@@ -268,7 +268,7 @@
                                     </div>
                                 </div>
 
-                                <button id="acGuardar" class="hidden w-full py-2.5 bg-slate-800 text-white rounded-lg font-semibold text-sm hover:bg-slate-900 transition disabled:opacity-30">Guardar descuento</button>
+                                <button id="acGuardar" class="hidden w-full py-2.5 bg-[#16305C] text-white rounded-lg font-semibold text-sm hover:bg-[#0F2346] transition disabled:opacity-30">Guardar descuento</button>
                             </div>
                         </div>
                     </div>
@@ -440,7 +440,7 @@
                 <div class="min-w-0">
                     <div class="text-xs font-semibold text-slate-800 truncate">${(r.alcance || {}).etiqueta || 'Descuento'}</div>
                     <div class="text-[10px] text-slate-600 font-medium">${pctTexto(r)}</div>
-                    <div class="text-[10px] text-slate-400 mt-0.5 leading-tight">${detalleProductos(r)}</div>
+                    <div class="text-[10px] text-[#BBD2EE] mt-0.5 leading-tight">${detalleProductos(r)}</div>
                     <div class="text-[10px] ${off ? 'text-slate-400' : 'text-emerald-700'} font-medium mt-0.5">${off ? 'Agotado' : _textoVigencia(r)}</div>
                 </div>
                 <button class="ac-del-regla text-[10px] text-red-500 hover:underline shrink-0" data-id="${r.id}">Eliminar</button>
@@ -525,7 +525,7 @@
             const cont = document.getElementById('acProdLista');
             cont.innerHTML = res.slice(0, 200).map(p => {
                 const sel = _nuevaRegla.valores.includes(p.id);
-                return `<button type="button" data-id="${p.id}" class="ac-prod w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-slate-800 text-white hover:bg-slate-800' : ''}">
+                return `<button type="button" data-id="${p.id}" class="ac-prod w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">
                     ${p.presentacion || ''}${p.marca ? ' · ' + p.marca : ''}</button>`;
             }).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados.</p>';
             cont.querySelectorAll('.ac-prod').forEach(b => b.addEventListener('click', () => {
@@ -804,10 +804,10 @@
         document.getElementById('acTodosOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'acTodosOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-semibold text-sm">Acuerdos comerciales</div>
                     <div class="text-[10px] text-slate-400">Toca un cliente para ver, editar o eliminar sus descuentos</div>
                 </div>
