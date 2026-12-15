@@ -352,7 +352,7 @@
                     <td class="py-2 px-3 border-b">${vCamion || 'N/A'}</td>
                     <td class="py-2 px-3 border-b text-right font-semibold">$${(cierre.total || 0).toFixed(2)}</td>
                     <td class="py-2 px-3 border-b text-center space-x-2">
-                        <button onclick="window.dataModule.showClosingDetail('${cierre.id}')" class="px-3 py-1 bg-blue-500 text-white text-xs rounded-lg hover:bg-blue-600">Ver</button>
+                        <button onclick="window.dataModule.showClosingDetail('${cierre.id}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ver</button>
                         <button onclick="window.dataModule.handleDownloadSingleClosing('${cierre.id}')" title="Descargar" class="p-1.5 bg-green-500 text-white text-xs rounded-lg hover:bg-green-600 align-middle"> <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"> <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /> </svg> </button>
                     </td>
                 </tr> `;
@@ -655,7 +655,7 @@
         ov.className = 'fixed inset-0 z-[9999] bg-white flex flex-col';
         ov.innerHTML = `
             <style>#detalleCierreOverlay .dc-scroll{scrollbar-width:none;-ms-overflow-style:none;} #detalleCierreOverlay .dc-scroll::-webkit-scrollbar{width:0;height:0;display:none;}</style>
-            <div class="flex items-center justify-between px-4 py-2 bg-slate-800 text-white shrink-0">
+            <div class="flex items-center justify-between px-4 py-2 bg-[#16305C] text-white shrink-0">
                 <span class="font-semibold text-sm truncate">${titulo}</span>
                 <button id="dcClose" class="text-xs bg-red-500/90 hover:bg-red-500 rounded px-4 py-1.5 font-bold shrink-0">Cerrar</button>
             </div>
