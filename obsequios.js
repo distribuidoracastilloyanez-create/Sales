@@ -304,7 +304,26 @@
                         t.update(cliRef, { saldoVacios: sv });
                     }
                     
-                    t.set(invRef, { cantidadUnidades: newStock }, { merge: true });
+                    // Productos con modelos: descontar también por modelo (antes solo se
+                    // bajaba el total y la suma de modelos quedaba mayor que el stock).
+                    // Se toma de los modelos con más existencia y se guarda el reparto
+                    // en el registro para devolverlo exacto si se elimina.
+                    const invUpd = { cantidadUnidades: newStock };
+                    const iData = iDoc.exists() ? iDoc.data() : {};
+                    const ms = iData.modelosStock || {};
+                    if ((p.manejaModelos || iData.manejaModelos) && Object.keys(ms).length) {
+                        const nuevoMs = { ...ms };
+                        const dist = {};
+                        let falta = unidadesARestar;
+                        Object.keys(nuevoMs).sort((a, b) => (nuevoMs[b] || 0) - (nuevoMs[a] || 0)).forEach(m => {
+                            if (falta <= 0) return;
+                            const toma = Math.min(falta, Math.max(0, nuevoMs[m] || 0));
+                            if (toma > 0) { nuevoMs[m] -= toma; dist[m] = toma; falta -= toma; }
+                        });
+                        invUpd.modelosStock = nuevoMs;
+                        regData.modelosDistribucion = dist;
+                    }
+                    t.set(invRef, invUpd, { merge: true });
                     t.set(regRef, regData);
                 });
 
@@ -629,7 +648,13 @@
                     const factorHistorico = r.unidadesPorCaja || prodDef.unidadesPorCaja || 1;
                     const unidadesARestaurar = r.cantidadCajas * factorHistorico;
                     
-                    t.set(iRef, { cantidadUnidades: currentStock + unidadesARestaurar }, { merge: true });
+                    const restUpd = { cantidadUnidades: currentStock + unidadesARestaurar };
+                    if (r.modelosDistribucion && Object.keys(r.modelosDistribucion).length && i.exists()) {
+                        const ms = { ...(i.data().modelosStock || {}) };
+                        for (const m in r.modelosDistribucion) ms[m] = (ms[m] || 0) + (r.modelosDistribucion[m] || 0);
+                        restUpd.modelosStock = ms;
+                    }
+                    t.set(iRef, restUpd, { merge: true });
                     
                     if (c.exists()) {
                         const sv = c.data().saldoVacios || {};
