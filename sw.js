@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v225'; // v225: revisión de v224 (recarga en modo sin conexión manual, factura mensual con una línea por producto, acuerdos sin restar usos dos veces); v224: correcciones de auditoría; incluye v200-v223
+const CACHE_NAME = 'ventas-app-cache-v226'; // v226: Analista de Clientes por Compras y Pagos: ver y compartir el ticket de cada venta desde el Historial, y aviso cuando un pago T/E del CXC coincide con una venta no facturada en el CXC; incluye v200-v225
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
