@@ -226,14 +226,17 @@
         }
 
         const btnVolver = _calSoloLectura && _calVolverFn
-            ? `<button id="calVolverBtn" class="px-3 py-1.5 bg-gray-400 text-white text-sm rounded hover:bg-gray-500 font-bold transition">Volver</button>`
-            : `<button onclick="window.showCXCView()" class="px-3 py-1.5 bg-gray-400 text-white text-sm rounded hover:bg-gray-500 font-bold transition">Volver</button>`;
+            ? `<button id="calVolverBtn" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md hover:bg-white/20 font-medium transition shrink-0">Volver</button>`
+            : `<button onclick="window.showCXCView()" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md hover:bg-white/20 font-medium transition shrink-0">Volver</button>`;
 
         _mainContent.innerHTML = `
             <div class="p-3 pt-8 w-full max-w-lg mx-auto">
-                <div class="bg-white/95 backdrop-blur-sm p-4 sm:p-6 rounded-lg shadow-xl">
-                    <div class="flex items-center justify-between mb-4">
-                        <h2 class="text-xl font-bold text-gray-800 flex items-center gap-2">Tasas BCV${_calSoloLectura ? ' <span class="text-[10px] bg-gray-200 text-gray-500 px-1.5 py-0.5 rounded font-bold uppercase">Solo lectura</span>' : ''}</h2>
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
+                    <div class="-m-3 sm:-m-4 mb-3 sm:mb-4 px-4 py-3 flex items-center justify-between text-left" style="background:#16305C">
+                        <div class="min-w-0">
+                            <h2 class="text-base font-semibold text-white tracking-tight truncate flex items-center gap-2">Tasas BCV${_calSoloLectura ? ' <span class="text-[9px] bg-white/15 text-white px-1.5 py-0.5 rounded font-bold uppercase">Solo lectura</span>' : ''}</h2>
+                            <p class="text-[10px] mt-0.5 truncate" style="color:#BBD2EE">Tasa oficial del Banco Central por día</p>
+                        </div>
                         ${btnVolver}
                     </div>
                     <p class="text-xs text-gray-500 mb-4">${_calSoloLectura ? 'Consulta los valores históricos de la tasa BCV. Los días con tasa aparecen resaltados.' : 'Toca un día para registrar o editar su tasa. Los días con tasa aparecen resaltados.'}</p>
@@ -315,7 +318,7 @@
             html += `
                 <button data-iso="${iso}" data-dia="${d}"
                     class="cal-day relative flex flex-col items-center justify-center rounded-lg py-1.5 transition
-                        ${tiene ? 'bg-purple-600 text-white shadow-sm hover:bg-purple-700' : 'bg-gray-50 text-gray-700 hover:bg-gray-200'}
+                        ${tiene ? 'bg-[#16305C] text-white shadow-sm hover:bg-[#0F2346]' : 'bg-gray-50 text-gray-700 hover:bg-gray-200'}
                         ${esHoy && !tiene ? 'ring-2 ring-purple-400' : ''}
                         ${esHoy && tiene ? 'ring-2 ring-yellow-300' : ''}">
                     <span class="text-sm font-bold leading-none">${d}</span>
@@ -1367,12 +1370,12 @@
                     
                     <div class="flex gap-2 mt-0.5">
                         <button onclick="window.cxcModule.showClientDetailsByName('${safeName}')" 
-                            class="flex-1 py-1.5 bg-blue-600 text-white font-semibold rounded hover:bg-blue-700 active:bg-blue-800 transition flex justify-center items-center gap-1.5 text-xs">
+                            class="flex-1 py-1.5 bg-[#16305C] text-white font-semibold rounded hover:bg-[#0F2346] active:bg-blue-800 transition flex justify-center items-center gap-1.5 text-xs">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                             Detalle
                         </button>
                         <button onclick="window.cxcModule.handleShareClientHistory('${safeName}')" 
-                            class="flex-1 py-1.5 bg-orange-500 text-white font-semibold rounded hover:bg-orange-600 active:bg-orange-700 transition flex justify-center items-center gap-1.5 text-xs">
+                            class="flex-1 py-1.5 bg-[#16305C] text-white font-semibold rounded hover:bg-[#0F2346] active:bg-orange-700 transition flex justify-center items-center gap-1.5 text-xs">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
                             Compartir
                         </button>
@@ -2130,7 +2133,7 @@
                         <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
                             <img src="${dataUrl}" class="w-full max-h-[50vh] object-contain shadow-sm rounded" alt="Recibo Consignaciones" />
                         </div>
-                        <button id="btnCompartirReciboConsignacion" class="w-full py-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
+                        <button id="btnCompartirReciboConsignacion" class="w-full py-3 bg-[#16305C] hover:bg-[#0F2346] text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
                             Compartir Resumen
                         </button>
