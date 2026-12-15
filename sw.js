@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v220'; // v220: librerías de Excel (xlsx, exceljs) se cargan solo cuando se usan, no en cada arranque; incluye v200-v219
+const CACHE_NAME = 'ventas-app-cache-v221'; // v221: estilo corporativo en botones y pantallas que quedaban con el estilo anterior; al agregar sector/rubro/segmento/marca aparece elegido; se quitó el botón 'Configuración' de Pre-Venta que no hacía nada; incluye v200-v220
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
