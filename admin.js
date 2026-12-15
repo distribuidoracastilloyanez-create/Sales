@@ -432,6 +432,7 @@
     }
 
     async function handleExportInventario() {
+        if (!(await window.asegurarLibreria('exceljs'))) return;
         if (typeof ExcelJS === 'undefined') { _showModal('Error', 'Librería ExcelJS no cargada.'); return; }
         _showModal('Progreso', 'Generando Excel...');
         try { 
@@ -489,8 +490,9 @@
         document.getElementById('backToImportExportBtn').addEventListener('click', showImportExportInventarioView);
     }
 
-    function handleFileUploadInventario(event) {
+    async function handleFileUploadInventario(event) {
         if (!event.target || !event.target.files || event.target.files.length === 0) return;
+        if (!(await window.asegurarLibreria('xlsx'))) return;
         const file = event.target.files[0]; _inventarioParaImportar = [];
         const reader = new FileReader(); 
         reader.onload = function(e) { 
