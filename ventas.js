@@ -561,7 +561,7 @@
     }
 
   function showSharingOptions(venta, productos, vaciosDevueltosPorTipo, tipo, callbackFinal, tipoOperacion) {
-      const modalContent = `<div class="text-center"><h3 class="text-xl font-bold mb-4">Generar ${tipo}</h3><p class="mb-6">Elige formato.</p><div class="space-y-4"><button id="printTextBtn" class="w-full px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-bold shadow">Imprimir (Texto)</button><button id="shareImageBtn" class="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow">Compartir (Imagen)</button></div></div>`;
+      const modalContent = `<div class="text-center"><h3 class="text-xl font-bold mb-4">Generar ${tipo}</h3><p class="mb-6">Elige formato.</p><div class="space-y-4"><button id="printTextBtn" class="w-full px-6 py-3 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] font-bold shadow">Imprimir (Texto)</button><button id="shareImageBtn" class="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow">Compartir (Imagen)</button></div></div>`;
         _showModal('Elige opción', modalContent, null, ''); 
         
         setTimeout(() => {
