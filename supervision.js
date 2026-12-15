@@ -1,11 +1,33 @@
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls;
-    let _showMainMenu, _showModal, _collection, _getDocs, _getDoc, _query, _where, _doc, _setDoc, _writeBatch;
+    let _showMainMenu, _showModal, _collection, _getDocs, _getDoc, _query, _where, _doc, _setDoc, _writeBatch, _runTransaction;
 
     const PUBLIC_DATA_ID = window.AppConfig.PUBLIC_DATA_ID;
     let _usersCache = [];
     let _masterMapCache = {};
     let _lastAuditData = [];
+
+    // Lleva el stock al teórico SOLO si sigue igual al valor auditado (físico).
+    // Antes se sobrescribía directo y una venta hecha entre la auditoría y el clic se perdía.
+    async function _aTeoricoSeguro(userId, items) {
+        if (!_runTransaction) throw new Error('Sin conexión estable para aplicar la corrección.');
+        await _runTransaction(_db, async (tx) => {
+            const refs = items.map(it => _doc(_db, `artifacts/${_appId}/users/${userId}/inventario`, it.id));
+            const snaps = await Promise.all(refs.map(r => tx.get(r)));
+            snaps.forEach((s, i) => {
+                const actual = s.exists() ? (s.data().cantidadUnidades || 0) : 0;
+                if (actual !== Number(items[i].fisico)) {
+                    const e = new Error('STOCK_CAMBIO');
+                    e.producto = (s.exists() && s.data().presentacion) || items[i].id;
+                    throw e;
+                }
+            });
+            refs.forEach((r, i) => tx.set(r, { cantidadUnidades: Number(items[i].teorico) }, { merge: true }));
+        });
+    }
+    function _avisoStockCambio(e) {
+        setTimeout(() => _showModal('Stock cambió', `El stock de <b>${e.producto}</b> cambió desde la auditoría (por ejemplo, una venta). No se aplicó ninguna corrección.<br><br>La auditoría se actualizó: revise y vuelva a aplicar.`), 400);
+    }
 
     window.initSupervision = function(dependencies) {
         _db               = dependencies.db;
@@ -24,6 +46,7 @@
         _where            = dependencies.where;
         _doc              = dependencies.doc;
         _writeBatch       = dependencies.writeBatch;
+        _runTransaction   = dependencies.runTransaction;
         console.log("Módulo Supervisión Inicializado.");
     };
 
@@ -1076,7 +1099,9 @@
             _showModal('Progreso', 'Aplicando corrección de auditoría...', null, '', null, false);
             try {
                 if (type === 'TO_TEORICO') {
-                    await _setDoc(_doc(_db, `artifacts/${_appId}/users/${userId}/inventario`, pId), { cantidadUnidades: teorico }, { merge: true });
+                    // Solo se sobrescribe si el stock sigue siendo el que se auditó: si el
+                    // vendedor vendió algo mientras tanto, se pide volver a auditar.
+                    await _aTeoricoSeguro(userId, [{ id: pId, teorico, fisico }]);
                 } else {
                     await _setDoc(_doc(_collection(_db, `artifacts/${_appId}/users/${userId}/historial_correcciones`)), {
                         fecha: new Date(), usuarioId: _userId, tipoAjuste: 'AUDITORIA_RESOLUCION',
@@ -1086,6 +1111,7 @@
                 await executeAudit();
                 setTimeout(() => _showModal('Éxito', 'Corrección aplicada exitosamente.'), 400);
             } catch (e) {
+                if (e && e.message === 'STOCK_CAMBIO') { _avisoStockCambio(e); await executeAudit(); return; }
                 console.error(e);
                 _showModal('Error', 'Fallo al corregir: ' + e.message);
             }
@@ -1121,16 +1147,12 @@
 
             _showModal('Progreso', 'Aplicando corrección masiva en lote...', null, '', null, false);
             try {
-                let batch = _writeBatch(_db);
-                let ops = 0;
+                const batch = _writeBatch(_db);
 
                 if (type === 'TO_TEORICO') {
-                    for (const item of errores) {
-                        batch.set(_doc(_db, `artifacts/${_appId}/users/${userId}/inventario`, item.id), { cantidadUnidades: item.teorico }, { merge: true });
-                        ops++;
-                        if (ops >= 400) { await batch.commit(); batch = _writeBatch(_db); ops = 0; }
+                    for (let i = 0; i < errores.length; i += 200) {
+                        await _aTeoricoSeguro(userId, errores.slice(i, i + 200));
                     }
-                    if (ops > 0) await batch.commit();
                 } else {
                     batch.set(_doc(_collection(_db, `artifacts/${_appId}/users/${userId}/historial_correcciones`)), {
                         fecha: new Date(), usuarioId: _userId, tipoAjuste: 'AUDITORIA_RESOLUCION_MASIVA',
@@ -1142,6 +1164,7 @@
                 await executeAudit();
                 setTimeout(() => _showModal('Éxito', 'Corrección masiva aplicada exitosamente.'), 400);
             } catch (e) {
+                if (e && e.message === 'STOCK_CAMBIO') { _avisoStockCambio(e); await executeAudit(); return; }
                 console.error(e);
                 _showModal('Error', 'Fallo al corregir en lote: ' + e.message);
             }
