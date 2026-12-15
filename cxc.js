@@ -618,6 +618,7 @@
                 if (r) filas.push(r); else if (/Bs/i.test(l)) descartadas++;
             });
         } else {
+            await window.cargarLibreria('xlsx');
             // sheetRows: el formato del Excel original llega hasta la fila 1.048.576;
             // sin este límite el teléfono se congela recorriendo filas vacías.
             const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true, sheetRows: 5000 });
@@ -2664,6 +2665,7 @@
         const reader = new FileReader();
         reader.onload = async (e) => {
             try {
+                await window.cargarLibreria('xlsx');
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                 
