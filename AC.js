@@ -9,7 +9,7 @@
 
     let _db, _userId, _appId, _mainContent;
     let _showMainMenu, _showModal;
-    let _collection, _doc, _getDoc, _setDoc, _getDocs, _deleteDoc;
+    let _collection, _doc, _getDoc, _setDoc, _getDocs, _deleteDoc, _runTransaction;
 
     window.initAC = function (deps) {
         _db          = deps.db;
@@ -24,6 +24,7 @@
         _setDoc      = deps.setDoc;
         _getDocs     = deps.getDocs;
         _deleteDoc   = deps.deleteDoc;
+        _runTransaction = deps.runTransaction;
     };
 
     const getPublicDataId = () => window.AppConfig.PUBLIC_DATA_ID;
@@ -32,6 +33,38 @@
     const pathProductos = () => `artifacts/${getPublicDataId()}/public/data/productos`;
     // Colección NUEVA y aislada de los acuerdos
     const pathAcuerdos  = () => `artifacts/${getPublicDataId()}/public/data/acuerdos_comerciales`;
+    // Contadores de uso de las reglas limitadas ('próxima venta' / 'X ventas').
+    // Van APARTE del acuerdo para que el vendedor no necesite permiso de escritura
+    // sobre el acuerdo (solo el admin lo modifica). Formato: { [reglaId]: vecesUsada }.
+    const pathUso       = () => `artifacts/${getPublicDataId()}/public/data/acuerdos_uso`;
+
+    const _sinRed = () => !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
+    const _esLimitada = (r) => !!r && ((r.temporalidad || {}).tipo || 'indefinido') !== 'indefinido';
+
+    // Aplica los usos registrados a las reglas (copia): restantes efectivas.
+    function _mezclarUso(reglas, uso) {
+        if (!Array.isArray(reglas)) return [];
+        return reglas.map(r => {
+            const n = Number(uso && uso[r.id]) || 0;
+            if (!n || !_esLimitada(r)) return r;
+            const t = { ...(r.temporalidad || {}) };
+            t.restantes = Math.max(0, (Number(t.restantes) || 0) - n);
+            const c = { ...r, temporalidad: t, usos: (Number(r.usos) || 0) + n };
+            if (t.restantes === 0) c.activo = false;
+            return c;
+        });
+    }
+    async function _leerUso(clienteId) {
+        try {
+            const s = await _getDoc(_doc(_db, pathUso(), clienteId));
+            return s.exists() ? (s.data() || {}) : {};
+        } catch (e) { return {}; }
+    }
+    // El admin guarda el acuerdo con los contadores ya aplicados: se reinician.
+    async function _consolidarUso(clienteId) {
+        try { await _setDoc(_doc(_db, pathUso(), clienteId), { consolidado: new Date().toISOString() }); }
+        catch (e) { console.warn('AC: no se pudo reiniciar el contador de uso.', e); }
+    }
 
     let _acClientes  = [];
     let _acProductos = [];
@@ -53,12 +86,18 @@
     //   } ]
     // Alcances: 'producto' | 'productos' | 'rubro' | 'marca' | 'segmento' | 'total'
 
-    window.acGetAcuerdoCliente = async function (clienteId) {
+    // opciones.paraVenta: en ventas/pedidos SIN conexión no se ofrecen las reglas de
+    // uso limitado, porque no se puede verificar si otro vendedor ya las usó.
+    window.acGetAcuerdoCliente = async function (clienteId, opciones) {
         if (!clienteId || !_db) return null;
         try {
             const snap = await _getDoc(_doc(_db, pathAcuerdos(), clienteId));
             if (!snap.exists()) return null;
-            const d = snap.data();
+            const d = { ...snap.data() };
+            if (Array.isArray(d.reglas) && d.reglas.some(_esLimitada)) {
+                d.reglas = _mezclarUso(d.reglas, await _leerUso(clienteId));
+                if (opciones && opciones.paraVenta && _sinRed()) d.reglas = d.reglas.filter(r => !_esLimitada(r));
+            }
             const tieneLegado = d && d.descuentos && Object.keys(d.descuentos).length;
             const tieneReglas = d && Array.isArray(d.reglas) && d.reglas.length;
             return (tieneLegado || tieneReglas) ? d : null;
@@ -147,31 +186,50 @@
         return { precios: base, aplicado, reglaId };
     };
 
-    // Registra el USO de las reglas aplicadas en una venta: descuenta el contador
-    // de las temporalidades 'proxima' (1 vez) y 'cantidad' (X ventas).
-    // Solo se llama cuando el descuento REALMENTE se aplicó en esa venta.
+    // ── USO DE REGLAS LIMITADAS DENTRO DE UNA TRANSACCIÓN ──
+    // Se usan desde la transacción de la venta / del pedido, así dos vendedores no
+    // pueden usar a la vez una promoción de 'próxima venta'.
+    //   1) acUsoTxLeer(tx, clienteId, reglaIds)  → (fase de lecturas) verifica que
+    //      queden usos; lanza Error('AC_AGOTADA') si alguna ya se agotó.
+    //   2) acUsoTxEscribir(tx, ctx)              → (fase de escrituras) suma 1 uso.
+    window.acReglasLimitadas = function (acuerdo, reglaIds) {
+        if (!acuerdo || !Array.isArray(acuerdo.reglas)) return [];
+        const ids = [...new Set((reglaIds || []).filter(Boolean))];
+        return ids.filter(id => _esLimitada(acuerdo.reglas.find(r => r.id === id)));
+    };
+    window.acUsoTxLeer = async function (tx, clienteId, reglaIds) {
+        const ids = [...new Set((reglaIds || []).filter(Boolean))];
+        if (!clienteId || !ids.length) return null;
+        const acRef = _doc(_db, pathAcuerdos(), clienteId);
+        const usoRef = _doc(_db, pathUso(), clienteId);
+        const [acSnap, usoSnap] = await Promise.all([tx.get(acRef), tx.get(usoRef)]);
+        const uso = usoSnap.exists() ? (usoSnap.data() || {}) : {};
+        const reglas = _mezclarUso(acSnap.exists() ? (acSnap.data().reglas || []) : [], uso);
+        const limitadas = [];
+        ids.forEach(id => {
+            const r = reglas.find(x => x.id === id);
+            if (!_esLimitada(r)) return;
+            if (!_reglaVigente(r)) { const e = new Error('AC_AGOTADA'); e.regla = (r.alcance || {}).etiqueta || id; throw e; }
+            limitadas.push(id);
+        });
+        return limitadas.length ? { usoRef, uso, limitadas } : null;
+    };
+    window.acUsoTxEscribir = function (tx, ctx) {
+        if (!ctx || !ctx.limitadas || !ctx.limitadas.length) return;
+        const upd = { actualizado: new Date().toISOString() };
+        ctx.limitadas.forEach(id => { upd[id] = (Number(ctx.uso[id]) || 0) + 1; });
+        tx.set(ctx.usoRef, upd, { merge: true });
+    };
+
+    // Compatibilidad (versiones anteriores de ventas/preventa en teléfonos sin actualizar):
+    // registra el uso en la colección de contadores, ya no en el acuerdo.
     window.acRegistrarUsoReglas = async function (clienteId, reglaIds) {
-        if (!clienteId || !Array.isArray(reglaIds) || !reglaIds.length || !_db) return;
-        const unicos = [...new Set(reglaIds.filter(Boolean))];
-        if (!unicos.length) return;
+        if (!clienteId || !Array.isArray(reglaIds) || !reglaIds.length || !_db || !_runTransaction) return;
         try {
-            const ref = _doc(_db, pathAcuerdos(), clienteId);
-            const snap = await _getDoc(ref);
-            if (!snap.exists()) return;
-            const data = snap.data();
-            const reglas = Array.isArray(data.reglas) ? data.reglas : [];
-            let cambio = false;
-            reglas.forEach(r => {
-                if (!unicos.includes(r.id)) return;
-                const t = r.temporalidad || { tipo: 'indefinido' };
-                if (t.tipo === 'indefinido') return;
-                t.restantes = Math.max(0, (Number(t.restantes) || 0) - 1);
-                r.temporalidad = t;
-                r.usos = (Number(r.usos) || 0) + 1;
-                if (t.restantes === 0) r.activo = false; // agotada
-                cambio = true;
+            await _runTransaction(_db, async (tx) => {
+                const ctx = await window.acUsoTxLeer(tx, clienteId, reglaIds).catch(e => { if (e.message === 'AC_AGOTADA') return null; throw e; });
+                window.acUsoTxEscribir(tx, ctx);
             });
-            if (cambio) await _setDoc(ref, { reglas, actualizado: new Date().toISOString() }, { merge: true });
         } catch (e) {
             console.warn('AC: no se pudo registrar el uso de las reglas.', e);
         }
@@ -752,6 +810,7 @@
                 actualizado: new Date().toISOString(),
                 actualizadoPor: _userId
             }, { merge: true });
+            await _consolidarUso(_acCliente.id);   // las reglas ya llevan los usos aplicados
 
             _nuevaRegla.valores = []; _nuevaRegla.porcentajes = {}; _nuevaRegla.pctTotal = 0;
             renderListaDescuentos();
@@ -776,6 +835,7 @@
                 await _setDoc(_doc(_db, pathAcuerdos(), _acCliente.id), {
                     reglas: _acAcuerdo.reglas, actualizado: new Date().toISOString(), actualizadoPor: _userId
                 }, { merge: true });
+                await _consolidarUso(_acCliente.id);
                 renderListaDescuentos();
                 renderSelectorAlcance();
             } catch (e) { _showModal('Error', 'No se pudo eliminar.'); }
@@ -789,9 +849,16 @@
         _showModal('Eliminar descuento', `¿Eliminar el descuento de <strong>${d.productoNombre || pid}</strong>?`, async () => {
             try {
                 delete _acAcuerdo.descuentos[pid];
+                // Se reescribe el documento completo (sin merge, para que el descuento borrado
+                // desaparezca) PERO conservando las reglas: antes este guardado las borraba.
                 await _setDoc(_doc(_db, pathAcuerdos(), _acCliente.id), {
-                    descuentos: _acAcuerdo.descuentos, actualizado: new Date().toISOString(), actualizadoPor: _userId
+                    clienteId: _acCliente.id,
+                    clienteNombre: _acCliente.nombreComercial || '',
+                    descuentos: _acAcuerdo.descuentos,
+                    reglas: Array.isArray(_acAcuerdo.reglas) ? _acAcuerdo.reglas : [],
+                    actualizado: new Date().toISOString(), actualizadoPor: _userId
                 });
+                await _consolidarUso(_acCliente.id);
                 renderListaDescuentos();
                 renderSelectorAlcance();
             } catch (e) { _showModal('Error', 'No se pudo eliminar.'); }
@@ -827,8 +894,12 @@
         document.getElementById('acTodosCerrar').addEventListener('click', () => ov.remove());
 
         try {
-            const snap = await _getDocs(_collection(_db, pathAcuerdos()));
-            const items = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+            const [snap, usoSnap] = await Promise.all([
+                _getDocs(_collection(_db, pathAcuerdos())),
+                _getDocs(_collection(_db, pathUso())).catch(() => ({ docs: [] }))
+            ]);
+            const usoPor = {}; usoSnap.docs.forEach(d => { usoPor[d.id] = d.data() || {}; });
+            const items = snap.docs.map(d => { const a = { id: d.id, ...d.data() }; a.reglas = _mezclarUso(a.reglas || [], usoPor[d.id]); return a; })
                 .filter(a => (a.reglas && a.reglas.length) || (a.descuentos && Object.keys(a.descuentos).length))
                 .sort((a, b) => (a.clienteNombre || '').localeCompare(b.clienteNombre || ''));
 
@@ -893,7 +964,7 @@
             if (!snap.exists()) { _showModal('Aviso', 'Ese acuerdo ya no existe.'); return; }
             const d = snap.data();
             _acCliente = { id: clienteId, nombreComercial: d.clienteNombre || clienteId };
-            _acAcuerdo = { clienteId, descuentos: d.descuentos || {}, reglas: Array.isArray(d.reglas) ? d.reglas : [] };
+            _acAcuerdo = { clienteId, descuentos: d.descuentos || {}, reglas: _mezclarUso(Array.isArray(d.reglas) ? d.reglas : [], await _leerUso(clienteId)) };
             const sel = document.getElementById('acClienteSel');
             if (sel) {
                 sel.classList.remove('hidden');
