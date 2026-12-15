@@ -54,26 +54,13 @@
         } catch (e) { return { total, pct: 0, reglaId: null }; }
     }
 
-    // Registra el consumo de las reglas que SÍ se aplicaron en esta venta
-    // (las de temporalidad 'próxima venta' o 'X ventas' van descontando).
-    async function registrarUsoAcuerdo(clienteId, itemsVenta, reglaTotalId) {
-        try {
-            if (!window.acRegistrarUsoReglas) return;
-            const ids = [];
-            (itemsVenta || []).forEach(it => {
-                (it._acDescuento || []).forEach(a => { if (a.reglaId) ids.push(a.reglaId); });
-                if (it._acReglaId) ids.push(it._acReglaId);
-            });
-            if (reglaTotalId) ids.push(reglaTotalId);
-            if (ids.length) await window.acRegistrarUsoReglas(clienteId, ids);
-        } catch (e) { console.warn('AC: no se pudo registrar el uso.', e); }
-    }
+    // (El consumo de reglas limitadas ahora se hace dentro de la transacción de la venta.)
 
     // Carga el acuerdo de un cliente. Ante cualquier fallo deja null (venta normal).
     async function cargarAcuerdoCliente(clienteId) {
         _acuerdoCliente = null;
         if (!clienteId || !window.acGetAcuerdoCliente) return;
-        try { _acuerdoCliente = await window.acGetAcuerdoCliente(clienteId); }
+        try { _acuerdoCliente = await window.acGetAcuerdoCliente(clienteId, { paraVenta: true }); }
         catch (e) { console.warn('AC: no se pudo cargar el acuerdo.', e); _acuerdoCliente = null; }
     }
     let _originalVentaForEdit = null;
@@ -612,6 +599,17 @@
         const clientRef = _doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, _ventaActual.cliente.id);
 
         const isOffline = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
+
+        // Reglas del Acuerdo Comercial usadas en esta venta, y cuáles son de uso limitado
+        // ('próxima venta' / 'X ventas'): esas se validan y consumen dentro de la transacción.
+        const _idsAC = [];
+        prodsParaGuardar.forEach(p => (p._acDescuento || []).forEach(a => { if (a.reglaId) _idsAC.push(a.reglaId); }));
+        const _rTotAC = aplicarDescuentoTotal(1).reglaId;
+        if (_rTotAC) _idsAC.push(_rTotAC);
+        const _idsLimitadas = window.acReglasLimitadas ? window.acReglasLimitadas(_acuerdoCliente, _idsAC) : [];
+        if (isOffline && _idsLimitadas.length) {
+            throw new Error('Esta venta tiene una promoción de uso limitado (próxima venta / X ventas) y sin conexión no se puede verificar si ya se usó. Conéctese, o salga y vuelva a abrir la venta del cliente para venderle sin esa promoción.');
+        }
         
         if (isOffline) {
             console.log("Modo Offline Detectado: Usando Batch Write");
@@ -628,6 +626,9 @@
               
               if (qtyNeeded > 0) {
                     if (stockLocal < qtyNeeded) throw new Error(`Stock insuficiente localmente para: ${p.presentacion}`);
+                    // Lo apartado por pedidos de pre-venta no se puede vender (antes solo lo limitaba la pantalla)
+                    const _apartOff = _comprometidoVentas[p.id] || 0;
+                    if (_apartOff > 0 && (stockLocal - _apartOff) < qtyNeeded) throw new Error(`Stock de ${p.presentacion} reservado por pedidos de pre-venta. Disponible para venta: ${Math.max(0, stockLocal - _apartOff)} und, solicitado: ${qtyNeeded} und.`);
                     const invRef = _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, p.id);
                     const _updOff = { cantidadUnidades: _increment(-qtyNeeded) };
                     if (p.manejaModelos && p.modelosDistribucion) {
@@ -698,8 +699,7 @@
               .then(() => { console.log('Venta sincronizada con el servidor.'); })
               .catch(err => { console.warn('Venta guardada localmente; se sincronizará luego.', err); });
 
-          // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
-          registrarUsoAcuerdo(_ventaActual.cliente.id, itemsVenta, _dt1.reglaId);
+          // Sin conexión no se aplican reglas limitadas (ver arriba): no hay uso que registrar.
 
           return { venta: ventaDataToSave, productos: itemsVenta, vaciosDevueltosPorTipo: ventaDataToSave.vaciosDevueltosPorTipo, _guardadaLocal: true };
 
@@ -711,6 +711,9 @@
                 const savedData = await _runTransaction(_db, async (transaction) => {
                     const clientDoc = await transaction.get(clientRef);
                     if (!clientDoc.exists()) throw "El cliente no existe.";
+                    // Promociones de uso limitado: verificar que sigan disponibles (lectura)
+                    const _acCtx = (_idsLimitadas.length && window.acUsoTxLeer)
+                        ? await window.acUsoTxLeer(transaction, _ventaActual.cliente.id, _idsLimitadas) : null;
                     const invRefs = [];
                     for (const p of prodsParaGuardar) {
                         const ref = _doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, p.id);
@@ -729,6 +732,10 @@
                         const currentStock = invDoc.data().cantidadUnidades || 0;
                         if (currentStock < item.qty) {
                             throw new Error(`Stock insuficiente para ${item.presentacion}. Disponible: ${currentStock}, Solicitado: ${item.qty}`);
+                        }
+                        const _apartOn = _comprometidoVentas[item.id] || 0;
+                        if (item.qty > 0 && _apartOn > 0 && (currentStock - _apartOn) < item.qty) {
+                            throw new Error(`Stock de ${item.presentacion} reservado por pedidos de pre-venta. Disponible para venta: ${Math.max(0, currentStock - _apartOn)} und, solicitado: ${item.qty} und.`);
                         }
 
                         const p = prodsParaGuardar.find(prod => prod.id === item.id);
@@ -792,19 +799,22 @@
                       descuentoTotalAC: _dt2.pct > 0 ? { porcentaje: _dt2.pct, reglaId: _dt2.reglaId } : null,
                       productos: itemsVenta,
                       vaciosDevueltosPorTipo: _ventaActual.vaciosDevueltosPorTipo,
-                      origen: "offline",
+                      origen: "online",
                       tipoOperacion: tipoOperacion
                   };
                   
                   transaction.set(ventaRef, ventaDataToSave);
+                  // Consumir la promoción en la MISMA transacción que la venta
+                  if (_acCtx && window.acUsoTxEscribir) window.acUsoTxEscribir(transaction, _acCtx);
                   
                   return { venta: ventaDataToSave, productos: itemsVenta, vaciosDevueltosPorTipo: ventaDataToSave.vaciosDevueltosPorTipo }; 
               });
-                // Consumir la temporalidad de las reglas aplicadas (próxima venta / X ventas)
-                registrarUsoAcuerdo(_ventaActual.cliente.id, savedData && savedData.productos, _acReglaTotalUsada);
                 _acReglaTotalUsada = null;
                 return savedData;
             } catch (e) {
+                if (e && e.message === 'AC_AGOTADA') {
+                    throw new Error(`La promoción "${e.regla}" de este cliente ya fue usada (posiblemente en otra venta). Salga y vuelva a abrir la venta del cliente para continuar sin ella.`);
+                }
                 console.error("Transaction failed: ", e);
                 throw e;
             }
@@ -1384,11 +1394,12 @@
 
               if (window.dataModule?.exportSingleClosingToExcel) await window.dataModule.exportSingleClosingToExcel({ ...cierreData, fecha: { toDate: () => fechaCierre } });
                 
-              const batchLimp = _writeBatch(_db);
-                batchLimp.set(_doc(_collection(_db, `artifacts/${_appId}/users/${_userId}/cierres`)), cierreData);
-              
-                ventasPostSnapshot.forEach(v => { batchLimp.delete(_doc(ventasRef, v.id)); });
-                obsequiosPostSnapshot.forEach(o => { batchLimp.delete(_doc(obsequiosRef, o.id)); });
+              // Operaciones del cierre: el registro del cierre + borrar ventas, obsequios y
+              // los pedidos de pre-venta ya cerrados. Un lote de Firestore admite 500
+              // operaciones; con jornadas grandes el cierre fallaba entero.
+              const opsBorrar = [];
+                ventasPostSnapshot.forEach(v => { opsBorrar.push(_doc(ventasRef, v.id)); });
+                obsequiosPostSnapshot.forEach(o => { opsBorrar.push(_doc(obsequiosRef, o.id)); });
 
                 // Limpiar los PEDIDOS de pre-venta cuyas VENTAS se están cerrando en este cierre.
                 // Se cierra exactamente el pedido que generó cada venta de preventa incluida,
@@ -1401,11 +1412,27 @@
                     );
                     if (pedidoIdsCerrados.size) {
                         const pedidosRef = _collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/preventa_pedidos`);
-                        pedidoIdsCerrados.forEach(pid => { batchLimp.delete(_doc(pedidosRef, pid)); });
+                        pedidoIdsCerrados.forEach(pid => { opsBorrar.push(_doc(pedidosRef, pid)); });
                     }
                 } catch (ePed) { console.warn('No se pudieron limpiar pedidos de preventa en el cierre:', ePed); }
 
+                const LOTE = 450;
+                // Primer lote: el cierre junto con las primeras eliminaciones (atómico).
+                // En una jornada normal (< 450 operaciones) todo va en este único lote.
+                const batchLimp = _writeBatch(_db);
+                batchLimp.set(_doc(_collection(_db, `artifacts/${_appId}/users/${_userId}/cierres`)), cierreData);
+                opsBorrar.slice(0, LOTE).forEach(ref => batchLimp.delete(ref));
                 await batchLimp.commit();
+                // Lotes siguientes (solo jornadas muy grandes), con reintentos.
+                for (let i = LOTE; i < opsBorrar.length; i += LOTE) {
+                    const trozo = opsBorrar.slice(i, i + LOTE);
+                    let ok = false;
+                    for (let intento = 0; intento < 3 && !ok; intento++) {
+                        try { const b = _writeBatch(_db); trozo.forEach(ref => b.delete(ref)); await b.commit(); ok = true; }
+                        catch (eL) { console.warn('Cierre: reintentando limpieza de lote', eL); await new Promise(r => setTimeout(r, 1500)); }
+                    }
+                    if (!ok) throw new Error(`El cierre se guardó, pero quedaron ${opsBorrar.length - i} registros sin limpiar. NO repita el cierre: avise al administrador.`);
+                }
                 if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
                 _showModal('Éxito', 'Cierre completado. La jornada se ha limpiado correctamente.', showVentasTotalesView);
                 return true;
@@ -1697,7 +1724,6 @@
                                       presentacion: origP.presentacion || 'Restaurado (Edit)',
                                       rubro: origP.rubro || 'Varios'
                                   }, { merge: true });
-                                  continue;
                               }
                           }
                         
@@ -1720,10 +1746,18 @@
                               }
                               if (Object.keys(_emUpd).length) transaction.update(invRefs.find(r=>r.id===pId).ref, _emUpd);
 
-                              if (pData.manejaVacios && pData.tipoVacio) {
-                                  const tV = pData.tipoVacio;
+                          }
+
+                          // Vacíos: se decide con los datos del producto VENDIDO (venta) o del
+                          // catálogo maestro, no con el doc de inventario (que puede no tener
+                          // esos campos o no existir). Igual que deleteVenta.
+                          {
+                              const _m = _masterCatalogCache[pId] || {};
+                              const _src = [newP, origP, _m, invDoc ? invDoc.data() : null].find(x => x && x.manejaVacios !== undefined) || {};
+                              const _tV = _src.tipoVacio || newP?.tipoVacio || origP?.tipoVacio || _m.tipoVacio;
+                              if (_src.manejaVacios && _tV) {
                                   const deltaCj = (newP?.cantCj || 0) - (origP?.cantidadVendida?.cj || 0); 
-                                  if (vaciosAdj.hasOwnProperty(tV)) vaciosAdj[tV] += deltaCj;
+                                  if (vaciosAdj.hasOwnProperty(_tV)) vaciosAdj[_tV] += deltaCj;
                               }
                           }
                     }
