@@ -285,7 +285,7 @@
         document.getElementById('cfAjOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'cfAjOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
                 <div class="px-4 py-3 text-white shrink-0" style="background:#16305C">
