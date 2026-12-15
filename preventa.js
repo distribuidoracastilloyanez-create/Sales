@@ -110,7 +110,7 @@
         botones += T('pvBandejaBtn', 'Estado del Pedido', 'Avanzar o devolver el estado de un pedido.');
         if (esAdmin) botones += T('pvInventarioRutaBtn', 'Inventario por Ruta', 'Stock comprometido y disponible de cada ruta.');
         if (esAdmin) botones += T('pvVendedoresBtn', 'Vendedores y Zonas', 'Ruta de pre-venta asignada a cada vendedor.');
-        if (esAdmin) botones += T('pvConfigBtn', 'Configuración', 'Ajustes del módulo de pre-venta.');
+        // (El botón "Configuración" se quitó: no tenía ninguna función, solo mostraba "En construcción".)
         if (esDesp)  botones += T('pvClientesBtn', 'Clientes', 'Buscar un cliente y ver su expediente.');
         if (esDesp)  botones += T('pvCxcBtn', 'CXC', 'Deudas y abonos de los clientes.');
         if (esDesp)  botones += T('pvPerfilBtn', 'Mi Perfil', 'Sus datos y la unidad asignada.');
@@ -504,7 +504,7 @@
 
                     <div id="pvFooter" class="mt-2 flex items-center justify-between hidden">
                         <span id="pvPedTotal" class="text-base font-bold text-indigo-700">$0.00</span>
-                        <button id="pvPedGuardar" class="px-5 py-2 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 font-bold transition disabled:opacity-40" disabled>Guardar Pedido</button>
+                        <button id="pvPedGuardar" class="px-5 py-2 bg-[#16305C] text-white rounded-lg shadow-md hover:bg-[#0F2346] font-bold transition disabled:opacity-40" disabled>Guardar Pedido</button>
                     </div>
                 </div>
             </div>`;
@@ -791,7 +791,7 @@
         document.getElementById('pvModPedOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvModPedOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const filas = modelos.map(m => `
             <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
                 <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Disponible: ${Math.max(0, (modelosStock[m] || 0) - (_compMod[m] || 0))} u</div></div>
@@ -809,7 +809,7 @@
                     <div id="pvModPedEstado" class="mt-3 text-center text-sm font-bold"></div>
                 </div>
                 <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvModPedGuardar" class="w-full py-3 bg-indigo-700 text-white rounded-lg font-medium text-sm hover:bg-indigo-800 transition disabled:opacity-40">Guardar distribución</button>
+                    <button id="pvModPedGuardar" class="w-full py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition disabled:opacity-40">Guardar distribución</button>
                     <button id="pvModPedCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
                 </div>
             </div>`;
@@ -1163,10 +1163,10 @@
         document.getElementById('pvLPDetOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvLPDetOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl max-h-[92vh] overflow-y-auto border border-slate-200">
-                <div class="sticky top-0 bg-slate-800 text-white px-5 py-4 flex items-start justify-between">
+                <div class="sticky top-0 bg-[#16305C] text-white px-5 py-4 flex items-start justify-between">
                     <div class="min-w-0">
                         <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
                         <div class="font-semibold text-base truncate leading-tight">${p.clienteNombre || '(sin nombre)'}</div>
@@ -1244,7 +1244,7 @@
             </div>` : ''}
 
             <div class="space-y-2 mt-6">
-                <button id="pvLPTicket" class="w-full py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition ${disponibles.length ? '' : 'opacity-40 pointer-events-none'}">${p.ticketGenerado ? 'Regenerar ticket' : 'Imprimir ticket de carga'}</button>
+                <button id="pvLPTicket" class="w-full py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition ${disponibles.length ? '' : 'opacity-40 pointer-events-none'}">${p.ticketGenerado ? 'Regenerar ticket' : 'Imprimir ticket de carga'}</button>
                 <div class="grid grid-cols-2 gap-2">
                     <button id="pvLPEditar" class="py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium text-sm hover:bg-slate-50 transition">Editar</button>
                     <button id="pvLPEliminar" class="py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg font-medium text-sm hover:bg-rose-50 transition">Eliminar</button>
@@ -1302,7 +1302,7 @@
             <div class="p-2 sm:p-3 pt-5 w-full max-w-2xl mx-auto">
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                     ${window.Comun.cabeceraCard('Estado del Pedido', 'Seguimiento del pedido hasta la entrega', 'pvBandBack')}${(rol === 'despachador' || rol === 'admin') ? `
-                    <button id="pvCorteBtn" class="w-full mb-2 py-2.5 bg-purple-600 text-white rounded-lg font-bold text-sm hover:bg-purple-700 transition shadow-sm">Corte de Carga</button>
+                    <button id="pvCorteBtn" class="w-full mb-2 py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm hover:bg-[#0F2346] transition shadow-sm">Corte de Carga</button>
                     <div id="pvCorteBanner" class="hidden mb-3 p-2.5 bg-purple-50 border border-purple-200 rounded-lg text-[11px] text-purple-800 flex items-center justify-between gap-2">
                         <span>Elige <strong>hasta qué pedido</strong> cortar (toca "Cortar hasta aquí").</span>
                         <button id="pvCorteCancelarModo" class="px-2 py-1 bg-white border border-purple-300 rounded text-purple-700 font-bold whitespace-nowrap">Cancelar</button>
@@ -1389,13 +1389,13 @@
     function _pvEntrarModoCorte() {
         _pvModoCorte = true;
         const b = document.getElementById('pvCorteBanner'); if (b) b.classList.remove('hidden');
-        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Salir de modo corte'; btn.classList.remove('bg-purple-600', 'hover:bg-purple-700'); btn.classList.add('bg-slate-500', 'hover:bg-slate-600'); }
+        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Salir de modo corte'; btn.classList.remove('bg-[#16305C]', 'hover:bg-[#0F2346]'); btn.classList.add('bg-slate-500', 'hover:bg-slate-600'); }
         renderBandeja();
     }
     function _pvSalirModoCorte() {
         _pvModoCorte = false;
         const b = document.getElementById('pvCorteBanner'); if (b) b.classList.add('hidden');
-        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Corte de Carga'; btn.classList.add('bg-purple-600', 'hover:bg-purple-700'); btn.classList.remove('bg-slate-500', 'hover:bg-slate-600'); }
+        const btn = document.getElementById('pvCorteBtn'); if (btn) { btn.textContent = 'Corte de Carga'; btn.classList.add('bg-[#16305C]', 'hover:bg-[#0F2346]'); btn.classList.remove('bg-slate-500', 'hover:bg-slate-600'); }
         renderBandeja();
     }
 
@@ -1457,7 +1457,7 @@
             const esCand = idxCand[p.id] !== undefined;
             const accionDer = _pvModoCorte
                 ? (esCand
-                    ? `<button data-cortar="${p.id}" class="pv-cortar-hasta text-[10px] px-2 py-1.5 rounded bg-purple-600 text-white font-bold whitespace-nowrap hover:bg-purple-700 transition">Cortar hasta aquí</button>`
+                    ? `<button data-cortar="${p.id}" class="pv-cortar-hasta text-[10px] px-2 py-1.5 rounded bg-[#16305C] text-white font-bold whitespace-nowrap hover:bg-[#0F2346] transition">Cortar hasta aquí</button>`
                     : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 font-bold whitespace-nowrap">${est.label}</span>`)
                 : `<button data-estado="${p.id}" class="pv-estado-btn text-[10px] px-2 py-1 rounded bg-${est.color}-100 text-${est.color}-700 font-bold shrink-0 whitespace-nowrap hover:ring-2 hover:ring-${est.color}-300 transition">${est.label}</button>`;
             return `<div class="border border-gray-200 rounded-lg p-2.5 ${_pvModoCorte && esCand ? 'bg-purple-50/50 border-purple-200' : ''}">
@@ -1501,10 +1501,10 @@
         document.getElementById('pvEstadoMenuOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvEstadoMenuOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const botones = trans.map(t => {
             const ei = pvEstadoInfo(t.estado);
-            const cls = t.tipo === 'avanzar' ? 'bg-slate-800 hover:bg-slate-900 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
+            const cls = t.tipo === 'avanzar' ? 'bg-[#16305C] hover:bg-[#0F2346] text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
             const etq = t.tipo === 'avanzar' ? `Avanzar a ${ei.label}` : `Regresar a ${ei.label}`;
             return `<button data-estado="${t.estado}" data-tipo="${t.tipo}" class="pv-est-op w-full py-3 rounded-lg font-medium text-sm transition ${cls}">${etq}</button>`;
         }).join('');
@@ -1555,7 +1555,7 @@
         document.getElementById('pvPedDetOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvPedDetOverlay';
-        ov.className = 'fixed inset-0 z-[9998] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9998] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
 
         const prodRows = (p.productos || []).map(pr => {
             const partes = [];
@@ -1578,13 +1578,13 @@
 
         const btnSiguiente = siguiente ? (() => {
             const s = pvEstadoInfo(siguiente);
-            return `<button id="pvAvanzar" class="flex-1 py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition">Marcar como ${s.label}</button>`;
+            return `<button id="pvAvanzar" class="flex-1 py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition">Marcar como ${s.label}</button>`;
         })() : '<div class="flex-1 text-center py-3 text-emerald-600 font-medium text-sm">Pedido entregado</div>';
 
         const dotColorHdr = _pvDotColor(est.color);
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
+                <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
                     <div class="font-semibold text-base leading-tight truncate">${p.clienteNombre || '(sin cliente)'}</div>
                     <div class="text-xs text-slate-300 truncate mt-0.5">${p.clienteNombrePersonal || ''}${p.zona ? ' &middot; ' + p.zona : ''}</div>
@@ -1674,7 +1674,7 @@
         document.getElementById('pvVaciosOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvVaciosOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const filas = tipos.map(t => `
             <div class="flex items-center justify-between gap-3 py-2.5 px-3 border-b border-slate-100 last:border-0">
                 <div class="min-w-0">
@@ -1686,7 +1686,7 @@
             </div>`).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
+                <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Entrega · Vacíos</div>
                     <div class="font-semibold text-base leading-tight truncate">${pedido.clienteNombre || '(sin cliente)'}</div>
                     <div class="text-xs text-slate-300 mt-0.5">Ingresa cuántos vacíos devolvió el cliente.</div>
@@ -1695,7 +1695,7 @@
                     <div class="border border-slate-200 rounded-lg overflow-hidden">${filas}</div>
                 </div>
                 <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvVaciosConfirmar" class="w-full py-3 bg-slate-800 text-white rounded-lg font-medium text-sm hover:bg-slate-900 transition">Confirmar entrega</button>
+                    <button id="pvVaciosConfirmar" class="w-full py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition">Confirmar entrega</button>
                     <button id="pvVaciosCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm transition">Cancelar</button>
                 </div>
             </div>`;
@@ -2101,7 +2101,7 @@
                     </div>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">Compartir / Imprimir</button>
+                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-[#16305C] transition">Compartir / Imprimir</button>
                     <button id="pvTicketCerrar" class="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
                 </div>
             </div>`;
@@ -2144,7 +2144,7 @@
 
         const ov = document.createElement('div');
         ov.id = 'pvTicketOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-center justify-center p-4';
 
         const fecha = new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' });
         const hora = new Date().toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
@@ -2200,7 +2200,7 @@
                     </div>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">Compartir / Imprimir</button>
+                    <button id="pvTicketImg" class="flex-1 py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-[#16305C] transition">Compartir / Imprimir</button>
                     <button id="pvTicketCerrar" class="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
                 </div>
             </div>`;
@@ -2398,7 +2398,7 @@
                             <p class="text-center text-gray-400 text-xs py-6">Elige una ruta para ver/asignar su stock.</p>
                         </div>
                         <div class="sticky bottom-0 bg-white border-t pt-2 mt-2">
-                            <button id="pvInvGuardar" class="w-full py-2.5 bg-blue-600 text-white rounded-lg font-bold text-sm hover:bg-blue-700 transition disabled:opacity-40" disabled>Guardar inventario de la ruta</button>
+                            <button id="pvInvGuardar" class="w-full py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm hover:bg-[#0F2346] transition disabled:opacity-40" disabled>Guardar inventario de la ruta</button>
                         </div>
                     </div>
                 </div>
@@ -2575,7 +2575,7 @@
         document.getElementById('pvCorteOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'pvCorteOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const filas = _pvAgruparPorRubro(consolidado).map(g => {
             const filasG = g.items.map(c => {
                 const partes = [];
@@ -2599,7 +2599,7 @@
                 </div>
                 <div class="overflow-y-auto p-4 flex-1"><table class="w-full"><tbody>${filas}</tbody></table></div>
                 <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
-                    <button id="pvCorteConfirmar" class="w-full py-3 bg-purple-700 text-white rounded-lg font-bold text-sm hover:bg-purple-800 transition">Generar corte e imprimir</button>
+                    <button id="pvCorteConfirmar" class="w-full py-3 bg-[#16305C] text-white rounded-lg font-bold text-sm hover:bg-[#0F2346] transition">Generar corte e imprimir</button>
                     <button id="pvCorteCancelar2" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
                 </div>
             </div>`;
@@ -2673,19 +2673,19 @@
         }).join('');
         const ov = document.createElement('div');
         ov.id = 'pvTicketOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-5 py-4 shrink-0">
+                <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Corte de Carga · ${fecha} ${hora}</div>
                     <div class="font-semibold text-base">${corte.totalPedidos || 0} pedido(s)</div>
                     <div class="text-[11px] text-slate-300 mt-1 leading-snug"><span class="text-slate-400">Clientes:</span> ${clientesTxt}</div>
-                    <div class="text-[10px] text-slate-400 mt-0.5">Despachador: ${corte.despachadorNombre || '-'}</div>
+                    <div class="text-[10px] text-[#BBD2EE] mt-0.5">Despachador: ${corte.despachadorNombre || '-'}</div>
                 </div>
                 <div class="overflow-y-auto p-4 flex-1">${prevRubros || '<p class="text-sm text-slate-400 text-center py-4">Sin productos</p>'}</div>
                 <div class="p-3 border-t border-slate-100 shrink-0 grid grid-cols-2 gap-2">
-                    <button id="pvCorteTicketImg" class="py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-slate-800 transition">80mm (térmica)</button>
-                    <button id="pvCorteTicketEpson" class="py-2.5 bg-blue-700 text-white rounded-lg font-bold text-sm hover:bg-blue-800 transition">Carta (tinta/Epson)</button>
+                    <button id="pvCorteTicketImg" class="py-2.5 bg-slate-700 text-white rounded-lg font-bold text-sm hover:bg-[#16305C] transition">80mm (térmica)</button>
+                    <button id="pvCorteTicketEpson" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm hover:bg-[#0F2346] transition">Carta (tinta/Epson)</button>
                     <button id="pvCorteTicketCerrar" class="col-span-2 py-2.5 bg-gray-100 text-gray-600 rounded-lg font-bold text-sm">Cerrar</button>
                 </div>
             </div>`;
