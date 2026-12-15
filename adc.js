@@ -111,10 +111,10 @@
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-3 pt-5 w-full max-w-3xl mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Gestión de ADC</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Equipos de frío de la compañía</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Equipos de frío de la compañía</p>
                         </div>
                         <button id="adcBack" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Volver</button>
                     </div>
@@ -131,7 +131,7 @@
                         </div>
 
                         <div class="flex gap-1.5 mb-3">
-                            <button data-v="lista" class="adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border bg-slate-800 text-white border-slate-800">Todos</button>
+                            <button data-v="lista" class="adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border bg-[#16305C] text-white border-[#16305C]">Todos</button>
                             <button data-v="regular" class="adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Por regularizar</button>
                             <button data-v="gps" class="adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Con rastreo</button>
                         </div>
@@ -146,7 +146,7 @@
                         </div>
 
                         <div class="mt-3 grid ${esAdmin() ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
-                            <button id="adcNuevo" class="py-2.5 bg-slate-800 text-white rounded-lg font-semibold text-sm hover:bg-slate-900 transition">Registrar equipo</button>
+                            <button id="adcNuevo" class="py-2.5 bg-[#16305C] text-white rounded-lg font-semibold text-sm hover:bg-[#0F2346] transition">Registrar equipo</button>
                             ${esAdmin() ? `<button id="adcTipos" class="py-2.5 bg-slate-100 text-slate-700 rounded-lg font-semibold text-sm hover:bg-slate-200 transition">Tipos de equipo</button>` : ''}
                         </div>
                     </div>
@@ -184,7 +184,7 @@
         const pintarVista = () => {
             document.querySelectorAll('.adc-vista').forEach(b => {
                 const act = b.dataset.v === _vistaActual;
-                b.className = `adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300'}`;
+                b.className = `adc-vista flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300'}`;
             });
             renderLista(_vistaActual);
         };
@@ -276,8 +276,8 @@
             cont.innerHTML = txt
                 ? `<div class="text-center py-5">
                        <p class="text-xs text-slate-400">Ningún equipo coincide con "${txt}".</p>
-                       <button id="adcSinResReg" class="mt-2 px-3 py-1.5 bg-slate-800 text-white text-[11px] font-bold rounded-lg">Registrar ${normCod(txt)}</button>
-                       <button id="adcSinResMarc" class="mt-2 ml-1 px-3 py-1.5 bg-amber-600 text-white text-[11px] font-bold rounded-lg">Marcar por regularizar</button>
+                       <button id="adcSinResReg" class="mt-2 px-3 py-1.5 bg-[#16305C] text-white text-[11px] font-bold rounded-lg">Registrar ${normCod(txt)}</button>
+                       <button id="adcSinResMarc" class="mt-2 ml-1 px-3 py-1.5 bg-[#16305C] text-white text-[11px] font-bold rounded-lg">Marcar por regularizar</button>
                    </div>`
                 : '<p class="text-xs text-slate-400 text-center py-6">No hay equipos que coincidan.</p>';
             document.getElementById('adcSinResReg')?.addEventListener('click', () => formularioEquipo(null, normCod(txt)));
@@ -317,16 +317,16 @@
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-3 pt-5 w-full max-w-4xl mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Mapa ADC</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Ubicación de los equipos de la compañía</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Ubicación de los equipos de la compañía</p>
                         </div>
                         <button id="mapBack" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Volver</button>
                     </div>
                     <div class="p-3">
                         <div class="flex gap-1.5 mb-2">
-                            <button data-t="" class="map-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-slate-800 text-white border-slate-800">Todos</button>
+                            <button data-t="" class="map-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-[#16305C] text-white border-[#16305C]">Todos</button>
                             <button data-t="si" class="map-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Con rastreo</button>
                             <button data-t="no" class="map-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Sin rastreo</button>
                         </div>
@@ -358,7 +358,7 @@
             _mapaFiltro.track = b.dataset.t;
             document.querySelectorAll('.map-f').forEach(x => {
                 const act = x.dataset.t === _mapaFiltro.track;
-                x.className = `map-f flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300'}`;
+                x.className = `map-f flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300'}`;
             });
             pintarMarcadores();
         }));
@@ -466,7 +466,7 @@
         const fotos = eq.fotos || [];
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-black text-sm">${eq.codigo}</div>
                     <div class="text-[11px] text-slate-300">${eq.tipo || 'Sin tipo'}${eq.rubro ? ' · ' + eq.rubro : ''}</div>
                 </div>
@@ -486,9 +486,9 @@
                     <button id="adcSubirFotos" class="w-full py-2 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-200 transition">Agregar o actualizar fotos</button>
                 </div>
                 <div class="p-3 border-t shrink-0 grid grid-cols-2 gap-2">
-                    <button id="adcFichaReg" class="py-2 ${eq.porRegularizar ? 'bg-emerald-600' : 'bg-amber-600'} text-white rounded-lg text-xs font-bold">${eq.porRegularizar ? 'Marcar regularizado' : 'Por regularizar'}</button>
+                    <button id="adcFichaReg" class="py-2 ${eq.porRegularizar ? 'bg-emerald-600' : 'bg-[#16305C]'} text-white rounded-lg text-xs font-bold">${eq.porRegularizar ? 'Marcar regularizado' : 'Por regularizar'}</button>
                     ${esAdmin()
-                        ? `<button id="adcFichaEditar" class="py-2 bg-slate-800 text-white rounded-lg text-xs font-bold">Editar</button>`
+                        ? `<button id="adcFichaEditar" class="py-2 bg-[#16305C] text-white rounded-lg text-xs font-bold">Editar</button>`
                         : `<button id="adcFichaCerrar2" class="py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold">Cerrar</button>`}
                     <button id="adcFichaCerrar" class="col-span-2 py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold">Cerrar</button>
                 </div>
@@ -549,7 +549,7 @@
         const edit = !!eq;
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-semibold text-sm">${edit ? 'Editar equipo' : 'Registrar equipo'}</div>
                 </div>
                 <div class="p-4 overflow-y-auto flex-1 space-y-3">
@@ -592,12 +592,12 @@
                     </label>
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">5. Fotos del equipo</label>
-                        <input type="file" id="fFotos" accept="image/*" multiple class="w-full text-xs mt-1 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-800 file:text-white">
+                        <input type="file" id="fFotos" accept="image/*" multiple class="w-full text-xs mt-1 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#16305C] file:text-white">
                         <p id="fFotosInfo" class="text-[10px] text-slate-400 mt-1">${edit ? 'Las fotos que agregues se suman a las existentes.' : 'Puedes subir las fotos ahora o después.'}</p>
                     </div>
                 </div>
                 <div class="p-3 border-t shrink-0 grid grid-cols-2 gap-2">
-                    <button id="fGuardar" class="py-2.5 bg-slate-800 text-white rounded-lg font-bold text-sm">Guardar</button>
+                    <button id="fGuardar" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm">Guardar</button>
                     <button id="fCancelar" class="py-2.5 bg-slate-100 text-slate-600 rounded-lg font-bold text-sm">Cancelar</button>
                     ${edit && esAdmin() ? `<button id="fEliminar" class="col-span-2 py-2 text-red-600 text-xs font-bold hover:underline">Eliminar equipo</button>` : ''}
                 </div>
@@ -719,7 +719,7 @@
             </div>`;
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-semibold text-sm">Tipos de equipo</div>
                     <div class="text-[10px] text-slate-400">Agrega, edita o quita según cambien los modelos</div>
                 </div>
@@ -727,11 +727,11 @@
                     <div id="tiposCont">${pintar()}</div>
                     <div class="flex gap-2 mt-2">
                         <input type="text" id="tipoNuevo" placeholder="Nuevo tipo..." class="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-xs outline-none">
-                        <button id="tipoAdd" class="px-3 py-2 bg-slate-800 text-white text-xs font-bold rounded-lg">Agregar</button>
+                        <button id="tipoAdd" class="px-3 py-2 bg-[#16305C] text-white text-xs font-bold rounded-lg">Agregar</button>
                     </div>
                 </div>
                 <div class="p-3 border-t shrink-0 grid grid-cols-2 gap-2">
-                    <button id="tiposGuardar" class="py-2.5 bg-slate-800 text-white rounded-lg font-bold text-sm">Guardar</button>
+                    <button id="tiposGuardar" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm">Guardar</button>
                     <button id="tiposCerrar" class="py-2.5 bg-slate-100 text-slate-600 rounded-lg font-bold text-sm">Cancelar</button>
                 </div>
             </div>`;
