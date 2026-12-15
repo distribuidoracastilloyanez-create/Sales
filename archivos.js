@@ -208,10 +208,10 @@
         _mainContent.innerHTML = `
             <div class="p-3 pt-8 w-full max-w-lg mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Archivos y ADC</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Documentos de clientes y equipos de la compañía</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Documentos de clientes y equipos de la compañía</p>
                         </div>
                         <button id="arcMenuVolver" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Volver</button>
                     </div>
@@ -249,12 +249,8 @@
 
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-4 pt-8 w-full max-w-6xl mx-auto flex flex-col h-screen overflow-hidden">
-                <div class="bg-white/95 backdrop-blur-sm p-4 sm:p-6 rounded-lg shadow-xl flex flex-col flex-grow overflow-y-auto border-t-4 border-teal-600">
-
-                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
-                        <h2 class="text-xl sm:text-2xl font-black text-gray-800 tracking-tight">Archivos de Cliente</h2>
-                        <button id="btnVolverArchivos" class="w-full sm:w-auto px-4 py-2 bg-gray-500 text-white font-bold rounded shadow hover:bg-gray-600 transition">Volver</button>
-                    </div>
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg flex flex-col flex-grow overflow-y-auto overflow-x-hidden">
+                    ${window.Comun.cabeceraCard('Archivos de Cliente', 'Documentos e imágenes del cliente', 'btnVolverArchivos')}
 
                     <!-- Banner de archivos compartidos (solo en share mode) -->
                     <div id="shareModePreview"></div>
@@ -289,7 +285,7 @@
                             <h3 class="font-bold text-gray-700 text-lg" id="arcGalleryTitle">Documentos Guardados</h3>
                             <!-- En share mode el botón dice "Subir archivos recibidos" -->
                             <button id="btnShowAddForm"
-                                class="px-4 py-2 bg-teal-600 text-white text-sm font-bold rounded shadow hover:bg-teal-700 transition flex items-center gap-1">
+                                class="px-4 py-2 bg-[#16305C] text-white text-sm font-bold rounded shadow hover:bg-[#0F2346] transition flex items-center gap-1">
                                 + <span id="btnShowAddFormText">Agregar Documento</span>
                             </button>
                         </div>
@@ -326,7 +322,7 @@
                                     </div>
 
                                     <button type="submit" id="btnSubirArchivo"
-                                        class="w-full sm:w-auto px-6 py-2.5 bg-teal-600 text-white font-bold rounded shadow hover:bg-teal-700 transition flex items-center justify-center gap-2 whitespace-nowrap">
+                                        class="w-full sm:w-auto px-6 py-2.5 bg-[#16305C] text-white font-bold rounded shadow hover:bg-[#0F2346] transition flex items-center justify-center gap-2 whitespace-nowrap">
                                         <span></span> <span id="btnSubirArchivoText">Guardar</span>
                                     </button>
                                 </div>
