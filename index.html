@@ -169,34 +169,12 @@
                     </button>
                     <p id="authMessage" class="text-sm text-red-500 mt-2 h-4"></p> 
                 </form>
-                 <p class="mt-6 text-sm text-gray-800">
-                    ¿No tienes una cuenta?
-                    <button id="goToRegisterBtn" class="font-semibold text-blue-600 hover:underline">Regístrate aquí</button>
+                 <p class="mt-6 text-xs text-gray-500">
+                    Las cuentas las crea el administrador.
                 </p>
             </div>
         </main>
 
-        <main id="registerContent" class="flex-grow flex items-center justify-center p-4 hidden">
-            <div class="bg-white/90 backdrop-blur-sm p-8 rounded-lg shadow-xl text-center max-w-sm w-full">
-                <h1 class="text-3xl font-bold text-gray-800 mb-6">Crear Cuenta</h1>
-                <form id="registerForm" class="space-y-4">
-                    <input type="email" id="registerEmailInput" placeholder="Email" required
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <input type="password" id="registerPasswordInput" placeholder="Contraseña (mín. 6)" required minlength="6"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <input type="password" id="confirmPasswordInput" placeholder="Confirmar Contraseña" required minlength="6"
-                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <button type="submit" class="w-full px-6 py-3 bg-green-500 text-white font-semibold rounded-lg shadow-md hover:bg-green-600 transition duration-300 transform hover:scale-105">
-                        Registrar
-                    </button>
-                    <p id="registerMessage" class="text-sm text-red-500 mt-2 h-4"></p> 
-                </form>
-                <p class="mt-6 text-sm text-gray-800">
-                    ¿Ya tienes una cuenta?
-                    <button id="goToLoginBtn" class="font-semibold text-blue-600 hover:underline">Inicia sesión</button>
-                </p>
-            </div>
-        </main>
 
         <div id="modalContainer" class="fixed inset-0 z-[10000] flex items-center justify-center bg-black bg-opacity-60 hidden animate-fade-in p-4">
             <div id="modalContent" class="bg-white p-6 md:p-8 rounded-lg shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
@@ -250,7 +228,7 @@
     <script type="module"> 
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
-        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         
         import { 
             getFirestore, 
@@ -305,9 +283,6 @@
         const loginForm         = document.getElementById('loginForm');
         const authMessage       = document.getElementById('authMessage');
         const loginContent      = document.getElementById('loginContent');
-        const registerContent   = document.getElementById('registerContent');
-        const registerForm      = document.getElementById('registerForm');
-        const registerMessage   = document.getElementById('registerMessage');
         const floatingControls  = document.getElementById('floating-controls');
         const connectionStatusEl = document.getElementById('connectionStatusFloating');
 
@@ -845,15 +820,31 @@
                         ]);
                     } catch (e) { userDoc = null; }
 
+                    const ROLES_VALIDOS = ['admin', 'vendedor', 'user', 'despachador'];
                     if (userDoc && userDoc.exists()) {
                         window.userRole = userDoc.data().role;
-                        try { localStorage.setItem('ultimoRol_' + userId, window.userRole); } catch (e) {}
+                        if (ROLES_VALIDOS.includes(window.userRole)) {
+                            try { localStorage.setItem('ultimoRol_' + userId, window.userRole); } catch (e) {}
+                        } else {
+                            try { localStorage.removeItem('ultimoRol_' + userId); } catch (e) {}
+                        }
+                    } else if (userDoc && !userDoc.exists() && !(userDoc.metadata && userDoc.metadata.fromCache)) {
+                        // Cuenta de Firebase sin ficha de usuario (no la creó el administrador):
+                        // se registra como 'pendiente' para que el admin la vea y decida.
+                        window.userRole = 'pendiente';
+                        try { localStorage.removeItem('ultimoRol_' + userId); } catch (e) {}
+                        try { await setDoc(doc(db, "users", userId), { email: user.email || '', role: 'pendiente', createdAt: new Date() }); } catch (e) { console.warn('[Inicio] No se pudo registrar la cuenta pendiente.', e); }
                     } else {
-                        // Sin respuesta: se usa el último rol conocido de este usuario.
+                        // Sin respuesta del servidor: se usa el último rol conocido de este usuario
+                        // en ESTE dispositivo. Si nunca entró aquí, no se le da acceso.
                         let rolGuardado = null;
                         try { rolGuardado = localStorage.getItem('ultimoRol_' + userId); } catch (e) {}
-                        window.userRole = rolGuardado || 'user';
+                        window.userRole = rolGuardado || 'sin_verificar';
                         console.warn('[Inicio] Rol tomado de la memoria local:', window.userRole);
+                    }
+                    if (!ROLES_VALIDOS.includes(window.userRole)) {
+                        mostrarCuentaSinAcceso(user, window.userRole);
+                        return;
                     }
                     // 'user' (rol antiguo) equivale a 'vendedor' por compatibilidad
                     if (window.userRole === 'user') window.userRole = 'vendedor';
@@ -866,7 +857,6 @@
                     } else { window.userNombre = 'Usuario'; }
                     
                     document.getElementById('loginContent').classList.add('hidden');
-                    document.getElementById('registerContent').classList.add('hidden');
                     mainContent.classList.remove('hidden');
                     mainContent.innerHTML = `<div class="p-8 text-center text-white font-bold text-xl drop-shadow-md">Sincronizando Base de Datos...<div class="text-sm font-normal mt-2 opacity-80">Si no hay señal, se abrirá con los datos guardados.</div></div>`;
                     
@@ -927,6 +917,34 @@
             });
         }
 
+        // Pantalla para cuentas sin rol asignado (pendientes de aprobación) o que no se
+        // pudieron verificar sin conexión. No carga datos ni módulos del sistema.
+        function mostrarCuentaSinAcceso(user, rol) {
+            const esc = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const sinVerificar = rol === 'sin_verificar';
+            document.getElementById('loginContent').classList.add('hidden');
+            floatingControls.classList.add('hidden');
+            mainContent.classList.remove('hidden');
+            mainContent.innerHTML = `
+                <div class="flex-grow flex items-center justify-center p-4 min-h-[70vh]">
+                    <div class="bg-white rounded-xl shadow-xl max-w-sm w-full overflow-hidden text-center border border-slate-200">
+                        <div class="px-5 py-4 text-white" style="background:#16305C">
+                            <div class="text-lg font-bold">${sinVerificar ? 'No se pudo verificar tu cuenta' : 'Cuenta pendiente de aprobación'}</div>
+                        </div>
+                        <div class="p-5 space-y-3 text-sm text-slate-700">
+                            <p><b>${esc(user.email)}</b></p>
+                            <p>${sinVerificar
+                                ? 'Es la primera vez que entras en este dispositivo y no hay conexión. Conéctate a internet y vuelve a intentar.'
+                                : 'Tu cuenta todavía no tiene un rol asignado. Pide al administrador que la active en <b>Gestión de Usuarios</b>.'}</p>
+                            <button id="sinAccesoReintentar" class="w-full py-2.5 text-white rounded-lg font-bold" style="background:#16305C">Volver a verificar</button>
+                            <button id="sinAccesoSalir" class="w-full py-2.5 bg-white border-2 rounded-lg font-bold" style="border-color:#16305C;color:#16305C">Cerrar sesión</button>
+                        </div>
+                    </div>
+                </div>`;
+            document.getElementById('sinAccesoReintentar').addEventListener('click', () => location.reload());
+            document.getElementById('sinAccesoSalir').addEventListener('click', () => signOut(auth));
+        }
+
         // Corta las conexiones en vivo (onSnapshot) que abrió la pantalla anterior.
         // Importante: se vacía la MISMA lista (length = 0) en vez de reemplazarla
         // por una nueva, porque cada módulo guardó una referencia a esta lista al
@@ -951,19 +969,6 @@
             });
         });
 
-        // ── Formulario de registro ────────────────────────────────────────────
-        registerForm?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const email   = document.getElementById('registerEmailInput').value;
-            const pass    = document.getElementById('registerPasswordInput').value;
-            const confirm = document.getElementById('confirmPasswordInput').value;
-            if (pass !== confirm) { registerMessage.textContent = "Las contraseñas no coinciden."; return; }
-            try {
-                const cred = await createUserWithEmailAndPassword(auth, email, pass);
-                await setDoc(doc(db, "users", cred.user.uid), { email, role: 'user', createdAt: new Date() });
-            } catch (err) { registerMessage.textContent = "Error al registrar."; }
-        });
-
         document.getElementById('logoutBtn')?.addEventListener('click', () => {
             // Advertir si queda trabajo guardado solo en el teléfono: cerrar sesión
             // sin haber sincronizado puede dejar esos registros sin subir.
@@ -977,16 +982,6 @@
                 return;
             }
             window.showModal('Cerrar Sesión', '¿Estás seguro?', () => signOut(auth));
-        });
-
-        document.getElementById('goToRegisterBtn')?.addEventListener('click', () => {
-            loginContent.classList.add('hidden');
-            registerContent.classList.remove('hidden');
-        });
-
-        document.getElementById('goToLoginBtn')?.addEventListener('click', () => {
-            registerContent.classList.add('hidden');
-            loginContent.classList.remove('hidden');
         });
 
         document.addEventListener('DOMContentLoaded', initializeAppAndListeners);
