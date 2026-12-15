@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v219'; // v219: conexiones en vivo se cierran al volver al menú; la caché nueva descarga archivos frescos; arreglos en Seguimiento y sectores con apóstrofo; incluye v200-v218
+const CACHE_NAME = 'ventas-app-cache-v220'; // v220: librerías de Excel (xlsx, exceljs) se cargan solo cuando se usan, no en cada arranque; incluye v200-v219
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
