@@ -4,7 +4,8 @@
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls, _activeListeners;
     let _showMainMenu, _showModal, _showAddItemModal, _populateDropdown;
     let _collection, _onSnapshot, _doc, _addDoc, _setDoc, _deleteDoc, _query, _where, _getDocs, _writeBatch, _getDoc;
-    let _increment; 
+    let _increment;
+    let _runTransaction; 
 
     // --- SISTEMA DE CACHÉ DOBLE ---
     let _masterCatalogCache = {}; 
@@ -47,6 +48,7 @@
         _writeBatch = dependencies.writeBatch;
         _getDoc = dependencies.getDoc;
         _increment = dependencies.increment; 
+        _runTransaction = dependencies.runTransaction;
         
         console.log("Módulo Inventario Inicializado (Bloqueo Scroll en Inputs). Public ID:", PUBLIC_DATA_ID);
     };
@@ -2244,7 +2246,9 @@
     async function handleGuardarRecarga() {
         if (_inventarioCache.length === 0) { _showModal('Aviso', 'No hay productos en inventario.'); return; }
         
-        const batch = _writeBatch(_db);
+        const batch = _writeBatch(_db);   // respaldo sin conexión
+        const opsRecarga = [];            // operaciones para la transacción (con conexión)
+        const negativos = [];             // productos con stock negativo que la recarga llevará a 0
         let changesCount = 0;
         let invalidValues = false;
         const recargaDetalles = []; 
@@ -2316,11 +2320,15 @@
                 _detalle.modelosStockNuevo = newModelos;
                 recargaDetalles.push(_detalle);
                 batch.set(invRef, { cantidadUnidades: newBaseTotal, modelosStock: newModelos }, { merge: true });
+                opsRecarga.push({ invRef, p, detalle: _detalle, unitsToAdd, modelos: true, newModelos, baseVista: currentBaseRaw, modelosVista: { ...(p.modelosStock || {}) } });
+                if (currentBaseRaw < 0) negativos.push(`${p.presentacion} (${currentBaseRaw} und)`);
                 changesCount++;
             } else {
                 recargaDetalles.push(_detalle);
                 if (unitsToAdd > 0 || currentBaseRaw < 0) {
                     batch.set(invRef, { cantidadUnidades: newBaseTotal }, { merge: true });
+                    opsRecarga.push({ invRef, p, detalle: _detalle, unitsToAdd, modelos: false });
+                    if (currentBaseRaw < 0) negativos.push(`${p.presentacion} (${currentBaseRaw} und)`);
                     changesCount++;
                 }
             }
@@ -2329,20 +2337,52 @@
         if (invalidValues) { _showModal('Error', 'Hay valores inválidos (negativos) en las casillas. Por favor revise.'); return; }
         if (modelosPendientes.length) { _showModal('Falta distribuir modelos', `Antes de recargar, distribuye los modelos de:<br><br>• ${modelosPendientes.join('<br>• ')}`); return; }
 
-        _showModal('Confirmar Recarga', `Se guardará un reporte del catálogo completo (${recargaDetalles.length} items) y se actualizará el stock de ${changesCount} productos (incluyendo limpieza automática de negativos). ¿Continuar?`, async () => {
+        const _avisoNeg = negativos.length
+            ? `<br><br><span class="text-amber-700"><b>Atención:</b> estos productos tienen stock negativo y quedarán en 0 antes de sumar la recarga:<br>• ${negativos.join('<br>• ')}</span>`
+            : '';
+        _showModal('Confirmar Recarga', `Se guardará un reporte del catálogo completo (${recargaDetalles.length} items) y se actualizará el stock de ${changesCount} productos.${_avisoNeg}<br><br>¿Continuar?`, async () => {
             _showModal('Progreso', 'Procesando recarga...', null, '', null, false);
             try {
                 const recargaLogRef = _collection(_db, `artifacts/${_appId}/users/${_userId}/recargas`);
-                await _addDoc(recargaLogRef, {
+                const _logBase = {
                     fecha: new Date().toISOString(), 
                     usuarioId: _userId,
                     totalProductos: recargaDetalles.length,
                     itemsModificados: changesCount,
                     detalles: recargaDetalles
-                });
+                };
 
-                if (changesCount > 0) {
-                    await batch.commit();
+                if (_runTransaction && navigator.onLine !== false && opsRecarga.length) {
+                    // Con conexión: se lee el stock REAL del servidor y se suma sobre él,
+                    // de forma atómica con el registro histórico. Si una venta cambió el
+                    // stock mientras se llenaba la recarga, no se pisa.
+                    await _runTransaction(_db, async (tx) => {
+                        const snaps = await Promise.all(opsRecarga.map(op => tx.get(op.invRef)));
+                        opsRecarga.forEach((op, i) => {
+                            const d = snaps[i].exists() ? snaps[i].data() : {};
+                            const raw = d.cantidadUnidades || 0;
+                            if (op.modelos) {
+                                // La distribución por modelo se hizo sobre lo que se veía en pantalla;
+                                // si cambió en el servidor, hay que volver a distribuir.
+                                const modsSrv = d.modelosStock || {};
+                                const igualMod = Object.keys({ ...modsSrv, ...op.modelosVista }).every(k => (modsSrv[k] || 0) === (op.modelosVista[k] || 0));
+                                if (raw !== op.baseVista || !igualMod) {
+                                    const err = new Error('STOCK_CAMBIO'); err.producto = op.p.presentacion; throw err;
+                                }
+                                tx.set(op.invRef, { cantidadUnidades: Math.max(0, raw) + op.unitsToAdd, modelosStock: op.newModelos }, { merge: true });
+                            } else {
+                                const nuevo = Math.max(0, raw) + op.unitsToAdd;
+                                op.detalle.unidadesAnteriores = raw;
+                                op.detalle.unidadesNuevas = nuevo;
+                                tx.set(op.invRef, { cantidadUnidades: nuevo }, { merge: true });
+                            }
+                        });
+                        tx.set(_doc(recargaLogRef), _logBase);
+                    });
+                } else {
+                    // Sin conexión: se mantiene el comportamiento anterior (cola local).
+                    await _addDoc(recargaLogRef, _logBase);
+                    if (changesCount > 0) await batch.commit();
                 }
                 
                 _recargaTempState = {}; _recargaModelosState = {};
@@ -2358,6 +2398,10 @@
                 }, 300);
                 
             } catch (error) {
+                if (error && error.message === 'STOCK_CAMBIO') {
+                    _showModal('Stock cambió', `El stock de <b>${error.producto}</b> cambió mientras preparabas la recarga (por ejemplo, una venta). No se guardó nada.<br><br>Vuelve a abrir la distribución de modelos de ese producto y procesa la recarga otra vez.`);
+                    return;
+                }
                 console.error("Error en recarga:", error);
                 _showModal('Error', `Error al procesar: ${error.message}`);
             }
