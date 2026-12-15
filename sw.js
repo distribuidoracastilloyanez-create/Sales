@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v222'; // v222: Recarga: se muestra el stock sin modelo asignado y el desglose al distribuir modelos; incluye v200-v221
+const CACHE_NAME = 'ventas-app-cache-v223'; // v223: ajuste de inventario reparte por modelo; Facturar desde la lupa del CXC abre Facturación (antes quedaba tapada); Gestión CXC imprime la lista en PDF; incluye v200-v222 (v222: stock sin modelo visible en Recarga)
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
