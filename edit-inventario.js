@@ -647,7 +647,7 @@
                                 <input type="date" id="recargaDateEnd" value="${today}" class="w-full border border-gray-300 rounded-md p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                             </div>
                             <div class="flex items-end gap-2">
-                                <button id="btnBuscarRecargas" class="flex-1 bg-blue-600 text-white py-2 rounded-md shadow hover:bg-blue-700 text-sm font-bold transition">Buscar</button>
+                                <button id="btnBuscarRecargas" class="flex-1 bg-[#16305C] text-white py-2 rounded-md shadow hover:bg-[#0F2346] text-sm font-bold transition">Buscar</button>
                                 <button id="btnExportRecargas" class="flex-1 bg-green-600 text-white py-2 rounded-md shadow hover:bg-green-700 text-sm font-bold hidden transition">Excel</button>
                             </div>
                         </div>
@@ -666,7 +666,7 @@
                                 <h2 class="text-xl font-black text-blue-900 tracking-tight">Detalle de Recarga</h2>
                                 <p id="detalleRecargaInfo" class="text-sm text-gray-600 mt-1"></p>
                             </div>
-                            <button id="btnCerrarDetalle" class="w-full sm:w-auto px-6 py-2 bg-gray-500 text-white font-bold rounded shadow hover:bg-gray-600 transition">← Volver a la Búsqueda</button>
+                            <button id="btnCerrarDetalle" class="w-full sm:w-auto px-6 py-2 bg-white border border-[#16305C] text-[#16305C] font-bold rounded shadow hover:bg-[#EEF3FA] transition">← Volver a la Búsqueda</button>
                         </div>
 
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4 p-3 bg-blue-50 rounded-lg border border-blue-100 shadow-inner">
@@ -766,7 +766,7 @@
                                 📦 ${realItemsCount} Productos Recargados
                             </span>
                         </div>
-                        <button onclick="window.editInventarioModule.verDetalleRecarga('${r.id}')" class="w-full sm:w-auto px-6 py-2.5 bg-teal-600 text-white text-sm font-bold rounded-lg shadow hover:bg-teal-700 active:bg-teal-800 transition flex justify-center items-center gap-2">
+                        <button onclick="window.editInventarioModule.verDetalleRecarga('${r.id}')" class="w-full sm:w-auto px-6 py-2.5 bg-[#16305C] text-white text-sm font-bold rounded-lg shadow hover:bg-[#0F2346] active:bg-teal-800 transition flex justify-center items-center gap-2">
                             Ver Detalles y Filtrar <span class="text-lg leading-none">➜</span>
                         </button>
                     </div>
@@ -1151,7 +1151,7 @@
                                 </select>
                             </div>
                             <div class="flex items-end">
-                                <button id="btnBuscarApCierre" class="w-full bg-indigo-600 text-white py-2 rounded-md shadow hover:bg-indigo-700 text-sm font-bold transition">Buscar Inventario</button>
+                                <button id="btnBuscarApCierre" class="w-full bg-[#16305C] text-white py-2 rounded-md shadow hover:bg-[#0F2346] text-sm font-bold transition">Buscar Inventario</button>
                             </div>
                         </div>
 
