@@ -51,19 +51,21 @@
             t.restantes = Math.max(0, (Number(t.restantes) || 0) - n);
             const c = { ...r, temporalidad: t, usos: (Number(r.usos) || 0) + n };
             if (t.restantes === 0) c.activo = false;
+            // Se guarda la regla tal como está en el acuerdo, para que el admin la
+            // guarde SIN los usos (los contadores viven en 'acuerdos_uso').
+            Object.defineProperty(c, '_original', { value: r, enumerable: false });
             return c;
         });
+    }
+    // Reglas para escribir en el acuerdo: sin los usos mezclados al leer.
+    function _reglasParaGuardar(reglas) {
+        return (reglas || []).map(r => (r && r._original) ? r._original : r);
     }
     async function _leerUso(clienteId) {
         try {
             const s = await _getDoc(_doc(_db, pathUso(), clienteId));
             return s.exists() ? (s.data() || {}) : {};
         } catch (e) { return {}; }
-    }
-    // El admin guarda el acuerdo con los contadores ya aplicados: se reinician.
-    async function _consolidarUso(clienteId) {
-        try { await _setDoc(_doc(_db, pathUso(), clienteId), { consolidado: new Date().toISOString() }); }
-        catch (e) { console.warn('AC: no se pudo reiniciar el contador de uso.', e); }
     }
 
     let _acClientes  = [];
@@ -806,11 +808,10 @@
             await _setDoc(_doc(_db, pathAcuerdos(), _acCliente.id), {
                 clienteId: _acCliente.id,
                 clienteNombre: _acCliente.nombreComercial || '',
-                reglas: _acAcuerdo.reglas,
+                reglas: _reglasParaGuardar(_acAcuerdo.reglas),
                 actualizado: new Date().toISOString(),
                 actualizadoPor: _userId
             }, { merge: true });
-            await _consolidarUso(_acCliente.id);   // las reglas ya llevan los usos aplicados
 
             _nuevaRegla.valores = []; _nuevaRegla.porcentajes = {}; _nuevaRegla.pctTotal = 0;
             renderListaDescuentos();
@@ -833,9 +834,8 @@
             try {
                 _acAcuerdo.reglas = _acAcuerdo.reglas.filter(x => x.id !== id);
                 await _setDoc(_doc(_db, pathAcuerdos(), _acCliente.id), {
-                    reglas: _acAcuerdo.reglas, actualizado: new Date().toISOString(), actualizadoPor: _userId
+                    reglas: _reglasParaGuardar(_acAcuerdo.reglas), actualizado: new Date().toISOString(), actualizadoPor: _userId
                 }, { merge: true });
-                await _consolidarUso(_acCliente.id);
                 renderListaDescuentos();
                 renderSelectorAlcance();
             } catch (e) { _showModal('Error', 'No se pudo eliminar.'); }
@@ -855,10 +855,9 @@
                     clienteId: _acCliente.id,
                     clienteNombre: _acCliente.nombreComercial || '',
                     descuentos: _acAcuerdo.descuentos,
-                    reglas: Array.isArray(_acAcuerdo.reglas) ? _acAcuerdo.reglas : [],
+                    reglas: _reglasParaGuardar(Array.isArray(_acAcuerdo.reglas) ? _acAcuerdo.reglas : []),
                     actualizado: new Date().toISOString(), actualizadoPor: _userId
                 });
-                await _consolidarUso(_acCliente.id);
                 renderListaDescuentos();
                 renderSelectorAlcance();
             } catch (e) { _showModal('Error', 'No se pudo eliminar.'); }
