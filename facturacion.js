@@ -311,8 +311,8 @@
         if (bSim) {
             bSim.innerHTML = 'Venta recuperada desde CXC — <span class="text-xs font-normal opacity-80">' +
                 productos.length + ' producto(s) · $' + (v.total || 0).toFixed(2) + '</span>';
-            bSim.classList.remove('bg-purple-600', 'hover:bg-purple-700');
-            bSim.classList.add('bg-blue-700');
+            bSim.classList.remove('bg-[#16305C]', 'hover:bg-[#0F2346]');
+            bSim.classList.add('bg-[#0B1A33]');
         }
 
         mostrarPanelTipoFact();
@@ -328,8 +328,8 @@
         const bSim = document.getElementById('btnSimularVenta');
         if (bSim) {
             bSim.innerHTML = 'Simular Venta <span class="text-xs font-normal opacity-80">(armar una venta de prueba)</span>';
-            bSim.classList.remove('bg-purple-800');
-            bSim.classList.add('bg-purple-600', 'hover:bg-purple-700');
+            bSim.classList.remove('bg-[#0B1A33]');
+            bSim.classList.add('bg-[#16305C]', 'hover:bg-[#0F2346]');
         }
         document.getElementById('facPanelCliente')?.classList.remove('hidden');
         document.getElementById('facSepOr')?.classList.remove('hidden');
@@ -788,8 +788,8 @@
         document.getElementById('btnSimularVenta').innerHTML =
             'Venta simulada lista — <span class="text-xs font-normal opacity-80">' +
             productos.length + ' producto(s) · $' + total.toFixed(2) + '</span>';
-        document.getElementById('btnSimularVenta').classList.remove('bg-purple-600', 'hover:bg-purple-700');
-        document.getElementById('btnSimularVenta').classList.add('bg-purple-800');
+        document.getElementById('btnSimularVenta').classList.remove('bg-[#16305C]', 'hover:bg-[#0F2346]');
+        document.getElementById('btnSimularVenta').classList.add('bg-[#0B1A33]');
 
         mostrarPanelTipoFact();
     }
@@ -1264,7 +1264,8 @@
             }
         } catch (err) {
             console.error('Error capturando factura:', err);
-            alert('Error al generar imagen: ' + err.message);
+            if (_showModal) _showModal('Error', 'No se pudo generar la imagen: ' + err.message);
+            else console.error('No se pudo generar la imagen:', err.message);
         } finally {
             btn.innerHTML = orig;
             btn.disabled  = false;
@@ -1367,10 +1368,10 @@
     async function showConfigFacturaView() {
         _mainContent.innerHTML = `
             <div class="p-3 pt-6 w-full max-w-3xl mx-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden border-t-4 border-indigo-700">
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                     ${window.Comun.cabeceraCard('Configuración de Factura', 'Productos fijos de cada fila del formato', 'cfgFactVolver')}<p class="text-gray-500 mb-3 text-xs">Toca una fila para asignarle el producto del catálogo. "Automático" usa la detección por nombre.</p>
                     <div id="cfgFactCont" class="space-y-4 max-h-[62vh] overflow-y-auto"><p class="text-sm text-gray-400 text-center py-4">Cargando...</p></div>
-                    <button id="cfgFactGuardar" class="w-full mt-4 px-6 py-3 bg-indigo-600 text-white rounded-lg shadow-md hover:bg-indigo-700 font-bold">Guardar Config Factura</button>
+                    <button id="cfgFactGuardar" class="w-full mt-4 px-6 py-3 bg-[#16305C] text-white rounded-lg shadow-md hover:bg-[#0F2346] font-bold">Guardar Config Factura</button>
                 </div>
             </div>`;
         document.getElementById('cfgFactVolver').addEventListener('click', showFacturacionView);
@@ -1437,7 +1438,7 @@
         document.getElementById('cfgFactPicker')?.remove();
         const ov = document.createElement('div');
         ov.id = 'cfgFactPicker';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-indigo-700 text-white px-4 py-3 shrink-0">
