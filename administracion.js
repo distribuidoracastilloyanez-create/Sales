@@ -764,8 +764,9 @@
         document.getElementById('desgCerrar').addEventListener('click', () => ov.remove());
     }
 
-    function exportarInventarioExcel() {
+    async function exportarInventarioExcel() {
         if (!_invData.length) { _showModal('Aviso', 'No hay datos para exportar.'); return; }
+        if (!(await window.asegurarLibreria('xlsx'))) return;
         const list = getInvFiltered();
         const rows = [['Rubro', 'Segmento', 'Marca', 'Producto', 'Existencia (mayor)', 'Total Unidades',
             ..._admConfig.inventarioVendedores.map(uid => {
@@ -2707,7 +2708,8 @@
     }
 
     // M2 — Exportar a Excel
-    function exportarClientesExcel(lista, medir, modo) {
+    async function exportarClientesExcel(lista, medir, modo) {
+        if (!(await window.asegurarLibreria('xlsx'))) return;
         try {
             let rows;
             if (modo === 'volumen') {
@@ -3366,7 +3368,8 @@
 
     // ── COMPARTIR IMAGEN DE LA LISTA (por zona/filtro) ──
     // Exporta la lista filtrada a Excel bien estructurado
-    function exportarExcelDatos(modo) {
+    async function exportarExcelDatos(modo) {
+        if (!(await window.asegurarLibreria('xlsx'))) return;
         let lista, hojaNombre, headers, filas;
         const fmtFecha = (d) => d ? d.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
         const si = (b) => b ? 'Sí' : 'No';
