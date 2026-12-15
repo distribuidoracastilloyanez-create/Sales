@@ -334,7 +334,7 @@
         return rows;
     }
 
-    function handleFileUpload(event) {
+    async function handleFileUpload(event) {
         const file = event.target.files[0];
         if (!file) return;
         _clientesParaImportar = [];
@@ -342,6 +342,7 @@
         const fileName = file.name.toLowerCase();
         const isCSV = fileName.endsWith('.csv') || file.type === 'text/csv';
         const isExcel = fileName.endsWith('.xlsx') || fileName.endsWith('.xls');
+        if (isExcel) { try { await window.cargarLibreria('xlsx'); } catch (e) { /* se avisa más abajo: "La librería para leer Excel no está cargada" */ } }
 
         const reader = new FileReader();
 
