@@ -219,6 +219,10 @@ ${FIRMAS}` },
         .gcx-hoja table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 12.5px; }
         .gcx-hoja th, .gcx-hoja td { border: 1px solid #444; padding: 4px 6px; text-align: left; vertical-align: top; }
         .gcx-hoja .num { text-align: right; }
+        .gcx-hoja table.gcx-lista { font-size: 11px; }
+        .gcx-hoja table.gcx-lista th, .gcx-hoja table.gcx-lista td { padding: 3px 5px; }
+        .gcx-hoja table.gcx-lista thead { display: table-header-group; }
+        .gcx-hoja table.gcx-lista tr { page-break-inside: avoid; }
         .gcx-hoja .linea { display: inline-block; min-width: 130px; border-bottom: 1px solid #000; }
         .gcx-hoja .renglon { border-bottom: 1px solid #000; height: 22px; }
         .gcx-hoja .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 46px; }
@@ -456,6 +460,8 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
                     <select onchange="window.gestionCXC.filtroRuta(this.value)" class="mt-0.5 w-full text-sm border border-gray-300 rounded-lg px-2 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-300">
                         ${_opcionesRuta()}
                     </select></label>
+                <button onclick="window.gestionCXC.imprimirLista()" title="Imprimir o guardar la lista en PDF" class="h-[38px] px-3 rounded-lg text-sm font-bold text-white bg-[#16305C] active:bg-[#0F2346] flex items-center gap-1.5 shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg><span class="hidden sm:inline">PDF</span></button>
                 <button onclick="window.gestionCXC.compartirLista()" title="Compartir la lista por WhatsApp" class="h-[38px] px-3 rounded-lg text-sm font-bold text-white bg-emerald-600 active:bg-emerald-700 flex items-center gap-1.5 shrink-0">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.12-.27-.2-.57-.35zM12.05 21.5a9.4 9.4 0 01-4.79-1.31l-.34-.2-3.56.93.95-3.47-.22-.36a9.4 9.4 0 01-1.44-5.01c0-5.2 4.23-9.43 9.43-9.43 2.52 0 4.89.98 6.67 2.76a9.36 9.36 0 012.76 6.67c0 5.2-4.23 9.43-9.43 9.43zm8.02-17.45A11.27 11.27 0 0012.05.75C5.8.75.72 5.83.72 12.08c0 2 .52 3.95 1.51 5.67L.63 23.25l5.63-1.48a11.3 11.3 0 005.78 1.47c6.25 0 11.33-5.08 11.33-11.33 0-3.03-1.18-5.87-3.31-8.01z"/></svg><span class="hidden sm:inline">Compartir</span></button>
             </div>
@@ -630,6 +636,40 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         const tv = items.reduce((s, a) => s + a.vencido, 0);
         lin.push(`*Total: ${items.length} cliente${items.length === 1 ? '' : 's'} · vencido $${_fmtUSD(tv)}*`);
         return lin.join('\n');
+    }
+
+    // ── Imprimir / guardar en PDF la lista que se ve en pantalla ──
+    // Se abre en el mismo visor de documentos (se puede corregir antes de imprimir)
+    // y con "Imprimir / PDF" el teléfono o la computadora permiten guardarla en PDF.
+    function imprimirLista() {
+        const items = _ultimaLista;
+        if (!items.length) { _showModal('Nada que imprimir', 'La lista está vacía.'); return; }
+        const fechaCXC = _infoCXC.fechaArchivo ? new Date(_infoCXC.fechaArchivo) : _infoCXC.actualizado;
+        const b = _norm(_busqueda);
+        const tv = items.reduce((s, a) => s + a.vencido, 0);
+        const td = items.reduce((s, a) => s + a.deuda, 0);
+        const filtro = b ? `Búsqueda: "${_esc(_busqueda.trim())}"` : `Clientes con ${_esc(_textoFiltro())}`;
+        const filas = items.map((a, i) => `<tr>
+            <td class="num">${i + 1}</td>
+            <td><b>${_esc(a.cxc.name)}</b>${a.cxc.personName ? `<br><span style="font-size:10px;color:#555">${_esc(a.cxc.personName)}</span>` : ''}</td>
+            <td>${_esc(a.ruta || '—')}${a.vendedor ? `<br><span style="font-size:10px;color:#555">${_esc(a.vendedor)}</span>` : ''}</td>
+            <td>${a.venceDesde ? _fmtFecha(a.venceDesde) : '—'}</td>
+            <td class="num">${a.maxDias || 0}</td>
+            <td class="num"><b>${_fmtUSD(a.vencido)}</b></td>
+            <td class="num">${_fmtUSD(a.deuda)}</td></tr>`).join('');
+        const html = `
+<div class="membrete"><div><b>${_esc(_cfg.empresa || '')}</b>${_cfg.empresaRif ? '<br>RIF: ' + _esc(_cfg.empresaRif) : ''}</div><div style="text-align:right">Fecha: ${_fmtFecha(new Date())}${fechaCXC ? '<br>CXC del ' + _fmtFecha(fechaCXC) : ''}</div></div>
+<h1>Clientes con deuda vencida</h1>
+<p style="text-align:left;margin-bottom:4px">${filtro}${_ruta ? ` · Ruta: <b>${_esc(_etiquetaRuta(_ruta))}</b>` : ''} · Orden: ${_esc(_ORDEN_TXT[_orden])}.</p>
+<p style="text-align:left"><b>${items.length}</b> cliente${items.length === 1 ? '' : 's'} · vencido <b>$${_fmtUSD(tv)}</b> · deuda total $${_fmtUSD(td)}</p>
+<table class="gcx-lista"><thead><tr><th class="num">N°</th><th>Cliente</th><th>Ruta / vendedor</th><th>Vence desde</th><th class="num">Días</th><th class="num">Vencido (USD)</th><th class="num">Deuda (USD)</th></tr></thead>
+<tbody>${filas}
+<tr><td colspan="5"><b>TOTAL</b></td><td class="num"><b>${_fmtUSD(tv)}</b></td><td class="num"><b>${_fmtUSD(td)}</b></td></tr></tbody></table>`;
+        _abrirEditor({
+            modo: 'lista', titulo: 'Lista de clientes con deuda',
+            subtitulo: `${items.length} clientes · vencido $${_fmtUSD(tv)}`,
+            aviso: 'Puede corregir o borrar texto antes de imprimir. Para guardar en PDF elija "Guardar como PDF" en la ventana de impresión.'
+        }, html);
     }
 
     async function compartirLista() {
@@ -1137,7 +1177,7 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         rango: (lado, v) => { if (lado === 'desde') _rangoDesde = v; else _rangoHasta = v; _pintarLista(); },
         ordenar: (k) => { _orden = k; _pintarLista(); },
         filtroRuta: (r) => { _ruta = r; _pintarLista(); },
-        compartirLista,
+        compartirLista, imprimirLista,
         elegir, volverLista: () => { _clienteSel = null; _render(); },
         guardarCliente, generar, imprimir, cerrarEditor: () => cerrarEditor(false),
         formato, fila, insertarVariable,
