@@ -428,14 +428,21 @@
         // Agregar cantidades por producto (los precios se toman de la venta más reciente
         // porque _ventasEncontradas está ordenado descendente por fecha)
         const productosMap = {};
+        // Valor de lista de un item (para ponderar el descuento de cada venta)
+        const _valorItem = (p) => (parseFloat(p.precios?.cj) || 0) * (parseInt(p.cantidadVendida?.cj) || 0)
+                                + (parseFloat(p.precios?.paq) || 0) * (parseInt(p.cantidadVendida?.paq) || 0)
+                                + (parseFloat(p.precios?.und) || parseFloat(p.precioPorUnidad) || 0) * (parseInt(p.cantidadVendida?.und) || 0);
         ventasMes.forEach(v => {
             const fDescV = _factorDescuentoVenta(v);
             (v.productos || []).forEach(p => {
-                // Ventas con distinto descuento del mismo producto van en líneas separadas
-                const key = (p.id || `${p.marca || ''}|${p.presentacion || ''}`) + (fDescV !== 1 ? `|d${fDescV}` : '');
+                const key = p.id || `${p.marca || ''}|${p.presentacion || ''}`;
+                // Descuento sobre el total (Acuerdo Comercial): cada producto lleva un factor
+                // ponderado por el valor vendido en cada venta del mes, así queda UNA línea
+                // por producto y cantidad × precio sigue cuadrando con el monto.
+                const _val = _valorItem(p);
                 if (!productosMap[key]) {
                     productosMap[key] = JSON.parse(JSON.stringify(p));
-                    productosMap[key]._factorDesc = fDescV;
+                    productosMap[key]._valLista = 0; productosMap[key]._valNeto = 0;
                     productosMap[key].cantidadVendida = {
                         cj:  parseInt(p.cantidadVendida?.cj)  || 0,
                         paq: parseInt(p.cantidadVendida?.paq) || 0,
@@ -451,7 +458,12 @@
                     t.cantidad += parseInt(p.cantidad) || 0;
                     t.total    += parseFloat(p.total)  || 0;
                 }
+                productosMap[key]._valLista += _val;
+                productosMap[key]._valNeto  += _val * fDescV;
             });
+        });
+        Object.values(productosMap).forEach(t => {
+            t._factorDesc = t._valLista > 0 ? (t._valNeto / t._valLista) : 1;
         });
 
         const totalMes = ventasMes.reduce((s, v) => s + (v.total || 0), 0);
