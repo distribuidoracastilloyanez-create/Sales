@@ -1962,7 +1962,7 @@
                             </div>
                         </div>
 
-                        <button id="cliRun" class="w-full py-2 bg-purple-600 text-white font-bold rounded text-sm hover:bg-purple-700 transition">📈 Analizar</button>
+                        <button id="cliRun" class="w-full py-2 bg-[#16305C] text-white font-bold rounded text-sm hover:bg-[#0F2346] transition">📈 Analizar</button>
                         <p id="cliInfo" class="text-[10px] text-gray-400 text-center"></p>
                     </div>
 
@@ -2546,12 +2546,12 @@
         ov.className = 'fixed inset-0 z-[9999] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-bold text-sm">${c.nombre}</div>
                     <div class="text-[11px] text-slate-300">Compras y pagos en orden cronológico</div>
                 </div>
                 <div class="px-4 pt-3 shrink-0 flex gap-1.5">
-                    <button data-f="todo"   class="hist-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-slate-800 text-white border-slate-800">Todo</button>
+                    <button data-f="todo"   class="hist-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-[#16305C] text-white border-[#16305C]">Todo</button>
                     <button data-f="compra" class="hist-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Compras</button>
                     <button data-f="pago"   class="hist-f flex-1 py-1.5 rounded text-[11px] font-bold border bg-white text-slate-700 border-slate-300">Pagos</button>
                 </div>
@@ -2632,7 +2632,7 @@
                 filtro = b.dataset.f;
                 ov.querySelectorAll('.hist-f').forEach(x => {
                     const act = x.dataset.f === filtro;
-                    x.className = `hist-f flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300'}`;
+                    x.className = `hist-f flex-1 py-1.5 rounded text-[11px] font-bold border ${act ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300'}`;
                 });
                 pintar();
             }));
@@ -2691,8 +2691,8 @@
                     <p class="text-[10px] text-gray-500 mt-1">Último pago: <strong>${c.compromiso && c.compromiso.diasDesdeUltimoAbono !== null && c.compromiso.diasDesdeUltimoAbono !== undefined ? 'hace ' + c.compromiso.diasDesdeUltimoAbono + ' día(s)' : 'sin abonos registrados'}</strong></p>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="cliDetHist" class="flex-1 py-2 bg-purple-600 text-white rounded font-bold text-sm hover:bg-purple-700 transition">Historial</button>
-                    <button id="cliDetCXC" class="flex-1 py-2 bg-teal-600 text-white rounded font-bold text-sm hover:bg-teal-700 transition">Ver en CXC</button>
+                    <button id="cliDetHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial</button>
+                    <button id="cliDetCXC" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Ver en CXC</button>
                     <button id="cliDetCerrar" class="flex-1 py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button>
                 </div>
             </div>`;
@@ -3349,7 +3349,7 @@
                     </div>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
-                    <button id="cdFichaImg" class="flex-1 py-2 bg-cyan-600 text-white rounded font-bold text-sm hover:bg-cyan-700 transition">📤 Compartir</button>
+                    <button id="cdFichaImg" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">📤 Compartir</button>
                     <button id="cdFichaCerrar" class="flex-1 py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button>
                 </div>
             </div>`;
