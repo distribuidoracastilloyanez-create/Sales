@@ -330,7 +330,7 @@
         ov.className = 'fixed inset-0 z-[9999] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
                             <div class="font-bold text-sm truncate">${op.cliente}</div>
@@ -785,7 +785,7 @@
                     <div class="text-center p-4">
                         <p class="text-red-500 font-bold mb-2">El vendedor no tiene un Punto de Partida Permanente registrado.</p>
                         <p class="text-sm text-gray-500 mb-6">Fije el inventario una vez para activar la auditoría avanzada.</p>
-                        <button onclick="document.getElementById('btnFijarSnapshot').click()" class="bg-orange-600 text-white px-5 py-2.5 rounded-lg shadow-md hover:bg-orange-700 font-bold text-sm transition">📸 Fijar Punto de Partida Ahora</button>
+                        <button onclick="document.getElementById('btnFijarSnapshot').click()" class="bg-[#16305C] text-white px-5 py-2.5 rounded-lg shadow-md hover:bg-[#0F2346] font-bold text-sm transition">📸 Fijar Punto de Partida Ahora</button>
                     </div>
                 `;
                 return;
