@@ -104,7 +104,7 @@
                             <p class="text-gray-500 text-center py-8 animate-pulse">Cargando todos los clientes...</p>
                         </div>
                         
-                        <button id="backToClientesFromEditSaldosBtn" class="mt-6 w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500 transition">Volver</button>
+                        <button id="backToClientesFromEditSaldosBtn" class="mt-6 w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA] transition">Volver</button>
                     </div>
                 </div>
             </div>
@@ -174,7 +174,7 @@
 
             tableHTML += `
                 <td class="py-2 px-4 border-b text-center">
-                    <button onclick="window.clientesModule.showEditSaldoModal('${cliente.id}')" class="px-3 py-1.5 bg-teal-500 text-white text-xs font-bold rounded hover:bg-teal-600 shadow-sm transition">Modificar</button>
+                    <button onclick="window.clientesModule.showEditSaldoModal('${cliente.id}')" class="px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded hover:bg-[#0F2346] shadow-sm transition">Modificar</button>
                 </td>
             </tr>`;
         });
@@ -258,10 +258,10 @@
                 <div class="container mx-auto">
                     <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden text-center">
                         ${window.Comun.cabeceraCard('Funciones Avanzadas', 'Importación y herramientas de mantenimiento', 'backToClientesMenuBtn')}<div class="space-y-4">
-                            <button id="importarClientesBtn" class="w-full px-6 py-3 bg-teal-500 text-white font-semibold rounded-lg shadow-md hover:bg-teal-600">Importar Clientes desde Excel/CSV</button>
-                            <button id="datosMaestrosSectoresBtn" class="w-full px-6 py-3 bg-yellow-500 text-gray-800 font-semibold rounded-lg shadow-md hover:bg-yellow-600">Gestionar Sectores</button>
+                            <button id="importarClientesBtn" class="w-full px-6 py-3 bg-[#16305C] text-white font-semibold rounded-lg shadow-md hover:bg-[#0F2346]">Importar Clientes desde Excel/CSV</button>
+                            <button id="datosMaestrosSectoresBtn" class="w-full px-6 py-3 bg-[#16305C] text-gray-800 font-semibold rounded-lg shadow-md hover:bg-[#0F2346]">Gestionar Sectores</button>
                             <button id="deleteAllClientesBtn" class="w-full px-6 py-3 bg-red-600 text-white font-semibold rounded-lg shadow-md hover:bg-red-700">Eliminar Todos los Clientes</button>
-                            <button id="backToClientesMenuBtn" class="w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500">Volver a Clientes</button>
+                            <button id="backToClientesMenuBtn" class="w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Volver a Clientes</button>
                         </div>
                     </div>
                 </div>
@@ -282,9 +282,9 @@
                         <div id="preview-container" class="mt-6 overflow-auto max-h-96"></div>
                         <div id="import-actions" class="mt-6 flex flex-col sm:flex-row gap-4 hidden">
                              <button id="confirmImportBtn" class="w-full px-6 py-3 bg-green-500 text-white font-semibold rounded-lg shadow-md hover:bg-green-600">Confirmar e Importar</button>
-                             <button id="cancelImportBtn" class="w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500">Cancelar</button>
+                             <button id="cancelImportBtn" class="w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Cancelar</button>
                         </div>
-                         <button id="backToAdvancedFunctionsBtn" class="mt-6 w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500">Volver</button>
+                         <button id="backToAdvancedFunctionsBtn" class="mt-6 w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Volver</button>
                     </div>
                 </div>
             </div>
@@ -644,14 +644,14 @@
          _floatingControls.classList.add('hidden');
         _mainContent.innerHTML = `
             <div class="p-4 pt-8 w-full max-w-4xl mx-auto flex flex-col">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden border-t-4 border-indigo-600">
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                     ${window.Comun.cabeceraCard('Agregar Cliente', 'Alta de un cliente nuevo', 'backToClientesBtn')}<form id="clienteForm" class="space-y-4 text-left" novalidate>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <label for="sector" class="block text-gray-700 font-medium mb-2">Sector / Zona <span class="text-red-500">*</span></label>
                                 <div class="flex items-center space-x-2">
                                     <select id="sector" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" required></select>
-                                    <button type="button" id="addSectorBtn" class="px-4 py-2 bg-gray-400 text-white font-bold rounded-lg hover:bg-gray-500 transition">+</button>
+                                    <button type="button" id="addSectorBtn" class="px-4 py-2 bg-white border border-[#16305C] text-[#16305C] font-bold rounded-lg hover:bg-[#EEF3FA] transition">+</button>
                                 </div>
                                 <div class="mt-2">
                                     <label for="ruta" class="block text-gray-700 font-medium mb-1 text-sm">Ruta de reparto: <span class="text-red-500">*</span></label>
@@ -709,7 +709,7 @@
                                 <label for="coordenadas" class="block text-gray-700 font-medium mb-2">Coordenadas: <span class="text-red-500">*</span></label>
                                 <div class="flex items-center space-x-2">
                                     <input type="text" id="coordenadas" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-sm" placeholder="Ej: 8.29, -71.98">
-                                    <button type="button" id="getCoordsBtn" class="px-4 py-2 bg-blue-500 text-white font-bold rounded-lg hover:bg-blue-600 transition">GPS</button>
+                                    <button type="button" id="getCoordsBtn" class="px-4 py-2 bg-[#16305C] text-white font-bold rounded-lg hover:bg-[#0F2346] transition">GPS</button>
                                 </div>
                             </div>
                         </div>
@@ -741,7 +741,7 @@
 
                         <div class="flex flex-col sm:flex-row gap-3 pt-4 border-t border-gray-200 mt-6">
                             <button type="submit" class="w-full sm:w-2/3 px-6 py-3 bg-green-600 text-white font-bold text-lg rounded-lg shadow-md hover:bg-green-700 transition">GUARDAR CLIENTE</button>
-                            <button type="button" id="backToClientesBtn" class="w-full sm:w-1/3 px-6 py-3 bg-gray-400 text-white font-bold rounded-lg shadow-md hover:bg-gray-500 transition">CANCELAR</button>
+                            <button type="button" id="backToClientesBtn" class="w-full sm:w-1/3 px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-bold rounded-lg shadow-md hover:bg-[#EEF3FA] transition">CANCELAR</button>
                         </div>
                     </form>
                 </div>
@@ -1176,7 +1176,7 @@
                     <td class="py-2 px-4 text-sm text-gray-600 hidden sm:table-cell align-middle font-mono">${docFormat}</td>
                     <td class="py-2 px-2 text-center align-middle">
                         <div class="flex gap-2 items-center justify-center">
-                            <button onclick="window.clientesModule.showClienteInfo('${cliente.id}')" class="w-full max-w-[110px] px-3 py-1.5 bg-blue-600 text-white font-bold text-xs rounded hover:bg-blue-700 shadow-sm transition">INFO</button>
+                            <button onclick="window.clientesModule.showClienteInfo('${cliente.id}')" class="w-full max-w-[110px] px-3 py-1.5 bg-[#16305C] text-white font-bold text-xs rounded hover:bg-[#0F2346] shadow-sm transition">INFO</button>
                             <button onclick="window.clientesModule.editCliente('${cliente.id}')" class="w-full max-w-[110px] px-3 py-1.5 bg-gray-600 text-white font-bold text-xs rounded hover:bg-gray-700 shadow-sm transition">EDITAR</button>
                         </div>
                     </td>
@@ -1350,7 +1350,7 @@
 
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-4 pt-8 w-full max-w-5xl mx-auto flex flex-col h-screen overflow-y-auto">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden flex flex-col border-t-4 border-blue-800">
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden flex flex-col">
                     
                     ${window.Comun.cabeceraCard('Expediente de Cliente', 'Datos, documentos y equipos del cliente', 'btnVolverInfo')}<div class="mb-6 bg-gray-50 p-4 rounded border border-gray-200">
                         <h3 class="text-2xl sm:text-3xl font-black text-blue-900 mb-1 leading-tight uppercase">${cliente.nombreComercial} ${retencionBadge}</h3>
@@ -1427,7 +1427,7 @@
 
         _mainContent.innerHTML = `
             <div class="p-4 pt-8 w-full max-w-4xl mx-auto flex flex-col">
-                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden border-t-4 border-yellow-500">
+                <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                     ${window.Comun.cabeceraCard('Editar Cliente', 'Cambios en los datos del cliente', 'backToVerClientesBtn')}<form id="editClienteForm" class="space-y-4 text-left">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
@@ -1511,7 +1511,7 @@
                         </div>
 
                         <div class="flex flex-col sm:flex-row gap-3 mt-6 pt-4 border-t border-gray-200">
-                            <button type="submit" class="w-full sm:w-2/3 px-6 py-3 bg-yellow-500 text-white font-black rounded shadow-md hover:bg-yellow-600 transition text-sm tracking-widest uppercase">Actualizar Registro</button>
+                            <button type="submit" class="w-full sm:w-2/3 px-6 py-3 bg-[#16305C] text-white font-black rounded shadow-md hover:bg-[#0F2346] transition text-sm tracking-widest uppercase">Actualizar Registro</button>
                             <button type="button" id="backToVerClientesBtn" class="w-full sm:w-1/3 px-6 py-3 bg-gray-300 text-gray-800 font-bold rounded shadow-md hover:bg-gray-400 transition text-sm uppercase">Cancelar</button>
                         </div>
                     </form>
@@ -1630,8 +1630,8 @@
                     <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                         ${window.Comun.cabeceraCard('Sectores', 'Zonas en las que se agrupan los clientes', 'backToClientesBtn')}<div id="sectores-list" class="space-y-2 max-h-96 overflow-y-auto border p-4 rounded-lg"></div>
                         <div class="mt-6 flex flex-col sm:flex-row gap-4">
-                            <button id="addSectorMaestroBtn" class="w-full px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg shadow-md hover:bg-blue-600">Agregar Nuevo Sector</button>
-                            <button id="backToClientesBtn" class="w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500">Volver</button>
+                            <button id="addSectorMaestroBtn" class="w-full px-6 py-3 bg-[#16305C] text-white font-semibold rounded-lg shadow-md hover:bg-[#0F2346]">Agregar Nuevo Sector</button>
+                            <button id="backToClientesBtn" class="w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Volver</button>
                         </div>
                     </div>
                 </div>
@@ -1659,7 +1659,7 @@
             container.innerHTML = items.map(item => `
                 <div class="flex justify-between items-center bg-gray-50 p-2 rounded">
                     <span class="text-gray-800 flex-grow">${html(item.name)}</span>
-                    <button onclick="window.clientesModule.editSector('${arg(item.id)}', '${arg(item.name)}')" class="px-3 py-1 bg-yellow-500 text-white text-xs rounded-lg hover:bg-yellow-600 mr-2">Editar</button>
+                    <button onclick="window.clientesModule.editSector('${arg(item.id)}', '${arg(item.name)}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346] mr-2">Editar</button>
                     <button onclick="window.clientesModule.deleteSector('${arg(item.id)}', '${arg(item.name)}')" class="px-3 py-1 bg-red-500 text-white text-xs rounded-lg hover:bg-red-600">Eliminar</button>
                 </div>
             `).join('');
@@ -1802,7 +1802,7 @@
                         <div id="saldosListContainer" class="overflow-x-auto max-h-96">
                             <p class="text-gray-500 text-center">Cargando saldos de clientes...</p>
                         </div>
-                        <button id="backToClientesBtn" class="mt-6 w-full px-6 py-3 bg-gray-400 text-white font-semibold rounded-lg shadow-md hover:bg-gray-500">Volver</button>
+                        <button id="backToClientesBtn" class="mt-6 w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Volver</button>
                     </div>
                 </div>
             </div>
@@ -1871,7 +1871,7 @@
             });
             tableHTML += `
                 <td class="py-2 px-4 border-b text-center">
-                    <button onclick="window.clientesModule.showSaldoDetalleModal('${cliente.id}')" class="px-3 py-1 bg-blue-500 text-white text-xs rounded-lg hover:bg-blue-600">Ajustar</button>
+                    <button onclick="window.clientesModule.showSaldoDetalleModal('${cliente.id}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ajustar</button>
                 </td>
             </tr>`;
         });
@@ -1931,7 +1931,7 @@
                 </div>
                 <div class="flex flex-col sm:flex-row gap-3">
                     <button id="ajusteDevolucionBtn" class="w-full px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 text-sm font-medium">Registrar Devolución (-)</button>
-                    <button id="ajustePrestamoBtn" class="w-full px-4 py-2 bg-yellow-500 text-gray-800 rounded-lg hover:bg-yellow-600 text-sm font-medium">Registrar Préstamo (+)</button>
+                    <button id="ajustePrestamoBtn" class="w-full px-4 py-2 bg-[#16305C] text-gray-800 rounded-lg hover:bg-[#0F2346] text-sm font-medium">Registrar Préstamo (+)</button>
                 </div>
                 <p id="ajusteErrorMsg" class="text-red-500 text-xs h-4"></p> 
             </div>
@@ -2060,8 +2060,8 @@
 
                         <div class="bg-blue-50 border border-blue-200 rounded-lg p-2 mb-3 flex items-center gap-2 flex-wrap">
                             <span class="text-[11px] font-bold text-blue-700">Asignar a los visibles:</span>
-                            ${(window.RUTAS_REPARTO || []).map(r => `<button class="ar-bloque text-[11px] px-2 py-1 bg-blue-600 text-white rounded font-bold hover:bg-blue-700" data-ruta="${r}">${r}</button>`).join('')}
-                            <button class="ar-bloque text-[11px] px-2 py-1 bg-gray-400 text-white rounded font-bold hover:bg-gray-500" data-ruta="">Quitar ruta</button>
+                            ${(window.RUTAS_REPARTO || []).map(r => `<button class="ar-bloque text-[11px] px-2 py-1 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346]" data-ruta="${r}">${r}</button>`).join('')}
+                            <button class="ar-bloque text-[11px] px-2 py-1 bg-white border border-[#16305C] text-[#16305C] rounded font-bold hover:bg-[#EEF3FA]" data-ruta="">Quitar ruta</button>
                             <span id="arContador" class="text-[10px] text-blue-600 ml-auto"></span>
                         </div>
 
