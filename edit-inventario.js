@@ -180,6 +180,7 @@
                         id: d.id,
                         ...mData, 
                         cantidadUnidades: uData.cantidadUnidades || 0,
+                        modelosStock: uData.modelosStock || {},
                         _legacyData: uData
                     };
                 } else {
@@ -450,6 +451,7 @@
                             class="correction-input w-20 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-yellow-500 text-center font-bold" placeholder="0">
                         <span class="ml-1 text-xs text-gray-500 font-bold">${unitLabel}</span>
                     </div>
+                    ${(p.manejaModelos && (p.modelos || []).length) ? `<button type="button" data-pid="${p.id}" class="correction-modelos-btn mt-1 text-[11px] font-bold ${state.modelos ? 'text-green-600' : 'text-[#16305C]'} hover:underline">${state.modelos ? 'Modelos repartidos ✓' : 'Repartir por modelo'}</button>` : ''}
                 </td>
                 <td class="py-2 px-3">
                     <input type="text" data-pid="${p.id}-obs" value="${state.observacion || ''}"
@@ -465,7 +467,14 @@
                 const pid = e.target.dataset.pid;
                 if (!_correccionActualState[pid]) _correccionActualState[pid] = { ajuste: 0, observacion: '' };
                 const val = parseInt(e.target.value);
-                _correccionActualState[pid].ajuste = isNaN(val) ? 0 : val;
+                const nuevo = isNaN(val) ? 0 : val;
+                if (_correccionActualState[pid].ajuste !== nuevo && _correccionActualState[pid].modelos) {
+                    // El reparto por modelo ya no coincide con la nueva cantidad
+                    delete _correccionActualState[pid].modelos;
+                    const b = tbody.querySelector(`.correction-modelos-btn[data-pid="${pid}"]`);
+                    if (b) { b.textContent = 'Repartir por modelo'; b.classList.remove('text-green-600'); b.classList.add('text-[#16305C]'); }
+                }
+                _correccionActualState[pid].ajuste = nuevo;
             });
 
             // NUEVO: Bloqueo de la rueda del mouse para no modificar el número accidentalmente
@@ -475,12 +484,95 @@
             }, { passive: false });
         });
 
+        tbody.querySelectorAll('.correction-modelos-btn').forEach(btn => {
+            btn.addEventListener('click', () => abrirRepartoModelosAjuste(btn.dataset.pid));
+        });
+
         tbody.querySelectorAll('.observation-input').forEach(input => {
             input.addEventListener('input', (e) => {
                 const pid = e.target.dataset.pid.replace('-obs', '');
                 if (!_correccionActualState[pid]) _correccionActualState[pid] = { ajuste: 0, observacion: '' };
                 _correccionActualState[pid].observacion = e.target.value;
             });
+        });
+    }
+
+    // ── Ajuste de productos con MODELOS ─────────────────────────────────────
+    // Si el producto maneja modelos (ej. Pantene 2 en 1 / Colágeno), el ajuste
+    // debe repartirse entre ellos. Antes se cambiaba solo el total y quedaban
+    // unidades "sin modelo", que luego aparecían al distribuir en Recarga.
+    function _factorYUnidad(p) {
+        const vPor = p.ventaPor || { und: true };
+        if (vPor.und) return { factor: 1, unidad: 'Und' };
+        if (vPor.paq) return { factor: p.unidadesPorPaquete || 1, unidad: 'Pq' };
+        if (vPor.cj) return { factor: p.unidadesPorCaja || 1, unidad: 'Cj' };
+        return { factor: 1, unidad: 'Und' };
+    }
+
+    function abrirRepartoModelosAjuste(pid) {
+        const p = _targetInventoryCache.find(x => x.id === pid);
+        if (!p || !p.manejaModelos) return;
+        const st = _correccionActualState[pid] || { ajuste: 0, observacion: '' };
+        const ajuste = st.ajuste || 0;
+        if (!ajuste) { _showModal('Primero el ajuste', 'Escriba la cantidad a ajustar (positiva o negativa) y luego repártala por modelo.'); return; }
+        const { factor, unidad } = _factorYUnidad(p);
+        const modelos = p.modelos || [];
+        const actual = (m) => Math.floor(((p.modelosStock || {})[m] || 0) / factor);
+        const prev = st.modelos || {};
+        document.getElementById('ajModelosOverlay')?.remove();
+        const ov = document.createElement('div');
+        ov.id = 'ajModelosOverlay';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.innerHTML = `
+            <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+                <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
+                    <div class="text-[10px] uppercase tracking-wider text-[#BBD2EE] font-semibold">Ajuste &middot; Modelos</div>
+                    <div class="font-semibold text-base truncate">${p.presentacion || ''} &middot; ${p.marca || ''}</div>
+                    <div class="text-xs text-[#DCE7F5] mt-0.5">Reparta el ajuste de <strong>${ajuste > 0 ? '+' : ''}${ajuste} ${unidad}</strong> entre los modelos${ajuste < 0 ? ' (en negativo lo que se descuenta de cada uno)' : ''}.</div>
+                </div>
+                <div class="overflow-y-auto p-4 flex-1">
+                    <div class="border border-slate-200 rounded-lg overflow-hidden">
+                        ${modelos.map(m => `
+                            <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
+                                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Actual: ${actual(m)} ${unidad}</div></div>
+                                <input type="number" step="1" value="${prev[m] ? prev[m] : ''}" placeholder="0" data-modelo="${m}" class="aj-mod-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-[#BBD2EE] outline-none">
+                            </div>`).join('')}
+                    </div>
+                    <div id="ajModEstado" class="mt-3 text-center text-sm font-bold"></div>
+                </div>
+                <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
+                    <button id="ajModGuardar" class="w-full py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition disabled:opacity-40">Guardar reparto</button>
+                    <button id="ajModCancelar" class="w-full py-2.5 text-slate-400 hover:text-slate-600 font-medium text-sm">Cancelar</button>
+                </div>
+            </div>`;
+        document.body.appendChild(ov);
+        const inputs = () => Array.from(ov.querySelectorAll('.aj-mod-inp'));
+        const estado = ov.querySelector('#ajModEstado');
+        const guardar = ov.querySelector('#ajModGuardar');
+        const recompute = () => {
+            let error = '';
+            const suma = inputs().reduce((a, i) => {
+                const v = parseInt(i.value, 10) || 0;
+                if (v < 0 && -v > actual(i.dataset.modelo)) error = `${i.dataset.modelo} solo tiene ${actual(i.dataset.modelo)} ${unidad}`;
+                return a + v;
+            }, 0);
+            const dif = ajuste - suma;
+            if (error) { estado.textContent = error; estado.className = 'mt-3 text-center text-sm font-bold text-rose-600'; guardar.disabled = true; }
+            else if (dif === 0) { estado.textContent = 'Reparto completo'; estado.className = 'mt-3 text-center text-sm font-bold text-green-600'; guardar.disabled = false; }
+            else { estado.textContent = `Faltan ${dif > 0 ? '+' : ''}${dif} ${unidad} por repartir`; estado.className = 'mt-3 text-center text-sm font-bold text-amber-600'; guardar.disabled = true; }
+        };
+        inputs().forEach(i => i.addEventListener('input', recompute));
+        recompute();
+        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+        ov.querySelector('#ajModCancelar').addEventListener('click', () => ov.remove());
+        guardar.addEventListener('click', () => {
+            const dist = {};
+            inputs().forEach(i => { const v = parseInt(i.value, 10) || 0; if (v) dist[i.dataset.modelo] = v; });
+            if (!_correccionActualState[pid]) _correccionActualState[pid] = { ajuste, observacion: '' };
+            _correccionActualState[pid].modelos = dist;    // en la unidad de venta (Und/Pq/Cj), con signo
+            ov.remove();
+            const b = document.querySelector(`.correction-modelos-btn[data-pid="${pid}"]`);
+            if (b) { b.textContent = 'Modelos repartidos ✓'; b.classList.remove('text-[#16305C]'); b.classList.add('text-green-600'); }
         });
     }
 
@@ -497,6 +589,14 @@
 
         const missingObs = changes.some(c => !c.observacion || c.observacion.length < 3);
         if (missingObs) { _showModal('Validación', 'Por favor, ingrese una observación válida para CADA producto con ajuste.'); return; }
+
+        // Productos con modelos: el ajuste debe estar repartido por modelo
+        const sinReparto = changes.filter(c => c.prod && c.prod.manejaModelos && (c.prod.modelos || []).length &&
+            (!c.modelos || Object.values(c.modelos).reduce((a, b) => a + b, 0) !== c.ajuste));
+        if (sinReparto.length) {
+            _showModal('Falta repartir por modelo', `Estos productos manejan modelos. Toque <b>Repartir por modelo</b> debajo de la cantidad:<br><br>• ${sinReparto.map(c => `${c.prod.presentacion || ''} (${c.prod.marca || ''})`).join('<br>• ')}`);
+            return;
+        }
 
         const correctionsBtn = document.getElementById('btnApplyCorrections');
 
@@ -547,9 +647,23 @@
 
                         if (newStock < 0) throw new Error(`El ajuste resulta en stock negativo para ${item.prod.presentacion}.`);
 
-                        transaction.set(invRef, { cantidadUnidades: newStock }, { merge: true });
+                        const _upd = { cantidadUnidades: newStock };
+                        let _modelosLog = null;
+                        if (p.manejaModelos && item.modelos) {
+                            // Aplicar el reparto por modelo (en unidades base)
+                            const curMod = { ...((invDoc.exists() && invDoc.data().modelosStock) || {}) };
+                            for (const m in item.modelos) {
+                                const nuevoM = (curMod[m] || 0) + item.modelos[m] * factor;
+                                if (nuevoM < 0) throw new Error(`El ajuste deja en negativo el modelo "${m}" de ${p.presentacion}.`);
+                                curMod[m] = nuevoM;
+                            }
+                            _upd.modelosStock = curMod;
+                            _modelosLog = { ...item.modelos };
+                        }
+                        transaction.set(invRef, _upd, { merge: true });
 
                         detallesLog.push({
+                            ...(_modelosLog ? { modelosAjuste: _modelosLog } : {}),
                             productoId: item.pid, 
                             presentacion: item.prod.presentacion || 'Desconocido', 
                             marca: item.prod.marca || '',
