@@ -2352,7 +2352,10 @@
                     detalles: recargaDetalles
                 };
 
-                if (_runTransaction && navigator.onLine !== false && opsRecarga.length) {
+                // Modo sin conexión manual (interruptor de la app) también cuenta: ahí la
+                // red de Firestore está apagada y una transacción no puede completarse.
+                const _sinRedRec = navigator.onLine === false || localStorage.getItem('manualOfflineMode') === 'true';
+                if (_runTransaction && !_sinRedRec && opsRecarga.length) {
                     // Con conexión: se lee el stock REAL del servidor y se suma sobre él,
                     // de forma atómica con el registro histórico. Si una venta cambió el
                     // stock mientras se llenaba la recarga, no se pisa.
