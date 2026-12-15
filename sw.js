@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v224'; // v224: correcciones de auditoría (registro cerrado y cuentas pendientes, stock en pre-venta/recarga/supervisión, descuentos AC en venta y factura, uso de promociones atómico, cierre por lotes, obsequios por modelo); incluye v200-v223
+const CACHE_NAME = 'ventas-app-cache-v225'; // v225: revisión de v224 (recarga en modo sin conexión manual, factura mensual con una línea por producto, acuerdos sin restar usos dos veces); v224: correcciones de auditoría; incluye v200-v223
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
