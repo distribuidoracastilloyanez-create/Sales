@@ -62,10 +62,10 @@
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-3 pt-5 w-full max-w-3xl mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Seguimiento de Producto</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Historial diario para contrastar con el cuadre manual</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Historial diario para contrastar con el cuadre manual</p>
                         </div>
                         <button id="sgBack" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Volver</button>
                     </div>
@@ -113,7 +113,7 @@
                 <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Vendedores</p>
                 <div class="flex flex-wrap gap-1.5">
                     ${_sgVendedores.map(v => `
-                        <button data-uid="${v.uid}" class="sg-v px-2.5 py-1.5 text-xs rounded-md border transition ${_selVend.has(v.uid) ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">${_nombreVend(v)}</button>`).join('')}
+                        <button data-uid="${v.uid}" class="sg-v px-2.5 py-1.5 text-xs rounded-md border transition ${_selVend.has(v.uid) ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">${_nombreVend(v)}</button>`).join('')}
                 </div>
                 ${_sgVendedores.length > 1 ? `<button id="sgTodosV" class="mt-1.5 text-[10px] text-slate-500 hover:text-slate-800 underline">Seleccionar todos</button>` : ''}
             </div>
@@ -135,7 +135,7 @@
                 <input type="number" id="sgDias" min="1" max="120" value="${_dias}" class="w-20 p-1.5 text-center border border-slate-300 rounded-md text-sm font-semibold outline-none">
             </div>
 
-            <button id="sgGenerar" class="w-full py-2.5 bg-slate-800 text-white rounded-lg font-semibold text-sm hover:bg-slate-900 transition disabled:opacity-30" disabled>Generar seguimiento</button>`;
+            <button id="sgGenerar" class="w-full py-2.5 bg-[#16305C] text-white rounded-lg font-semibold text-sm hover:bg-[#0F2346] transition disabled:opacity-30" disabled>Generar seguimiento</button>`;
 
         cont.querySelectorAll('.sg-v').forEach(b => b.addEventListener('click', () => {
             const u = b.dataset.uid;
@@ -162,7 +162,7 @@
             const lista = document.getElementById('sgProdLista');
             lista.innerHTML = res.slice(0, 200).map(p => {
                 const sel = _selProd.has(p.id);
-                return `<button type="button" data-id="${p.id}" class="sg-p w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-slate-800 text-white hover:bg-slate-800' : ''}">${p.presentacion || ''}${p.marca ? ' · ' + p.marca : ''}</button>`;
+                return `<button type="button" data-id="${p.id}" class="sg-p w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">${p.presentacion || ''}${p.marca ? ' · ' + p.marca : ''}</button>`;
             }).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados.</p>';
             lista.querySelectorAll('.sg-p').forEach(b => b.addEventListener('click', () => {
                 const id = b.dataset.id;
@@ -447,7 +447,7 @@
 
             return `
             <div class="border border-slate-200 rounded-lg overflow-hidden mb-2">
-                <div class="bg-slate-800 px-3 py-1.5">
+                <div class="bg-[#16305C] px-3 py-1.5">
                     <span class="text-xs font-semibold text-white capitalize">${_etiquetaDia(dia)}</span>
                 </div>
                 <div class="divide-y divide-slate-100">
