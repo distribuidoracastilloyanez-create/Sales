@@ -4,11 +4,49 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestión Dist. Castillo</title>
-    <script src="tailwind.js"></script> 
+    <script src="tailwind.js"></script>
+    <script>
+        // Librerías de Excel bajo demanda: pesan casi 2 MB y solo se usan para
+        // importar o exportar Excel (funciones de administrador). Antes se
+        // descargaban y procesaban en cada arranque, también en los teléfonos de
+        // los vendedores. Ahora se cargan la primera vez que se necesitan; el
+        // service worker las guarda, así que también funcionan sin conexión.
+        (function () {
+            const LIBS = {
+                xlsx:    { url: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', global: 'XLSX' },
+                exceljs: { url: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js', global: 'ExcelJS' }
+            };
+            const pendientes = {};
+            window.cargarLibreria = function (nombre) {
+                const lib = LIBS[nombre];
+                if (!lib) return Promise.reject(new Error('Librería desconocida: ' + nombre));
+                if (window[lib.global]) return Promise.resolve(window[lib.global]);
+                if (pendientes[nombre]) return pendientes[nombre];
+                pendientes[nombre] = new Promise(function (ok, mal) {
+                    const s = document.createElement('script');
+                    s.src = lib.url;
+                    s.async = true;
+                    const fallo = function () { delete pendientes[nombre]; s.remove(); mal(new Error('No se pudo cargar la herramienta de Excel. Revise la conexión e intente de nuevo.')); };
+                    const t = setTimeout(fallo, 30000);
+                    s.onload = function () { clearTimeout(t); if (window[lib.global]) ok(window[lib.global]); else fallo(); };
+                    s.onerror = function () { clearTimeout(t); fallo(); };
+                    document.head.appendChild(s);
+                });
+                return pendientes[nombre];
+            };
+            // Igual que cargarLibreria, pero avisa al usuario si falla. Devuelve true/false.
+            window.asegurarLibreria = async function (nombre) {
+                try { await window.cargarLibreria(nombre); return true; }
+                catch (e) {
+                    console.error(e);
+                    if (window.showModal) window.showModal('Sin conexión', e.message);
+                    return false;
+                }
+            };
+        })();
+    </script> 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
