@@ -84,10 +84,10 @@
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-3 pt-5 w-full max-w-lg mx-auto">
                 <div class="bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-200">
-                    <div class="bg-slate-800 px-4 py-3 flex items-center justify-between">
+                    <div class="bg-[#16305C] px-4 py-3 flex items-center justify-between">
                         <div>
                             <h2 class="text-base font-semibold text-white tracking-tight">Ejecución y Mercadeo</h2>
-                            <p class="text-[10px] text-slate-400 mt-0.5">Comprobante de gestión en el punto de venta</p>
+                            <p class="text-[10px] text-[#BBD2EE] mt-0.5">Comprobante de gestión en el punto de venta</p>
                         </div>
                         <button id="mkBack" class="px-3 py-1.5 bg-white/10 text-slate-100 text-xs rounded-md hover:bg-white/20 font-medium transition">Volver</button>
                     </div>
@@ -239,7 +239,7 @@
         const cont = document.getElementById('mkGestiones');
         if (!cont) return;
         cont.innerHTML = _cfg.gestiones.map((g, i) => `
-            <button type="button" data-i="${i}" class="mk-gest w-full text-left px-3 py-2.5 border rounded-lg text-xs transition ${_sel.gestion === i ? 'bg-slate-800 text-white border-slate-800 font-bold' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">
+            <button type="button" data-i="${i}" class="mk-gest w-full text-left px-3 py-2.5 border rounded-lg text-xs transition ${_sel.gestion === i ? 'bg-[#16305C] text-white border-[#16305C] font-bold' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">
                 ${g.nombre}${g.marca ? `<span class="block text-[10px] ${_sel.gestion === i ? 'text-slate-300' : 'text-slate-400'}">Marca: ${g.marca}</span>` : ''}
             </button>`).join('');
         cont.querySelectorAll('.mk-gest').forEach(b => b.addEventListener('click', () => {
@@ -362,14 +362,14 @@
         const opts = LAYOUTS[_imgsCollage.length] || [];
         document.getElementById('mkCollageOpts').classList.remove('hidden');
         cont.innerHTML = opts.map((l, i) => `
-            <button type="button" data-i="${i}" class="mk-layout px-2 py-2 border rounded-lg text-[10px] font-bold transition ${i === 0 ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}">
+            <button type="button" data-i="${i}" class="mk-layout px-2 py-2 border rounded-lg text-[10px] font-bold transition ${i === 0 ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-600 border-slate-300'}">
                 ${miniatura(l)}
                 <span class="block mt-1 leading-tight">${l.nombre}</span>
             </button>`).join('');
         cont.querySelectorAll('.mk-layout').forEach(b => b.addEventListener('click', async () => {
             cont.querySelectorAll('.mk-layout').forEach((x, j) => {
                 const act = Number(b.dataset.i) === j;
-                x.className = `mk-layout px-2 py-2 border rounded-lg text-[10px] font-bold transition ${act ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`;
+                x.className = `mk-layout px-2 py-2 border rounded-lg text-[10px] font-bold transition ${act ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-600 border-slate-300'}`;
             });
             await generarCollage(opts[Number(b.dataset.i)]);
             dibujarPreview();
@@ -505,7 +505,7 @@
         cont.innerHTML = _imgsCollage.map((img, i) => `
             <button type="button" data-i="${i}" class="mk-ord relative rounded-lg overflow-hidden border-2 ${_intercambioOrigen === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-300'} transition">
                 <img src="${img.src}" class="w-full h-14 object-cover">
-                <span class="absolute top-0.5 left-0.5 bg-slate-800/80 text-white text-[9px] font-black rounded px-1">${i + 1}</span>
+                <span class="absolute top-0.5 left-0.5 bg-[#16305C]/80 text-white text-[9px] font-black rounded px-1">${i + 1}</span>
             </button>`).join('');
         cont.querySelectorAll('.mk-ord').forEach(b => b.addEventListener('click', async () => {
             const i = Number(b.dataset.i);
@@ -745,10 +745,10 @@
         document.getElementById('mkHistOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'mkHistOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-semibold text-sm">Historial de ejecuciones</div>
                     <div class="text-[10px] text-slate-400">Gestiones de todos los vendedores</div>
                 </div>
@@ -959,7 +959,7 @@
         ov.className = 'fixed inset-0 z-[10000] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4';
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-bold text-sm truncate">${h.clienteNombre || ''}</div>
                     <div class="text-[11px] text-slate-300">${fechaStr}</div>
                     ${nombreUsuario(h.creadoPor) ? `<div class="text-[10px] text-slate-400 truncate">Registrado por ${nombreUsuario(h.creadoPor)}</div>` : ''}
@@ -970,7 +970,7 @@
                 </div>
                 <div class="p-3 border-t shrink-0">
                     <div class="grid grid-cols-3 gap-2">
-                        <a href="${h.url}" target="_blank" rel="noopener" class="py-2.5 bg-slate-800 text-white rounded-lg font-bold text-xs text-center">Abrir imagen</a>
+                        <a href="${h.url}" target="_blank" rel="noopener" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-xs text-center">Abrir imagen</a>
                         <button id="mkVerCompartir" class="py-2.5 bg-emerald-600 text-white rounded-lg font-bold text-xs">Compartir</button>
                         <button id="mkVerCerrar" class="py-2.5 bg-slate-100 text-slate-600 rounded-lg font-bold text-xs">Cerrar</button>
                     </div>
@@ -1062,7 +1062,7 @@
         document.getElementById('mkCfgOverlay')?.remove();
         const ov = document.createElement('div');
         ov.id = 'mkCfgOverlay';
-        ov.className = 'fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+        ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
 
         const filaGestion = (g, i) => `
             <div class="flex items-center gap-1.5 px-2 py-1.5 border-b border-slate-100">
@@ -1079,7 +1079,7 @@
 
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
-                <div class="bg-slate-800 text-white px-4 py-3 shrink-0">
+                <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="font-semibold text-sm">Edit Formato</div>
                     <div class="text-[10px] text-slate-400">Tipos de gestión y datos del equipo</div>
                 </div>
@@ -1088,14 +1088,14 @@
                     <div id="mkCfgGest" class="border border-slate-200 rounded-lg max-h-48 overflow-y-auto"></div>
                     <div class="flex gap-2 mt-2">
                         <input type="text" id="mkGestNueva" placeholder="Nueva gestión..." class="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-xs outline-none">
-                        <button id="mkGestAdd" class="px-3 py-2 bg-slate-800 text-white text-xs font-bold rounded-lg">Agregar</button>
+                        <button id="mkGestAdd" class="px-3 py-2 bg-[#16305C] text-white text-xs font-bold rounded-lg">Agregar</button>
                     </div>
 
                     <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mt-4 mb-1">Datos del equipo</p>
                     ${['GNV', 'GAV', 'GTV', 'CDV', 'TV', 'FQ'].map(k => campoEquipo(k, k)).join('')}
                 </div>
                 <div class="p-3 border-t shrink-0 grid grid-cols-2 gap-2">
-                    <button id="mkCfgGuardar" class="py-2.5 bg-slate-800 text-white rounded-lg font-bold text-sm">Guardar</button>
+                    <button id="mkCfgGuardar" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-sm">Guardar</button>
                     <button id="mkCfgCerrar" class="py-2.5 bg-slate-100 text-slate-600 rounded-lg font-bold text-sm">Cancelar</button>
                 </div>
             </div>`;
