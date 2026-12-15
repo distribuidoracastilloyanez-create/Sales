@@ -584,7 +584,7 @@
                             <span class="text-xs font-bold text-gray-500 uppercase block mb-1">Total de la Operación</span>
                             <span id="ventaTotal" class="text-xl font-black text-gray-900">$0.00</span> 
                         </div>
-                        <button id="saveChangesBtn" class="w-full sm:w-auto px-8 py-3 bg-yellow-500 text-white font-bold rounded-lg shadow-md hover:bg-yellow-600 transition uppercase tracking-wide">Guardar Cambios</button> 
+                        <button id="saveChangesBtn" class="w-full sm:w-auto px-8 py-3 bg-[#16305C] text-white font-bold rounded-lg shadow-md hover:bg-[#0F2346] transition uppercase tracking-wide">Guardar Cambios</button> 
                     </div>
                 </div> 
             </div>
@@ -682,8 +682,8 @@
                     </td>
                     <td class="py-2 px-3 align-middle">
                         <div class="flex flex-col sm:flex-row items-center justify-center gap-1.5 w-full">
-                            <button onclick="window.ventasModule.showPastSaleOptions('${v.id}','ticket')" class="w-full sm:w-auto px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded shadow-sm hover:bg-blue-700 transition">Ver</button>
-                            ${esPreventa ? '' : `<button onclick="window.ventasModule.editVenta('${v.id}')" class="w-full sm:w-auto px-3 py-1.5 bg-yellow-500 text-white text-xs font-bold rounded shadow-sm hover:bg-yellow-600 transition text-gray-900">Edit</button>`}
+                            <button onclick="window.ventasModule.showPastSaleOptions('${v.id}','ticket')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition">Ver</button>
+                            ${esPreventa ? '' : `<button onclick="window.ventasModule.editVenta('${v.id}')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition text-gray-900">Edit</button>`}
                             ${esPreventa
                                 ? `<span class="w-full sm:w-auto px-2 py-1.5 bg-gray-100 text-gray-400 text-[10px] font-bold rounded text-center leading-tight" title="Anular desde Pre-Venta → Estado del Pedido">Anular en Pre-Venta</span>`
                                 : `<button onclick="window.ventasModule.deleteVenta('${v.id}')" class="w-full sm:w-auto px-3 py-1.5 bg-red-600 text-white text-xs font-bold rounded shadow-sm hover:bg-red-700 transition">Del</button>`}
