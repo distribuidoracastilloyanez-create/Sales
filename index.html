@@ -164,7 +164,7 @@
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <input type="password" id="passwordInput" placeholder="Contraseña" required
                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <button type="submit" class="w-full px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg shadow-md hover:bg-blue-600 transition duration-300 transform hover:scale-105">
+                    <button type="submit" class="w-full px-6 py-3 bg-[#16305C] text-white font-semibold rounded-lg shadow-md hover:bg-[#0F2346] transition duration-300 transform hover:scale-105">
                         Ingresar
                     </button>
                     <p id="authMessage" class="text-sm text-red-500 mt-2 h-4"></p> 
@@ -424,7 +424,7 @@
                     <div class="text-gray-600 mb-6 text-sm md:text-base">${message}</div>
                     <div class="flex flex-col sm:flex-row justify-center gap-3 mt-6">
                         <button id="closeModalBtn" class="w-full sm:w-auto px-5 py-2.5 bg-gray-300 text-gray-800 rounded-lg hover:bg-gray-400 transition duration-200">Cerrar</button>
-                        ${onConfirm ? `<button id="confirmBtn" class="w-full sm:w-auto px-5 py-2.5 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition duration-200">${confirmText}</button>` : ''}
+                        ${onConfirm ? `<button id="confirmBtn" class="w-full sm:w-auto px-5 py-2.5 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] transition duration-200">${confirmText}</button>` : ''}
                     </div>
                 </div>
             `;
@@ -453,16 +453,19 @@
         };
 
         // ── Modal rápido para agregar items ───────────────────────────────────
-        window.showAddItemModal = async function(collectionName, itemName) {
+        // elementId (opcional): la lista desplegable donde debe aparecer y quedar
+        // elegido lo que se agregue (antes había que salir y volver a entrar,
+        // perdiendo lo que ya se había escrito en el formulario).
+        window.showAddItemModal = async function(collectionName, itemName, elementId) {
             modalContent.innerHTML = `
                 <div class="text-center">
                     <h3 class="text-xl font-bold text-gray-800 mb-4">Agregar Nuevo ${itemName}</h3>
                     <form id="addItemForm" class="space-y-4">
-                        <input type="text" id="newItemInput" placeholder="Nombre del ${itemName}" class="w-full px-4 py-2 border rounded-lg" required>
-                        <button type="submit" class="w-full px-4 py-2 bg-blue-500 text-white rounded-lg">Agregar</button>
+                        <input type="text" id="newItemInput" placeholder="Nombre del ${itemName}" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-[#BBD2EE]" required>
+                        <button type="submit" class="w-full px-4 py-2 bg-[#16305C] text-white rounded-lg">Agregar</button>
                     </form>
                     <p id="addItemMessage" class="text-sm mt-2 h-4"></p>
-                    <button id="closeItemBtn" class="mt-4 px-4 py-2 bg-gray-400 text-white rounded-lg">Cerrar</button>
+                    <button id="closeItemBtn" class="mt-4 px-4 py-2 bg-white border border-[#16305C] text-[#16305C] rounded-lg">Cerrar</button>
                 </div>
             `;
             modalContainer.classList.remove('hidden');
@@ -478,6 +481,13 @@
                         ? collectionName
                         : `artifacts/${appId}/users/${userId}/${collectionName}`);
                     await addDoc(colRef, { name });
+                    const sel = elementId ? document.getElementById(elementId) : null;
+                    if (sel) {
+                        let opt = [...sel.options].find(o => (o.value || '').toUpperCase() === name);
+                        if (!opt) { opt = document.createElement('option'); opt.value = name; opt.textContent = name; sel.appendChild(opt); }
+                        sel.value = opt.value;
+                        sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
                     msg.textContent = "¡Agregado con éxito!";
                     msg.className   = "text-green-600 text-sm";
                     setTimeout(() => modalContainer.classList.add('hidden'), 1000);
