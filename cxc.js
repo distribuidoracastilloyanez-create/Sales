@@ -2419,7 +2419,8 @@
                                             clienteNombre:         foundVenta.clienteNombre || '',
                                             clienteNombrePersonal: foundVenta.clienteNombrePersonal || '',
                                             clienteRif:            foundVenta.clienteRif || '',
-                                            aplicaRetencion:       foundVenta.aplicaRetencion || false
+                                            aplicaRetencion:       foundVenta.aplicaRetencion || false,
+                                            descuentoTotalAC:      foundVenta.descuentoTotalAC || null
                                         };
                                         if (typeof window.showFacturacionView === 'function') {
                                             // Cerrar el modal del recibo antes de navegar
