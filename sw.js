@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v227'; // v227: Clientes → Asignar Rutas: el administrador crea y elimina rutas (no se elimina si algún cliente o vendedor la tiene); nueva estética de Funciones Avanzadas; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v228'; // v228: Asignar Rutas con botón 'Guardar cambios' (los cambios quedan pendientes hasta confirmar); incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
