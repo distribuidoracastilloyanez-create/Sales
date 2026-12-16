@@ -28,6 +28,7 @@
     let _db, _userId, _mainContent, _showMainMenu, _showModal;
     let _collection, _doc, _getDoc, _getDocs, _setDoc, _addDoc, _query, _where;
     const RUTA = () => `artifacts/${window.AppConfig.PUBLIC_DATA_ID}/public/data`;
+    const PLAZOS = [[7, '7 días'], [15, '15 días'], [21, '21 días'], [30, '1 mes']];
 
     const _AZUL = '#16305C';
     const DIA = 86400000;
@@ -729,10 +730,26 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
                     <div><p class="text-[10px] text-blue-100/80">DEUDA TOTAL</p><p class="font-extrabold text-lg tabular-nums">$${_fmtUSD(a.deuda)}</p></div>
                     <div><p class="text-[10px] text-blue-100/80">ATRASO</p><p class="font-extrabold text-lg">${a.maxDias} d</p></div>
                 </div>
+                ${guard.sinAcumuladas ? '<p class="mt-2 text-[11px] font-bold text-amber-200">⚠ Sin restricción de facturas acumuladas</p>' : ''}
             </div>
 
             <section class="mt-3 border border-gray-200 rounded-xl p-3">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Facturas abiertas (plazo ${a.plazo} días)</h3>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Plazo de crédito</h3>
+                <div class="grid grid-cols-4 gap-1.5">${PLAZOS.map(([n, et]) => `<label class="flex items-center justify-center gap-1.5 py-2 rounded-lg border cursor-pointer ${a.plazo === n ? 'border-blue-500 bg-blue-50 font-bold' : 'border-gray-300'} text-sm"><input type="radio" name="gcxPlazo" value="${n}" ${a.plazo === n ? 'checked' : ''} onchange="window.gestionCXC.marcarPlazo()"> ${et}</label>`).join('')}</div>
+                <button id="gcxGuardarPlazo" onclick="window.gestionCXC.guardarPlazo()" disabled class="mt-2 w-full py-2 rounded-lg text-white text-sm font-bold disabled:opacity-40" style="background:${_AZUL}">Guardar plazo</button>
+                <p class="text-[10px] text-gray-500 mt-1">Con 21 días o 1 mes, el bloqueo de ventas por deuda atrasada empieza al cumplirse ese plazo (en vez de a los ${window.Credito ? window.Credito.DIAS_LIMITE : 15} días).</p>
+
+                <div class="mt-3 pt-3 border-t border-gray-100">
+                    <p class="text-xs font-bold text-gray-700">Restricción de facturas acumuladas</p>
+                    <p class="text-[11px] text-gray-500 mb-2">${guard.sinAcumuladas
+                        ? `<b class="text-amber-700">Quitada.</b> A este cliente se le puede vender aunque acumule facturas sin abonar (2, 3 o más). Sigue aplicando el bloqueo por deuda atrasada.${guard.sinAcumuladasPor ? ` · Quitada por ${_esc(guard.sinAcumuladasPor)}${guard.sinAcumuladasMs ? ' el ' + _fmtFecha(new Date(guard.sinAcumuladasMs)) : ''}` : ''}`
+                        : 'Activa. Con 2 facturas sin abonar la venta se bloquea (se puede autorizar con un pago) y con 3 o más no se puede despachar.'}</p>
+                    <button onclick="window.gestionCXC.alternarAcumuladas()" class="w-full py-2 rounded-lg text-sm font-bold border-2 ${guard.sinAcumuladas ? 'border-[#16305C] text-[#16305C] bg-white' : 'border-amber-500 text-amber-800 bg-amber-50'}">${guard.sinAcumuladas ? 'Restaurar restricción de facturas acumuladas' : 'Quitar restricción de facturas acumuladas'}</button>
+                </div>
+            </section>
+
+            <section class="mt-3 border border-gray-200 rounded-xl p-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">Facturas abiertas (plazo ${a.plazo === 30 ? '1 mes' : a.plazo + ' días'})</h3>
                 <table class="w-full text-xs">
                     <thead><tr class="text-gray-400 text-[10px] uppercase"><th class="text-left font-semibold">Factura</th><th class="text-left font-semibold">Vence</th><th class="text-right font-semibold">Atraso</th><th class="text-right font-semibold">Pendiente</th></tr></thead>
                     <tbody>${a.abiertas.map(x => `<tr class="border-b border-gray-100">
@@ -765,10 +782,6 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
                 ${campo('gcxCed', 'Cédula del representante', d.repCedula, 'V-00.000.000')}
                 ${campo('gcxDir', 'Dirección fiscal', d.direccion)}
                 ${campo('gcxTel', 'Teléfono', d.telefono, '', 'tel')}
-                <div>
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Plazo de crédito</span>
-                    <div class="mt-1 flex gap-2">${[7, 15].map(n => `<label class="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border ${a.plazo === n ? 'border-blue-500 bg-blue-50 font-bold' : 'border-gray-300'} text-sm"><input type="radio" name="gcxPlazo" value="${n}" ${a.plazo === n ? 'checked' : ''}> ${n} días</label>`).join('')}</div>
-                </div>
                 <button onclick="window.gestionCXC.guardarCliente()" class="w-full py-2.5 rounded-lg text-white text-sm font-bold" style="background:${_AZUL}">Guardar datos del cliente</button>
                 ${a.app ? `<p class="text-[10px] text-gray-400">Datos tomados de la ficha de cliente "${_esc(a.app.nombreComercial)}" cuando no se han guardado aquí.</p>` : ''}
             </section>
@@ -791,10 +804,10 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         const a = _analisis.find(x => x.clave === _clienteSel);
         if (!a) return;
         const v = (id) => ((document.getElementById(id) || {}).value || '').trim();
-        const pz = document.querySelector('input[name="gcxPlazo"]:checked');
+        // (el plazo se guarda aparte, en la sección "Plazo de crédito")
         const datos = {
             cxcNombre: a.cxc.name, razonSocial: v('gcxRazon'), rif: v('gcxRif'), repLegal: v('gcxRep'), repCedula: v('gcxCed'),
-            direccion: v('gcxDir'), telefono: v('gcxTel'), plazo: pz ? Number(pz.value) : 7,
+            direccion: v('gcxDir'), telefono: v('gcxTel'),
             actualizadoMs: Date.now(), actualizadoPor: window.userNombre || _userId
         };
         try {
@@ -804,6 +817,70 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
             _renderCliente();
             _showModal('Guardado', 'Datos del cliente actualizados.');
         } catch (e) { console.error(e); _showModal('Error', 'No se pudieron guardar los datos. Revise la conexión.'); }
+    }
+
+    // ── Plazo de crédito y restricción de facturas acumuladas ──
+    // Se guardan en gestion_cxc_clientes (Gestión CXC) y también en config/credito_clientes,
+    // que es lo que lee el bloqueo de ventas (credito.js) en los teléfonos de los vendedores
+    // (config la puede leer todo el personal; solo el administrador la escribe).
+    function _plazoElegido() {
+        const pz = document.querySelector('input[name="gcxPlazo"]:checked');
+        return pz ? Number(pz.value) : null;
+    }
+    function marcarPlazo() {
+        const a = _analisis.find(x => x.clave === _clienteSel);
+        const b = document.getElementById('gcxGuardarPlazo');
+        if (a && b) b.disabled = _plazoElegido() === a.plazo;
+        document.querySelectorAll('input[name="gcxPlazo"]').forEach(r => {
+            const l = r.closest('label');
+            l.classList.toggle('border-blue-500', r.checked); l.classList.toggle('bg-blue-50', r.checked);
+            l.classList.toggle('font-bold', r.checked); l.classList.toggle('border-gray-300', !r.checked);
+        });
+    }
+    async function _guardarCredito(a, cambios) {
+        const guard = _datosClientes.get(a.clave) || {};
+        const nuevo = { ...guard, ...cambios };
+        await _setDoc(_doc(_db, `${RUTA()}/gestion_cxc_clientes`, a.clave), { cxcNombre: a.cxc.name, ...cambios }, { merge: true });
+        await _setDoc(_doc(_db, `${RUTA()}/config`, 'credito_clientes'), {
+            clientes: { [a.clave]: {
+                nombre: a.cxc.name,
+                plazo: Number(nuevo.plazo) || Number(_cfg.plazo) || 7,
+                sinAcumuladas: !!nuevo.sinAcumuladas,
+                ms: Date.now(), por: window.userNombre || _userId
+            } }
+        }, { merge: true });
+        _datosClientes.set(a.clave, nuevo);
+    }
+    async function guardarPlazo() {
+        const a = _analisis.find(x => x.clave === _clienteSel);
+        const n = _plazoElegido();
+        if (!a || !n || n === a.plazo) return;
+        const et = (PLAZOS.find(p => p[0] === n) || [n, n + ' días'])[1];
+        _showModal('Cambiar plazo', `¿Cambiar el plazo de crédito de <b>${_esc(a.cxc.name)}</b> a <b>${et}</b>?`, async () => {
+            try {
+                await _guardarCredito(a, { plazo: n, plazoMs: Date.now(), plazoPor: window.userNombre || _userId });
+                _analizar(_analisis.map(x => x.cxc));
+                _renderCliente();
+                setTimeout(() => _showModal('Guardado', `Plazo de crédito: <b>${et}</b>.`), 250);
+            } catch (e) { console.error(e); setTimeout(() => _showModal('Error', 'No se pudo guardar el plazo. Revise la conexión.'), 250); }
+        }, 'Sí, cambiar', null, true);
+    }
+    function alternarAcumuladas() {
+        const a = _analisis.find(x => x.clave === _clienteSel);
+        if (!a) return;
+        const quitar = !(_datosClientes.get(a.clave) || {}).sinAcumuladas;
+        const msg = quitar
+            ? `¿Quitar la restricción de facturas acumuladas a <b>${_esc(a.cxc.name)}</b>?<br><br>Se le podrá vender aunque tenga 2, 3 o más facturas sin abonar. El bloqueo por deuda atrasada (facturas con más días que su plazo) sigue aplicando.`
+            : `¿Restaurar la restricción de facturas acumuladas a <b>${_esc(a.cxc.name)}</b>?<br><br>Con 2 facturas sin abonar la venta se bloqueará de nuevo, y con 3 o más no se podrá despachar.`;
+        _showModal(quitar ? 'Quitar restricción' : 'Restaurar restricción', msg, async () => {
+            try {
+                await _guardarCredito(a, quitar
+                    ? { sinAcumuladas: true, sinAcumuladasMs: Date.now(), sinAcumuladasPor: window.userNombre || _userId }
+                    : { sinAcumuladas: false, sinAcumuladasMs: Date.now(), sinAcumuladasPor: window.userNombre || _userId });
+                _renderCliente();
+                setTimeout(() => _showModal('Guardado', quitar ? 'Restricción de facturas acumuladas <b>quitada</b> para este cliente.' : 'Restricción de facturas acumuladas <b>restaurada</b>.'), 250);
+            } catch (e) { console.error(e); setTimeout(() => _showModal('Error', 'No se pudo guardar. Revise la conexión.'), 250); }
+        }, quitar ? 'Sí, quitar' : 'Sí, restaurar', null, true);
     }
 
     // ═══════════════════════════ EDITOR (documento y plantillas) ═══════════════════════════
@@ -1177,7 +1254,7 @@ ${filas.map(x => `<tr><td>${x.saldoAnterior ? 'Saldo anterior' : _fmtFecha(x.fec
         rango: (lado, v) => { if (lado === 'desde') _rangoDesde = v; else _rangoHasta = v; _pintarLista(); },
         ordenar: (k) => { _orden = k; _pintarLista(); },
         filtroRuta: (r) => { _ruta = r; _pintarLista(); },
-        compartirLista, imprimirLista,
+        compartirLista, imprimirLista, marcarPlazo, guardarPlazo, alternarAcumuladas,
         elegir, volverLista: () => { _clienteSel = null; _render(); },
         guardarCliente, generar, imprimir, cerrarEditor: () => cerrarEditor(false),
         formato, fila, insertarVariable,
