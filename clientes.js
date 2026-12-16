@@ -2067,6 +2067,7 @@
     let _arClientes = [];
     let _arPendientes = new Map();   // cid → ruta elegida y aún NO guardada
     let _arFiltroSector = '';
+    let _arBusqueda = '';
     let _arFiltroRuta = 'todos'; // todos | sin | <nombre de ruta>
 
     async function showAsignarRutasView() {
@@ -2078,7 +2079,7 @@
         _mainContent.innerHTML = `
             <div class="p-3 pt-5 w-full max-w-3xl mx-auto">
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
-                    ${window.Comun.cabeceraCard('Asignar Rutas', 'Ruta de pre-venta de cada cliente', 'arBack')}<p class="text-[11px] text-gray-500 mb-3">Asigna a cada cliente su ruta de reparto. Puedes filtrar por sector y asignar en bloque.</p>
+                    ${window.Comun.cabeceraCard('Asignar Rutas', 'Ruta de pre-venta de cada cliente', 'arBack')}<p class="text-[11px] text-gray-500 mb-3">Asigna a cada cliente su ruta de reparto y toca <b>Guardar cambios</b>.</p>
 
                     ${window.esAdmin() ? `
                     <div class="border border-[#BBD2EE] bg-[#F5F8FC] rounded-lg p-3 mb-3">
@@ -2086,14 +2087,20 @@
                             <span class="text-xs font-bold text-[#16305C]">Rutas de reparto</span>
                             <span class="text-[10px] text-gray-500">Solo administradores</span>
                         </div>
-                        <div id="arRutasChips" class="flex flex-wrap gap-1.5 mb-2">
-                            ${window.RUTAS_REPARTO.map(r => `<span class="inline-flex items-center gap-1 text-[11px] font-semibold pl-2.5 pr-1 py-1 rounded-full bg-white border border-[#BBD2EE] text-[#16305C]">${_escR(r)}<span class="ar-cnt text-[10px] text-gray-400 font-normal" data-ruta="${_escR(r)}"></span><button class="ar-del w-5 h-5 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-600 leading-none" data-ruta="${_escR(r)}" title="Eliminar ruta">×</button></span>`).join('') || '<span class="text-[11px] text-gray-400">No hay rutas.</span>'}
+                        <div id="arRutasChips" class="flex flex-wrap gap-1.5 mb-3">
+                            ${window.RUTAS_REPARTO.map(r => `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-[#BBD2EE] text-[#16305C]">${_escR(r)}<span class="ar-cnt text-[10px] text-gray-400 font-normal" data-ruta="${_escR(r)}"></span></span>`).join('') || '<span class="text-[11px] text-gray-400">No hay rutas.</span>'}
                         </div>
                         <div class="flex gap-2">
-                            <input id="arNuevaRuta" type="text" maxlength="40" placeholder="Nombre de la ruta nueva" class="flex-1 min-w-0 text-xs border border-gray-300 rounded p-2 outline-none focus:border-[#16305C]">
-                            <button id="arCrearRuta" class="text-xs px-3 py-2 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346] shrink-0">Crear ruta</button>
+                            <button id="arBtnCrear" class="flex-1 text-xs px-3 py-2 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346]">+ Crear ruta</button>
+                            <button id="arBtnEliminar" class="flex-1 text-xs px-3 py-2 bg-white border border-red-300 text-red-700 rounded font-bold hover:bg-red-50" ${window.RUTAS_REPARTO.length ? '' : 'disabled'}>Eliminar ruta</button>
                         </div>
-                        <p class="text-[10px] text-gray-500 mt-1.5">Una ruta solo se puede eliminar si ningún cliente ni vendedor la tiene asignada.</p>
+                        <div id="arPanelCrear" class="hidden mt-2">
+                            <div class="flex gap-2">
+                                <input id="arNuevaRuta" type="text" maxlength="40" placeholder="Nombre de la ruta nueva" class="flex-1 min-w-0 text-xs border border-gray-300 rounded p-2 outline-none focus:border-[#16305C] bg-white">
+                                <button id="arCrearRuta" class="text-xs px-3 py-2 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346] shrink-0">Guardar</button>
+                                <button id="arCancelarCrear" class="text-xs px-2 py-2 text-gray-500 rounded font-bold hover:bg-gray-100 shrink-0">Cancelar</button>
+                            </div>
+                        </div>
                     </div>` : ''}
 
                     <div id="arLoading" class="text-center text-gray-400 py-8 text-sm">Cargando clientes...</div>
@@ -2110,12 +2117,12 @@
                             </select>
                         </div>
 
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-2 mb-3 flex items-center gap-2 flex-wrap">
-                            <span class="text-[11px] font-bold text-blue-700">Asignar a los visibles:</span>
-                            ${(window.RUTAS_REPARTO || []).map(r => `<button class="ar-bloque text-[11px] px-2 py-1 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346]" data-ruta="${r}">${r}</button>`).join('')}
-                            <button class="ar-bloque text-[11px] px-2 py-1 bg-white border border-[#16305C] text-[#16305C] rounded font-bold hover:bg-[#EEF3FA]" data-ruta="">Quitar ruta</button>
-                            <span id="arContador" class="text-[10px] text-blue-600 ml-auto"></span>
+                        <div class="relative mb-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                            <input id="arBuscar" type="search" autocomplete="off" value="${_escR(_arBusqueda)}" placeholder="Buscar por nombre, RIF o teléfono" title="Busca por nombre comercial, representante, sector, RIF o teléfono" class="w-full text-sm border border-gray-300 rounded-lg pl-9 pr-9 py-2.5 outline-none focus:border-[#16305C] focus:ring-1 focus:ring-[#16305C]">
+                            <button id="arBuscarLimpiar" class="${_arBusqueda ? '' : 'hidden'} absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700 leading-none" title="Limpiar búsqueda">×</button>
                         </div>
+                        <div class="text-[11px] text-gray-500 mb-2"><span id="arContador"></span></div>
 
                         <div id="arLista" class="space-y-1.5 max-h-[55vh] overflow-y-auto"></div>
 
@@ -2135,9 +2142,31 @@
         });
         document.getElementById('arGuardar').addEventListener('click', guardarCambiosRutas);
         document.getElementById('arDescartar').addEventListener('click', () => { _arPendientes = new Map(); renderArLista(); });
+        // Crear ruta: el campo aparece solo después de tocar "+ Crear ruta"
+        document.getElementById('arBtnCrear')?.addEventListener('click', () => {
+            if (_hayPendientesRutas()) return;
+            document.getElementById('arPanelCrear').classList.remove('hidden');
+            document.getElementById('arNuevaRuta').focus();
+        });
+        document.getElementById('arCancelarCrear')?.addEventListener('click', () => {
+            document.getElementById('arNuevaRuta').value = '';
+            document.getElementById('arPanelCrear').classList.add('hidden');
+        });
         document.getElementById('arCrearRuta')?.addEventListener('click', crearRutaReparto);
         document.getElementById('arNuevaRuta')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') crearRutaReparto(); });
-        document.querySelectorAll('.ar-del').forEach(b => b.addEventListener('click', () => eliminarRutaReparto(b.dataset.ruta)));
+        document.getElementById('arBtnEliminar')?.addEventListener('click', elegirRutaAEliminar);
+        // Buscador
+        const _inpB = document.getElementById('arBuscar');
+        _inpB.addEventListener('input', () => {
+            _arBusqueda = _inpB.value;
+            document.getElementById('arBuscarLimpiar').classList.toggle('hidden', !_arBusqueda);
+            renderArLista();
+        });
+        document.getElementById('arBuscarLimpiar').addEventListener('click', () => {
+            _arBusqueda = ''; _inpB.value = '';
+            document.getElementById('arBuscarLimpiar').classList.add('hidden');
+            renderArLista(); _inpB.focus();
+        });
 
         try {
             const snap = await _getDocs(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`));
@@ -2158,8 +2187,6 @@
         selSec.addEventListener('change', (e) => { _arFiltroSector = e.target.value; renderArLista(); });
         document.getElementById('arRutaFiltro').addEventListener('change', (e) => { _arFiltroRuta = e.target.value; renderArLista(); });
 
-        document.querySelectorAll('.ar-bloque').forEach(b =>
-            b.addEventListener('click', () => asignarRutaEnBloque(b.dataset.ruta)));
 
         renderArLista();
     }
@@ -2202,6 +2229,27 @@
         }
     }
 
+    // "Eliminar ruta": se elige la ruta en una lista (con cuántos clientes la tienen)
+    function elegirRutaAEliminar() {
+        if (!window.esAdmin() || _hayPendientesRutas()) return;
+        const esc = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const filas = (window.RUTAS_REPARTO || []).map(r => {
+            const n = _arClientes.filter(c => c.ruta === r).length;
+            return `<button class="ar-elegir w-full flex items-center justify-between text-left px-3 py-2.5 border rounded-lg ${n ? 'border-gray-200 text-gray-500' : 'border-red-200 hover:bg-red-50 text-gray-800'}" data-ruta="${esc(r)}">
+                        <span class="font-semibold text-sm">${esc(r)}</span>
+                        <span class="text-xs ${n ? 'text-gray-400' : 'text-red-600 font-bold'}">${n ? `${n} cliente(s)` : 'Sin clientes'}</span>
+                    </button>`;
+        }).join('');
+        _showModal('Eliminar ruta', `
+            <p class="text-sm text-left text-gray-600 mb-3">Elija la ruta que desea eliminar. Solo se puede eliminar si ningún cliente ni vendedor la tiene asignada.</p>
+            <div class="space-y-2 max-h-[50vh] overflow-y-auto">${filas || '<p class="text-sm text-gray-400">No hay rutas.</p>'}</div>
+        `, null, 'Cancelar');
+        document.querySelectorAll('.ar-elegir').forEach(b => b.addEventListener('click', () => {
+            document.getElementById('modalContainer')?.classList.add('hidden');
+            setTimeout(() => eliminarRutaReparto(b.dataset.ruta), 50);
+        }));
+    }
+
     async function eliminarRutaReparto(nombre) {
         if (!window.esAdmin() || !nombre || _hayPendientesRutas()) return;
         if (!navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true') { _showModal('Sin conexión', 'Para eliminar una ruta se necesita conexión (hay que revisar en el servidor que nadie la tenga asignada).'); return; }
@@ -2238,8 +2286,19 @@
         }
     }
 
+    const _arNorm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     function arClientesFiltrados() {
         let lista = _arClientes.slice();
+        // Búsqueda: todas las palabras deben aparecer (sin importar acentos ni mayúsculas)
+        // (se ignoran guiones y puntos: "J-40123", "0414-555" o "4.012" también encuentran)
+        const palabras = _arNorm(_arBusqueda).replace(/[-.]/g, '').split(/\s+/).filter(Boolean);
+        if (palabras.length) {
+            lista = lista.filter(c => {
+                const tel = String(c.telefono || '').replace(/\D/g, '');
+                const txt = _arNorm([c.nombreComercial, c.nombrePersonal, c.sector, c.ruta, c.tipoDocumento, c.numeroDocumento, `${c.tipoDocumento || ''}${c.numeroDocumento || ''}`, c.telefono].join(' ')).replace(/[-.]/g, '');
+                return palabras.every(p => txt.includes(p) || (/^\d{3,}$/.test(p) && tel.includes(p)));
+            });
+        }
         if (_arFiltroSector) lista = lista.filter(c => c.sector === _arFiltroSector);
         if (_arFiltroRuta === 'sin') lista = lista.filter(c => !c.ruta);
         else if (_arFiltroRuta !== 'todos') lista = lista.filter(c => c.ruta === _arFiltroRuta);
@@ -2255,9 +2314,9 @@
             el.textContent = `(${n})`;
         });
         const lista = arClientesFiltrados();
-        document.getElementById('arContador').textContent = `${lista.length} cliente(s)`;
+        document.getElementById('arContador').textContent = `${lista.length} de ${_arClientes.length} cliente(s)`;
         _pintarBarraGuardar();
-        if (!lista.length) { cont.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">No hay clientes con este filtro.</p>'; return; }
+        if (!lista.length) { cont.innerHTML = `<p class="text-center text-gray-400 py-6 text-sm">${_arBusqueda.trim() ? 'Ningún cliente coincide con la búsqueda.' : 'No hay clientes con este filtro.'}</p>`; return; }
 
         cont.innerHTML = lista.map(c => {
             const pend = _arPendientes.has(c.id);
@@ -2422,12 +2481,5 @@
         }
     };
 
-    // Asignar en bloque: marca los clientes visibles como pendientes; se guardan con "Guardar cambios"
-    function asignarRutaEnBloque(ruta) {
-        const lista = arClientesFiltrados();
-        if (!lista.length) return;
-        lista.forEach(c => { if ((c.ruta || '') === ruta) _arPendientes.delete(c.id); else _arPendientes.set(c.id, ruta); });
-        renderArLista();
-    }
 
 })();
