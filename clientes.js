@@ -14,8 +14,30 @@
     const PUBLIC_DATA_ID = window.AppConfig.PUBLIC_DATA_ID;
     const CLIENTES_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`;
     const SECTORES_COLLECTION_PATH = `artifacts/${PUBLIC_DATA_ID}/public/data/sectores`;
-    // Rutas oficiales de reparto (campo aparte del sector; solo estas dos)
-    window.RUTAS_REPARTO = window.RUTAS_REPARTO || ['Palo Gordo', 'Santa Teresa', 'Ruta Prueba'];
+    // Rutas de reparto (campo aparte del sector). La lista la administra el
+    // administrador en Clientes → Asignar Rutas y se guarda en config/rutas_reparto.
+    // Mientras carga (o si nunca se ha guardado) se usa la última conocida en este
+    // teléfono o, si no hay, la lista original.
+    const RUTAS_DEFECTO = ['Palo Gordo', 'Santa Teresa', 'Ruta Prueba'];
+    const RUTAS_DOC = () => _doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/config`, 'rutas_reparto');
+    (function () {
+        let guardadas = null;
+        try { guardadas = JSON.parse(localStorage.getItem('rutasReparto') || 'null'); } catch (e) { guardadas = null; }
+        window.RUTAS_REPARTO = Array.isArray(guardadas) ? guardadas : (window.RUTAS_REPARTO || RUTAS_DEFECTO.slice());
+    })();
+    function _fijarRutas(lista) {
+        window.RUTAS_REPARTO = lista.slice();
+        try { localStorage.setItem('rutasReparto', JSON.stringify(window.RUTAS_REPARTO)); } catch (e) { /* sin espacio */ }
+    }
+    // Lee la lista actual de rutas (la usan Clientes, Usuarios, Pre-Venta y Gestión CXC)
+    window.cargarRutasReparto = async function () {
+        if (!_db) return window.RUTAS_REPARTO;
+        try {
+            const s = await _getDoc(RUTAS_DOC());
+            if (s.exists() && Array.isArray(s.data().lista)) _fijarRutas(s.data().lista);
+        } catch (e) { console.warn('Clientes: no se pudo leer la lista de rutas; se usa la guardada.', e); }
+        return window.RUTAS_REPARTO;
+    };
 
     // --- Tipos de Vacío ---
     const TIPOS_VACIO = ["1/4 - 1/3", "ret 350 ml", "ret 1.25 Lts"];
@@ -49,6 +71,7 @@
         _writeBatch = dependencies.writeBatch;
         _runTransaction = dependencies.runTransaction;
         _limit = dependencies.limit; 
+        window.cargarRutasReparto();   // en segundo plano: deja la lista de rutas al día
 
         console.log("Módulo Clientes inicializado (Botón WhatsApp Integrado)."); 
     };
@@ -255,13 +278,19 @@
     function showFuncionesAvanzadasView() {
         _mainContent.innerHTML = `
             <div class="p-4 pt-8">
-                <div class="container mx-auto">
-                    <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden text-center">
-                        ${window.Comun.cabeceraCard('Funciones Avanzadas', 'Importación y herramientas de mantenimiento', 'backToClientesMenuBtn')}<div class="space-y-4">
-                            <button id="importarClientesBtn" class="w-full px-6 py-3 bg-[#16305C] text-white font-semibold rounded-lg shadow-md hover:bg-[#0F2346]">Importar Clientes desde Excel/CSV</button>
-                            <button id="datosMaestrosSectoresBtn" class="w-full px-6 py-3 bg-[#16305C] text-gray-800 font-semibold rounded-lg shadow-md hover:bg-[#0F2346]">Gestionar Sectores</button>
-                            <button id="deleteAllClientesBtn" class="w-full px-6 py-3 bg-red-600 text-white font-semibold rounded-lg shadow-md hover:bg-red-700">Eliminar Todos los Clientes</button>
-                            <button id="backToClientesMenuBtn" class="w-full px-6 py-3 bg-white border border-[#16305C] text-[#16305C] font-semibold rounded-lg shadow-md hover:bg-[#EEF3FA]">Volver a Clientes</button>
+                <div class="container mx-auto max-w-lg">
+                    <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
+                        ${window.Comun.cabeceraCard('Funciones Avanzadas', 'Importación y herramientas de mantenimiento', 'backToClientesMenuBtn')}
+                        <div class="space-y-3">
+                            ${window.Comun.tarjetaMenu('importarClientesBtn', 'Importar Clientes', 'Carga masiva de clientes desde un archivo Excel o CSV.')}
+                            ${window.Comun.tarjetaMenu('datosMaestrosSectoresBtn', 'Gestionar Sectores', 'Agregar, renombrar o eliminar los sectores de los clientes.')}
+                            <div class="pt-3 mt-1 border-t border-gray-100">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-red-700 mb-2">Zona de riesgo</p>
+                                <button id="deleteAllClientesBtn" class="w-full text-left p-4 bg-white border border-red-200 rounded-lg hover:border-red-500 hover:bg-red-50 hover:shadow-md transition group">
+                                    <p class="font-semibold text-red-700">Eliminar Todos los Clientes</p>
+                                    <p class="text-xs text-gray-500 mt-0.5 leading-snug">Borra todos los registros de clientes. Pide confirmación y no se puede deshacer.</p>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2037,14 +2066,33 @@
     // ─────────────────────────────────────────────────────────────
     let _arClientes = [];
     let _arFiltroSector = '';
-    let _arFiltroRuta = 'todos'; // todos | sin | Palo Gordo | Santa Teresa
+    let _arFiltroRuta = 'todos'; // todos | sin | <nombre de ruta>
 
     async function showAsignarRutasView() {
         _floatingControls.classList.add('hidden');
+        await window.cargarRutasReparto();
+        if (_arFiltroRuta !== 'todos' && _arFiltroRuta !== 'sin' && !window.RUTAS_REPARTO.includes(_arFiltroRuta)) _arFiltroRuta = 'todos';
+        const _escR = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         _mainContent.innerHTML = `
             <div class="p-3 pt-5 w-full max-w-3xl mx-auto">
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden">
                     ${window.Comun.cabeceraCard('Asignar Rutas', 'Ruta de pre-venta de cada cliente', 'arBack')}<p class="text-[11px] text-gray-500 mb-3">Asigna a cada cliente su ruta de reparto. Puedes filtrar por sector y asignar en bloque.</p>
+
+                    ${window.esAdmin() ? `
+                    <div class="border border-[#BBD2EE] bg-[#F5F8FC] rounded-lg p-3 mb-3">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-[#16305C]">Rutas de reparto</span>
+                            <span class="text-[10px] text-gray-500">Solo administradores</span>
+                        </div>
+                        <div id="arRutasChips" class="flex flex-wrap gap-1.5 mb-2">
+                            ${window.RUTAS_REPARTO.map(r => `<span class="inline-flex items-center gap-1 text-[11px] font-semibold pl-2.5 pr-1 py-1 rounded-full bg-white border border-[#BBD2EE] text-[#16305C]">${_escR(r)}<span class="ar-cnt text-[10px] text-gray-400 font-normal" data-ruta="${_escR(r)}"></span><button class="ar-del w-5 h-5 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-600 leading-none" data-ruta="${_escR(r)}" title="Eliminar ruta">×</button></span>`).join('') || '<span class="text-[11px] text-gray-400">No hay rutas.</span>'}
+                        </div>
+                        <div class="flex gap-2">
+                            <input id="arNuevaRuta" type="text" maxlength="40" placeholder="Nombre de la ruta nueva" class="flex-1 min-w-0 text-xs border border-gray-300 rounded p-2 outline-none focus:border-[#16305C]">
+                            <button id="arCrearRuta" class="text-xs px-3 py-2 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346] shrink-0">Crear ruta</button>
+                        </div>
+                        <p class="text-[10px] text-gray-500 mt-1.5">Una ruta solo se puede eliminar si ningún cliente ni vendedor la tiene asignada.</p>
+                    </div>` : ''}
 
                     <div id="arLoading" class="text-center text-gray-400 py-8 text-sm">Cargando clientes...</div>
 
@@ -2073,6 +2121,9 @@
             </div>`;
 
         document.getElementById('arBack').addEventListener('click', () => window.showClientesSubMenu());
+        document.getElementById('arCrearRuta')?.addEventListener('click', crearRutaReparto);
+        document.getElementById('arNuevaRuta')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') crearRutaReparto(); });
+        document.querySelectorAll('.ar-del').forEach(b => b.addEventListener('click', () => eliminarRutaReparto(b.dataset.ruta)));
 
         try {
             const snap = await _getDocs(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`));
@@ -2099,6 +2150,74 @@
         renderArLista();
     }
 
+    // ── Crear / eliminar rutas (solo administradores) ──
+    // La lista se guarda en config/rutas_reparto (solo el administrador escribe en config).
+    async function _leerRutasServidor() {
+        const s = await _getDoc(RUTAS_DOC());
+        return (s.exists() && Array.isArray(s.data().lista)) ? s.data().lista.slice() : window.RUTAS_REPARTO.slice();
+    }
+    async function _guardarRutas(lista) {
+        await _setDoc(RUTAS_DOC(), { lista, actualizado: new Date().toISOString(), actualizadoPor: _userId });
+        _fijarRutas(lista);
+    }
+
+    async function crearRutaReparto() {
+        if (!window.esAdmin()) return;
+        const inp = document.getElementById('arNuevaRuta');
+        const nombre = (inp?.value || '').replace(/\s+/g, ' ').trim();
+        if (!nombre) { _showModal('Falta el nombre', 'Escriba el nombre de la ruta nueva.'); return; }
+        if (/[<>"'\/]/.test(nombre)) { _showModal('Nombre no válido', 'El nombre no puede tener los signos &lt; &gt; " \' ni /.'); return; }
+        if (!navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true') { _showModal('Sin conexión', 'Para crear una ruta se necesita conexión.'); return; }
+        try {
+            const lista = await _leerRutasServidor();
+            const existe = lista.find(r => r.toLowerCase() === nombre.toLowerCase());
+            if (existe) { _showModal('Ya existe', `La ruta <b>${existe.replace(/[&<>]/g, '')}</b> ya existe.`); return; }
+            lista.push(nombre);
+            await _guardarRutas(lista);
+            showAsignarRutasView();
+            setTimeout(() => _showModal('Ruta creada', `Se creó la ruta <b>${nombre.replace(/[&<>]/g, '')}</b>. Ya se puede asignar a clientes y vendedores.`), 300);
+        } catch (e) {
+            console.error('Error creando ruta:', e);
+            _showModal('Error', 'No se pudo crear la ruta.');
+        }
+    }
+
+    async function eliminarRutaReparto(nombre) {
+        if (!window.esAdmin() || !nombre) return;
+        if (!navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true') { _showModal('Sin conexión', 'Para eliminar una ruta se necesita conexión (hay que revisar en el servidor que nadie la tenga asignada).'); return; }
+        const nom = nombre.replace(/[&<>]/g, '');
+        try {
+            // Se revisa en el servidor (no en la lista de pantalla) quién tiene la ruta
+            const [cliSnap, usrSnap] = await Promise.all([
+                _getDocs(_query(_collection(_db, CLIENTES_COLLECTION_PATH), _where('ruta', '==', nombre))),
+                _getDocs(_query(_collection(_db, 'users'), _where('zonaPreventa', '==', nombre)))
+            ]);
+            if (!cliSnap.empty || !usrSnap.empty) {
+                const ejemplos = cliSnap.docs.slice(0, 5).map(d => `• ${(d.data().nombreComercial || '(sin nombre)').replace(/[&<>]/g, '')}`).join('<br>');
+                const vend = usrSnap.docs.map(d => { const u = d.data(); return `• ${([u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || d.id).replace(/[&<>]/g, '')}`; }).join('<br>');
+                _showModal('No se puede eliminar', `La ruta <b>${nom}</b> está asignada a:<br><br>
+                    ${!cliSnap.empty ? `<b>${cliSnap.size} cliente(s)</b>${ejemplos ? '<br>' + ejemplos + (cliSnap.size > 5 ? '<br>…' : '') : ''}<br><br>` : ''}
+                    ${!usrSnap.empty ? `<b>${usrSnap.size} vendedor(es)/despachador(es)</b><br>${vend}<br><br>` : ''}
+                    Cámbieles la ruta primero (clientes aquí mismo con el filtro de ruta; vendedores en Gestión de Usuarios) y vuelva a intentar.`);
+                return;
+            }
+            _showModal('Eliminar ruta', `¿Eliminar la ruta <b>${nom}</b>? Ningún cliente ni vendedor la tiene asignada.`, async () => {
+                try {
+                    const lista = (await _leerRutasServidor()).filter(r => r !== nombre);
+                    await _guardarRutas(lista);
+                    if (_arFiltroRuta === nombre) _arFiltroRuta = 'todos';
+                    showAsignarRutasView();
+                } catch (e) {
+                    console.error('Error eliminando ruta:', e);
+                    setTimeout(() => _showModal('Error', 'No se pudo eliminar la ruta.'), 300);
+                }
+            }, 'Sí, eliminar', null, true);
+        } catch (e) {
+            console.error('Error revisando la ruta:', e);
+            _showModal('Error', 'No se pudo revisar si la ruta está en uso.');
+        }
+    }
+
     function arClientesFiltrados() {
         let lista = _arClientes.slice();
         if (_arFiltroSector) lista = lista.filter(c => c.sector === _arFiltroSector);
@@ -2111,6 +2230,10 @@
     function renderArLista() {
         const cont = document.getElementById('arLista');
         if (!cont) return;
+        document.querySelectorAll('.ar-cnt').forEach(el => {
+            const n = _arClientes.filter(c => c.ruta === el.dataset.ruta).length;
+            el.textContent = `(${n})`;
+        });
         const lista = arClientesFiltrados();
         document.getElementById('arContador').textContent = `${lista.length} cliente(s)`;
         if (!lista.length) { cont.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">No hay clientes con este filtro.</p>'; return; }
