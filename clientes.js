@@ -2065,11 +2065,13 @@
     // clientes, filtrando por sector, uno por uno o en bloque.
     // ─────────────────────────────────────────────────────────────
     let _arClientes = [];
+    let _arPendientes = new Map();   // cid → ruta elegida y aún NO guardada
     let _arFiltroSector = '';
     let _arFiltroRuta = 'todos'; // todos | sin | <nombre de ruta>
 
     async function showAsignarRutasView() {
         _floatingControls.classList.add('hidden');
+        _arPendientes = new Map();
         await window.cargarRutasReparto();
         if (_arFiltroRuta !== 'todos' && _arFiltroRuta !== 'sin' && !window.RUTAS_REPARTO.includes(_arFiltroRuta)) _arFiltroRuta = 'todos';
         const _escR = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2116,11 +2118,23 @@
                         </div>
 
                         <div id="arLista" class="space-y-1.5 max-h-[55vh] overflow-y-auto"></div>
+
+                        <div id="arBarraGuardar" class="sticky bottom-0 mt-3 -mx-3 sm:-mx-4 -mb-3 sm:-mb-4 px-3 sm:px-4 py-3 bg-white border-t border-gray-200 flex items-center gap-2">
+                            <span id="arPendTxt" class="text-xs text-gray-500 flex-1">Sin cambios por guardar.</span>
+                            <button id="arDescartar" class="text-xs px-3 py-2 bg-white border border-gray-300 text-gray-600 rounded font-bold hover:bg-gray-50 disabled:opacity-40" disabled>Descartar</button>
+                            <button id="arGuardar" class="text-sm px-4 py-2 bg-[#16305C] text-white rounded font-bold hover:bg-[#0F2346] disabled:opacity-40" disabled>Guardar cambios</button>
+                        </div>
                     </div>
                 </div>
             </div>`;
 
-        document.getElementById('arBack').addEventListener('click', () => window.showClientesSubMenu());
+        document.getElementById('arBack').addEventListener('click', () => {
+            if (!_arPendientes.size) { window.showClientesSubMenu(); return; }
+            _showModal('Cambios sin guardar', `Tiene <b>${_arPendientes.size}</b> cambio(s) de ruta sin guardar. ¿Salir y descartarlos?`,
+                () => { _arPendientes = new Map(); setTimeout(() => window.showClientesSubMenu(), 50); }, 'Salir sin guardar', null, true);
+        });
+        document.getElementById('arGuardar').addEventListener('click', guardarCambiosRutas);
+        document.getElementById('arDescartar').addEventListener('click', () => { _arPendientes = new Map(); renderArLista(); });
         document.getElementById('arCrearRuta')?.addEventListener('click', crearRutaReparto);
         document.getElementById('arNuevaRuta')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') crearRutaReparto(); });
         document.querySelectorAll('.ar-del').forEach(b => b.addEventListener('click', () => eliminarRutaReparto(b.dataset.ruta)));
@@ -2161,8 +2175,14 @@
         _fijarRutas(lista);
     }
 
+    function _hayPendientesRutas() {
+        if (!_arPendientes.size) return false;
+        _showModal('Cambios sin guardar', 'Primero guarde o descarte los cambios de ruta de los clientes.');
+        return true;
+    }
+
     async function crearRutaReparto() {
-        if (!window.esAdmin()) return;
+        if (!window.esAdmin() || _hayPendientesRutas()) return;
         const inp = document.getElementById('arNuevaRuta');
         const nombre = (inp?.value || '').replace(/\s+/g, ' ').trim();
         if (!nombre) { _showModal('Falta el nombre', 'Escriba el nombre de la ruta nueva.'); return; }
@@ -2183,7 +2203,7 @@
     }
 
     async function eliminarRutaReparto(nombre) {
-        if (!window.esAdmin() || !nombre) return;
+        if (!window.esAdmin() || !nombre || _hayPendientesRutas()) return;
         if (!navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true') { _showModal('Sin conexión', 'Para eliminar una ruta se necesita conexión (hay que revisar en el servidor que nadie la tenga asignada).'); return; }
         const nom = nombre.replace(/[&<>]/g, '');
         try {
@@ -2236,39 +2256,80 @@
         });
         const lista = arClientesFiltrados();
         document.getElementById('arContador').textContent = `${lista.length} cliente(s)`;
+        _pintarBarraGuardar();
         if (!lista.length) { cont.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">No hay clientes con este filtro.</p>'; return; }
 
-        cont.innerHTML = lista.map(c => `
-            <div class="border border-gray-200 rounded-lg p-2 flex items-center justify-between gap-2">
+        cont.innerHTML = lista.map(c => {
+            const pend = _arPendientes.has(c.id);
+            const val = pend ? _arPendientes.get(c.id) : (c.ruta || '');
+            return `
+            <div class="ar-fila border ${pend ? 'border-amber-400 bg-amber-50' : 'border-gray-200'} rounded-lg p-2 flex items-center justify-between gap-2" data-fila="${c.id}">
                 <div class="min-w-0">
                     <div class="text-xs font-bold text-gray-800 truncate">${c.nombreComercial || '(sin nombre)'}</div>
                     <div class="text-[10px] text-gray-400 truncate">${c.sector || 'Sin sector'}${c.nombrePersonal ? ' · ' + c.nombrePersonal : ''}</div>
+                    <div class="ar-antes text-[10px] font-semibold text-amber-700 ${pend ? '' : 'hidden'}">Sin guardar · antes: ${c.ruta || 'sin ruta'}</div>
                 </div>
-                <select data-cid="${c.id}" class="ar-sel text-xs border ${c.ruta ? 'border-blue-300' : 'border-gray-300'} rounded p-1.5 bg-white outline-none shrink-0">
+                <select data-cid="${c.id}" class="ar-sel text-xs border ${pend ? 'border-amber-500' : (val ? 'border-blue-300' : 'border-gray-300')} rounded p-1.5 bg-white outline-none shrink-0">
                     <option value="">— Sin ruta —</option>
-                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${(c.ruta || '') === r ? 'selected' : ''}>${r}</option>`).join('')}
+                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${val === r ? 'selected' : ''}>${r}</option>`).join('')}
                 </select>
-            </div>`).join('');
+            </div>`;
+        }).join('');
 
+        // Elegir una ruta NO guarda: queda pendiente hasta "Guardar cambios"
         cont.querySelectorAll('.ar-sel').forEach(sel =>
-            sel.addEventListener('change', () => guardarRutaCliente(sel.dataset.cid, sel.value, sel)));
+            sel.addEventListener('change', () => {
+                const c = _arClientes.find(x => x.id === sel.dataset.cid);
+                if (!c) return;
+                if (sel.value === (c.ruta || '')) _arPendientes.delete(c.id); else _arPendientes.set(c.id, sel.value);
+                const pend = _arPendientes.has(c.id);
+                const fila = sel.closest('.ar-fila');
+                fila.classList.toggle('border-amber-400', pend); fila.classList.toggle('bg-amber-50', pend); fila.classList.toggle('border-gray-200', !pend);
+                fila.querySelector('.ar-antes').classList.toggle('hidden', !pend);
+                sel.classList.toggle('border-amber-500', pend);
+                _pintarBarraGuardar();
+            }));
     }
 
-    async function guardarRutaCliente(cid, ruta, selEl) {
-        if (selEl) selEl.disabled = true;
-        try {
-            await _setDoc(_doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, cid), { ruta: ruta }, { merge: true });
-            const c = _arClientes.find(x => x.id === cid);
-            if (c) c.ruta = ruta;
-            if (selEl) {
-                selEl.classList.add('ring-2', 'ring-green-400');
-                setTimeout(() => { selEl.classList.remove('ring-2', 'ring-green-400'); selEl.disabled = false; }, 700);
+    function _pintarBarraGuardar() {
+        const n = _arPendientes.size;
+        const txt = document.getElementById('arPendTxt');
+        if (!txt) return;
+        txt.innerHTML = n ? `<b class="text-amber-700">${n} cambio(s) sin guardar</b>` : 'Sin cambios por guardar.';
+        document.getElementById('arGuardar').disabled = !n;
+        document.getElementById('arDescartar').disabled = !n;
+    }
+
+    async function guardarCambiosRutas() {
+        const cambios = [..._arPendientes.entries()];
+        if (!cambios.length) return;
+        const porRuta = {};
+        cambios.forEach(([, r]) => { const k = r || '(quitar ruta)'; porRuta[k] = (porRuta[k] || 0) + 1; });
+        const resumen = Object.entries(porRuta).map(([r, n]) => `• ${r}: <b>${n}</b> cliente(s)`).join('<br>');
+        _showModal('Guardar cambios', `Se cambiará la ruta de <b>${cambios.length}</b> cliente(s):<br><br>${resumen}<br><br>¿Confirmar?`, async () => {
+            const btn = document.getElementById('arGuardar');
+            if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+            const sinRed = !navigator.onLine || localStorage.getItem('manualOfflineMode') === 'true';
+            let ok = 0;
+            try {
+                for (let i = 0; i < cambios.length; i += 400) {
+                    const trozo = cambios.slice(i, i + 400);
+                    const batch = _writeBatch(_db);
+                    trozo.forEach(([cid, ruta]) => batch.set(_doc(_db, CLIENTES_COLLECTION_PATH, cid), { ruta }, { merge: true }));
+                    const p = batch.commit();
+                    if (sinRed) p.catch(e => console.warn('Rutas: pendiente de sincronizar.', e)); else await p;
+                    trozo.forEach(([cid, ruta]) => { const c = _arClientes.find(x => x.id === cid); if (c) c.ruta = ruta; _arPendientes.delete(cid); ok++; });
+                }
+                if (btn) btn.textContent = 'Guardar cambios';
+                renderArLista();
+                setTimeout(() => _showModal('Cambios guardados', `Se guardó la ruta de <b>${ok}</b> cliente(s).${sinRed ? '<br><br>Está sin conexión: se enviarán al servidor cuando vuelva la señal.' : ''}`), 300);
+            } catch (e) {
+                console.error('Error guardando rutas:', e);
+                if (btn) btn.textContent = 'Guardar cambios';
+                renderArLista();
+                setTimeout(() => _showModal('Error', `No se pudieron guardar todos los cambios (${ok} de ${cambios.length} guardados). Los que faltan siguen marcados en amarillo: intente de nuevo.`), 300);
             }
-        } catch (e) {
-            console.error('Error guardando ruta:', e);
-            if (_showModal) _showModal('Error', 'No se pudo guardar la ruta.');
-            if (selEl) selEl.disabled = false;
-        }
+        }, 'Sí, guardar', null, true);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -2361,21 +2422,12 @@
         }
     };
 
+    // Asignar en bloque: marca los clientes visibles como pendientes; se guardan con "Guardar cambios"
     function asignarRutaEnBloque(ruta) {
         const lista = arClientesFiltrados();
         if (!lista.length) return;
-        const txt = ruta ? `asignar la ruta <strong>${ruta}</strong>` : 'quitar la ruta';
-        _showModal('Confirmar', `¿Deseas ${txt} a los <strong>${lista.length}</strong> cliente(s) visibles?`, async () => {
-            let ok = 0;
-            for (const c of lista) {
-                try {
-                    await _setDoc(_doc(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/clientes`, c.id), { ruta: ruta }, { merge: true });
-                    c.ruta = ruta; ok++;
-                } catch (e) { console.error('Error en bloque:', e); }
-            }
-            renderArLista();
-            _showModal('Listo', `Se actualizaron <strong>${ok}</strong> de ${lista.length} cliente(s).`);
-        }, 'Sí, aplicar', () => {});
+        lista.forEach(c => { if ((c.ruta || '') === ruta) _arPendientes.delete(c.id); else _arPendientes.set(c.id, ruta); });
+        renderArLista();
     }
 
 })();
