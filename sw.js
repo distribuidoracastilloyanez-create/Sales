@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v226'; // v226: Analista de Clientes por Compras y Pagos: ver y compartir el ticket de cada venta desde el Historial, y aviso cuando un pago T/E del CXC coincide con una venta no facturada en el CXC; incluye v200-v225
+const CACHE_NAME = 'ventas-app-cache-v227'; // v227: Clientes → Asignar Rutas: el administrador crea y elimina rutas (no se elimina si algún cliente o vendedor la tiene); nueva estética de Funciones Avanzadas; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
