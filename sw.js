@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v228'; // v228: Asignar Rutas con botón 'Guardar cambios' (los cambios quedan pendientes hasta confirmar); incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v229'; // v229: Asignar Rutas: botones Crear / Eliminar ruta y buscador de clientes (se quitó 'Asignar a los visibles'); incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
