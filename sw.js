@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v229'; // v229: Asignar Rutas: botones Crear / Eliminar ruta y buscador de clientes (se quitó 'Asignar a los visibles'); incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v230'; // v230: Gestión CXC: plazo de crédito (7/15/21 días/1 mes) bajo la ficha del cliente y opción de quitar la restricción de facturas acumuladas; el bloqueo de ventas respeta ambos; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
