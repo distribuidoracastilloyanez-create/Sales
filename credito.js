@@ -22,6 +22,12 @@
 // Bloqueo total: con 3 o más facturas acumuladas sin ningún pago no se puede
 // vender ni tomar pedido (nadie puede autorizarlo) hasta que se actualice el CXC.
 //
+// Excepciones por cliente (Gestión CXC → cliente → Plazo de crédito), guardadas
+// en config/credito_clientes:
+//   · plazo 21 días o 1 mes: la regla 1 usa ese plazo en vez de 15 días.
+//   · sinAcumuladas: no se aplica la regla 2 ni el bloqueo total por facturas
+//     acumuladas (la regla 1 sí).
+//
 // Si el CXC no está disponible o el cliente no aparece en el CXC, NO se bloquea.
 // Editar una venta o un pedido que ya existe no pasa por esta revisión.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -59,10 +65,26 @@
     }
     const _esAdmin = () => !!(window.esAdmin && window.esAdmin());
 
-    let _db = null, _collection = null, _addDoc = null, _userId = null;
+    let _db = null, _collection = null, _addDoc = null, _userId = null, _doc = null, _getDoc = null;
     window.initCredito = function (deps) {
         _db = deps.db; _collection = deps.collection; _addDoc = deps.addDoc; _userId = deps.userId;
+        _doc = deps.doc; _getDoc = deps.getDoc;
     };
+    const _clave = (nombreCXC) => (_norm(nombreCXC).replace(/ /g, '_') || 'sin_nombre').slice(0, 300);   // igual que Gestión CXC
+
+    // Excepciones por cliente (plazo y facturas acumuladas). Si no cargan a tiempo
+    // se usa lo último leído (o ninguna excepción).
+    let _excepciones = {};
+    async function _cargarExcepciones() {
+        if (!_db || !_doc || !_getDoc) return _excepciones;
+        try {
+            const pub = (window.AppConfig && window.AppConfig.PUBLIC_DATA_ID) || '';
+            const lectura = _getDoc(_doc(_db, `artifacts/${pub}/public/data/config`, 'credito_clientes'))
+                .then(s => { _excepciones = (s.exists() && s.data().clientes) || {}; return _excepciones; })
+                .catch(() => _excepciones);
+            return await Promise.race([lectura, new Promise(r => setTimeout(() => r(_excepciones), 4000))]);
+        } catch (e) { return _excepciones; }
+    }
     const _autorizados = new Map();   // clienteId|nombre → fecha de la autorización (en este equipo)
     const _claveAut = (c) => c.id || _norm(c.nombreComercial);
 
@@ -116,21 +138,24 @@
     }
 
     // Evalúa la regla. Devuelve { bloqueado, motivos, deuda, cxc, fechaCXC } o null si no hay datos.
-    function evaluarConLista(cliente, lista, hoy) {
+    function evaluarConLista(cliente, lista, hoy, excepciones) {
         if (!cliente || !lista || !lista.length) return null;
         const c = _buscarEnCXC(cliente, lista);
         if (!c) return null;
         const hoy0 = hoy || _hoy0();
+        const ex = (excepciones || _excepciones || {})[_clave(c.name)] || {};
+        const limiteDias = Math.max(DIAS_LIMITE, Number(ex.plazo) || 0);   // plazo de 21 días / 1 mes
+        const sinAcumuladas = ex.sinAcumuladas === true;
         const { deuda, abiertas, ultimoPago } = _pendientes(c);
         abiertas.forEach(a => { a.dias = a.fecha ? Math.round((hoy0 - a.fecha) / DIA) : 9999; });
-        const viejas = abiertas.filter(a => a.saldoAnterior || a.dias >= DIAS_LIMITE);
+        const viejas = abiertas.filter(a => a.saldoAnterior || a.dias >= limiteDias);
         // Facturas pendientes emitidas después del último pago (o todas, si nunca pagó)
         const sinAbono = abiertas.filter(a => !a.saldoAnterior && (!ultimoPago || a.fecha > ultimoPago));
         const motivos = [];
         if (viejas.length) motivos.push({ tipo: 'antiguedad', facturas: viejas });
-        if (sinAbono.length >= FACTURAS_LIMITE) motivos.push({ tipo: 'sinAbono', facturas: sinAbono });
-        const total = sinAbono.length >= FACTURAS_BLOQUEO_TOTAL;
-        return { bloqueado: motivos.length > 0, total, motivos, deuda, abiertas, ultimoPago, cxc: c };
+        if (!sinAcumuladas && sinAbono.length >= FACTURAS_LIMITE) motivos.push({ tipo: 'sinAbono', facturas: sinAbono });
+        const total = !sinAcumuladas && sinAbono.length >= FACTURAS_BLOQUEO_TOTAL;
+        return { bloqueado: motivos.length > 0, total, motivos, deuda, abiertas, ultimoPago, cxc: c, limiteDias, sinAcumuladas };
     }
 
     // Lista del CXC. Si el equipo ya la tiene, se usa de inmediato y en segundo
@@ -149,8 +174,8 @@
 
     async function evaluar(cliente) {
         try {
-            const lista = await _listaCXC();
-            const r = evaluarConLista(cliente, lista);
+            const [lista, ex] = await Promise.all([_listaCXC(), _cargarExcepciones()]);
+            const r = evaluarConLista(cliente, lista, null, ex);
             if (r) r.fechaCXC = window.cxcModule && window.cxcModule.fechaDatosCXC ? window.cxcModule.fechaDatosCXC() : null;
             return r;
         } catch (e) {
@@ -162,7 +187,7 @@
     function _htmlAviso(cliente, r, puedeAutorizar) {
         const fila = (a) => `<li class="flex justify-between gap-3 py-0.5"><span>${a.saldoAnterior ? 'Saldo anterior' : 'Factura del ' + _fmtFecha(a.fecha)}${a.abonada ? ' <span class="text-gray-500">(con abono)</span>' : ''}${a.saldoAnterior ? '' : ` · <b>${a.dias} días</b>`}</span><span class="font-semibold tabular-nums">$${_fmtUSD(a.monto)}</span></li>`;
         const bloques = r.motivos.map(m => m.tipo === 'antiguedad'
-            ? `<p class="font-semibold text-red-700 mt-2">Tiene deuda de ${DIAS_LIMITE} días o más:</p><ul class="text-sm">${m.facturas.map(fila).join('')}</ul>`
+            ? `<p class="font-semibold text-red-700 mt-2">Tiene deuda de ${r.limiteDias || DIAS_LIMITE} días o más${(r.limiteDias || DIAS_LIMITE) > DIAS_LIMITE ? ' (su plazo de crédito)' : ''}:</p><ul class="text-sm">${m.facturas.map(fila).join('')}</ul>`
             : `<p class="font-semibold text-red-700 mt-2">Acumuló ${m.facturas.length} facturas sin hacer ningún abono${r.ultimoPago ? ` (último pago: ${_fmtFecha(r.ultimoPago)})` : ' (no tiene pagos registrados)'}:</p><ul class="text-sm">${m.facturas.map(fila).join('')}</ul>`).join('');
         return `
             <div class="text-left text-sm">
