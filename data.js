@@ -1431,11 +1431,27 @@
             _hasImagenesMap.clear();
             _hasDocumentosMap.clear();
 
+            // Equipos ADC: fuente oficial = Gestión de ADC (adc_equipos). Un registro viejo
+            // (archivo con adcInfo) cuenta solo si su código no está en Gestión de ADC.
+            const codigosOficiales = new Set();
+            try {
+                const eqSnap = await _getDocs(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/adc_equipos`));
+                eqSnap.forEach(d => {
+                    codigosOficiales.add(d.id);
+                    const e = d.data();
+                    if (!e.clienteId) return;
+                    if (!_adcEquiposMap.has(e.clienteId)) _adcEquiposMap.set(e.clienteId, []);
+                    _adcEquiposMap.get(e.clienteId).push(e.rubro || e.tipo || 'Equipo ADC');
+                });
+            } catch (eAdc) { console.warn('Datos: no se pudo leer Gestión de ADC.', eAdc); }
+
             archivosSnaps.forEach(doc => {
                 const data = doc.data();
                 if(!data.clienteId) return;
 
                 if (data.categoria === 'adc' && data.adcInfo) {
+                    const cod = String(data.adcInfo.codigo || '').trim().toUpperCase().replace(/\s+/g, '');
+                    if (cod && codigosOficiales.has(cod)) return;
                     if(!_adcEquiposMap.has(data.clienteId)) _adcEquiposMap.set(data.clienteId, []);
                     _adcEquiposMap.get(data.clienteId).push(data.adcInfo.division || data.adcInfo.empresa || 'Equipo ADC');
                 } else if (data.categoria === 'imagenes') {
