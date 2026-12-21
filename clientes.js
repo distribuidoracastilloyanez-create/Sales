@@ -1308,6 +1308,29 @@
             console.error("Error consultando archivos del cliente:", e);
         }
 
+        // Equipos ADC: la fuente es Gestión de ADC (adc_equipos). Los registros viejos
+        // guardados como archivo solo se muestran si ese código aún no está en Gestión
+        // de ADC (así un equipo eliminado, quitado o pasado a otro cliente no aparece).
+        try {
+            const pathEq = `artifacts/${PUBLIC_DATA_ID}/public/data/adc_equipos`;
+            const snapEq = await _getDocs(_query(_collection(_db, pathEq), _where('clienteId', '==', clienteId)));
+            const oficiales = snapEq.docs.map(d => ({ codigo: d.id, ...d.data() }));
+            const viejos = [];
+            for (const info of adcEquipos) {
+                const cod = String(info.codigo || '').trim().toUpperCase().replace(/\s+/g, '');
+                if (!cod) { viejos.push(info); continue; }
+                if (oficiales.some(o => o.codigo === cod)) continue;
+                const s = await _getDoc(_doc(_db, pathEq, cod)).catch(() => null);
+                if (!s || !s.exists()) viejos.push(info);
+            }
+            adcEquipos = oficiales.map(o => ({
+                codigo: o.codigo, modelo: o.tipo || 'Sin tipo', division: o.rubro || '',
+                track: o.gpsTrack, porRegularizar: o.porRegularizar
+            })).concat(viejos);
+        } catch (e) {
+            console.warn('Expediente: no se pudo leer Gestión de ADC; se muestran los registros de Archivos.', e);
+        }
+
         // Aplanar los arrays por si vienen del nuevo sistema de múltiple subida
         let flatDocs = [];
         docsList.forEach(d => { if(d.archivos) flatDocs.push(...d.archivos); else flatDocs.push(d); });
@@ -1366,7 +1389,7 @@
                         <div class="absolute right-0 top-0 w-1 h-full bg-blue-400"></div>
                         <span class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">CÓDIGO: ${eq.codigo || 'S/C'}</span>
                         <span class="text-sm font-bold text-gray-800">${eq.modelo}</span>
-                        <span class="text-xs text-gray-600">${eq.division} — ${eq.puertas} Ptas.</span>
+                        <span class="text-xs text-gray-600">${[eq.division, eq.puertas ? eq.puertas + ' Ptas.' : '', eq.track ? 'Connect Track' : ''].filter(Boolean).join(' — ')}${eq.porRegularizar ? ' <b class="text-amber-700">· Por regularizar</b>' : ''}</span>
                     </div>`;
             });
             adcListHTML += '</div>';
