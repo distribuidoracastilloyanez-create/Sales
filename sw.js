@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v232'; // v232: Clientes → Info: el expediente se puede desplazar completo en el teléfono; v231: crear cliente con varias fotos de documentos; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v233'; // v233: ADC: botones Quitar del cliente / Eliminar equipo en la ficha, un equipo eliminado ya no reaparece, y el expediente y los reportes usan Gestión de ADC; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
