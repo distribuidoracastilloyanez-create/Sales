@@ -749,10 +749,13 @@
                         </div>
 
                         <div class="mt-4 p-4 rounded-lg border-2 border-dashed border-indigo-200 bg-indigo-50/40">
-                            <label class="block text-gray-700 font-medium mb-1">Foto del documento (cédula o RIF): <span class="text-red-500">*</span></label>
-                            <p class="text-xs text-gray-500 mb-2">Tome la foto o elija una imagen o PDF. Se guarda en <b>Archivos &gt; Documentos</b> del cliente.</p>
-                            <input type="file" id="fotoDocumento" accept="image/*,.pdf,application/pdf" class="block w-full text-sm text-gray-700 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white file:font-bold">
-                            <div id="fotoDocumentoPrevia" class="mt-2 hidden"></div>
+                            <label class="block text-gray-700 font-medium mb-1">Fotos de los documentos (cédula, RIF…): <span class="text-red-500">*</span></label>
+                            <p class="text-xs text-gray-500 mb-2">Agregue al menos uno; puede agregar varios (por ejemplo la cédula y el RIF), hasta ${DOCS_ALTA_MAX}. Se guardan en <b>Archivos &gt; Documentos</b> del cliente.</p>
+                            <div id="fotoDocumentoPrevia" class="space-y-2 mb-2"></div>
+                            <label id="fotoDocumentoBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold cursor-pointer active:bg-indigo-700">
+                                <span id="fotoDocumentoBtnTxt">+ Agregar documento</span>
+                                <input type="file" id="fotoDocumento" accept="image/*,.pdf,application/pdf" multiple class="hidden">
+                            </label>
                         </div>
 
                         <div class="mt-4">
@@ -795,26 +798,72 @@
         document.getElementById('backToClientesBtn').addEventListener('click', showClientesSubMenu);
         document.getElementById('addSectorBtn').addEventListener('click', () => _showAddItemModal(SECTORES_COLLECTION_PATH, 'Sector', 'sector')); 
         document.getElementById('getCoordsBtn').addEventListener('click', () => getCurrentCoordinates('coordenadas'));
-        document.getElementById('fotoDocumento').addEventListener('change', _mostrarPreviaDocumento);
+        _docsAlta = [];
+        document.getElementById('fotoDocumento').addEventListener('change', _agregarDocumentosAlta);
+        _mostrarPreviaDocumento();
     }
 
-    // ── Foto del documento al crear el cliente ──────────────────────────────
+    // ── Fotos de los documentos al crear el cliente (una o varias) ──────────
+    // Se acumulan en _docsAlta: cada vez que se toca "+ Agregar documento" se
+    // suman los archivos elegidos (en el teléfono la cámara toma una foto por vez).
+    const DOCS_ALTA_MAX = 5;
+    const TIPOS_DOC_ALTA = ['Cédula', 'RIF', 'Otro'];
+    let _docsAlta = [];   // [{ file, tipo, url }]
+
+    function _tipoDocSugerido() {
+        // Primero lo que indica el tipo de documento del cliente; luego el que falte
+        const t = (document.getElementById('tipoDoc') || {}).value || '';
+        const primero = /^[JG]/.test(t) ? 'RIF' : 'Cédula';
+        const usados = _docsAlta.map(d => d.tipo);
+        if (!usados.includes(primero)) return primero;
+        const otro = primero === 'RIF' ? 'Cédula' : 'RIF';
+        return usados.includes(otro) ? 'Otro' : otro;
+    }
+
+    function _agregarDocumentosAlta(ev) {
+        const input = ev.target;
+        const nuevos = Array.from(input.files || []);
+        input.value = '';   // para poder elegir de nuevo el mismo archivo
+        let sobran = 0;
+        nuevos.forEach(f => {
+            if (_docsAlta.length >= DOCS_ALTA_MAX) { sobran++; return; }
+            _docsAlta.push({ file: f, tipo: _tipoDocSugerido(), url: f.type.startsWith('image/') ? URL.createObjectURL(f) : '' });
+        });
+        _mostrarPreviaDocumento();
+        if (sobran) _showModal('Límite de documentos', `Se pueden agregar hasta ${DOCS_ALTA_MAX} documentos al crear el cliente. Los demás se pueden subir después en Archivos &gt; Documentos.`);
+    }
+
+    function _limpiarDocumentosAlta() {
+        _docsAlta.forEach(d => { if (d.url) { try { URL.revokeObjectURL(d.url); } catch (e) { /* ya liberada */ } } });
+        _docsAlta = [];
+        _mostrarPreviaDocumento();
+    }
+
     function _mostrarPreviaDocumento() {
-        const input = document.getElementById('fotoDocumento');
         const cont = document.getElementById('fotoDocumentoPrevia');
-        if (!input || !cont) return;
-        const f = input.files && input.files[0];
-        if (cont.dataset.url) { try { URL.revokeObjectURL(cont.dataset.url); } catch (e) { /* ya liberada */ } delete cont.dataset.url; }
-        if (!f) { cont.classList.add('hidden'); cont.innerHTML = ''; return; }
-        const kb = Math.round(f.size / 1024);
-        if (f.type.startsWith('image/')) {
-            const url = URL.createObjectURL(f);
-            cont.dataset.url = url;
-            cont.innerHTML = `<img src="${url}" alt="Documento" class="max-h-40 rounded border border-gray-300"><p class="text-xs text-gray-500 mt-1">${f.name} · ${kb} KB</p>`;
-        } else {
-            cont.innerHTML = `<p class="text-sm text-gray-700">📄 ${f.name} · ${kb} KB</p>`;
-        }
-        cont.classList.remove('hidden');
+        if (!cont) return;
+        const esc = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        cont.innerHTML = _docsAlta.map((d, i) => `
+            <div class="flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-2">
+                ${d.url ? `<img src="${d.url}" alt="Documento" class="w-14 h-14 object-cover rounded border border-gray-200 shrink-0">` : '<div class="w-14 h-14 rounded border border-gray-200 bg-gray-50 flex items-center justify-center text-xl shrink-0">📄</div>'}
+                <div class="min-w-0 flex-1">
+                    <select data-doc="${i}" class="doc-alta-tipo text-sm font-semibold border border-gray-300 rounded px-2 py-1 bg-white">
+                        ${TIPOS_DOC_ALTA.map(t => `<option ${d.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}
+                    </select>
+                    <p class="text-[11px] text-gray-500 truncate mt-0.5">${esc(d.file.name)} · ${Math.round(d.file.size / 1024)} KB${d.file.size > 10 * 1024 * 1024 ? ' <b class="text-red-600">(más de 10 MB)</b>' : ''}</p>
+                </div>
+                <button type="button" data-quitar="${i}" class="w-8 h-8 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-600 text-lg leading-none shrink-0" title="Quitar">×</button>
+            </div>`).join('');
+        cont.querySelectorAll('.doc-alta-tipo').forEach(sel => sel.addEventListener('change', () => { const d = _docsAlta[Number(sel.dataset.doc)]; if (d) d.tipo = sel.value; }));
+        cont.querySelectorAll('[data-quitar]').forEach(b => b.addEventListener('click', () => {
+            const d = _docsAlta.splice(Number(b.dataset.quitar), 1)[0];
+            if (d && d.url) { try { URL.revokeObjectURL(d.url); } catch (e) { /* ya liberada */ } }
+            _mostrarPreviaDocumento();
+        }));
+        const btn = document.getElementById('fotoDocumentoBtn');
+        const txt = document.getElementById('fotoDocumentoBtnTxt');
+        if (txt) txt.textContent = _docsAlta.length ? '+ Agregar otro documento' : '+ Agregar documento';
+        if (btn) btn.classList.toggle('hidden', _docsAlta.length >= DOCS_ALTA_MAX);
     }
 
     // Reduce fotos muy pesadas (las de la cámara pueden pasar de 5 MB) sin perder
@@ -854,8 +903,9 @@
         if (!d.tipoDoc || !/^\d{6,10}$/.test(d.numDoc || '')) faltan.push('Documento: cédula o RIF (número de 6 a 10 dígitos)');
         if (!_coordsValidas(d.coordenadas)) faltan.push('Coordenadas (use el botón GPS)');
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.correo || '')) faltan.push('Correo electrónico válido');
-        if (!d.archivo) faltan.push('Foto del documento (cédula o RIF)');
-        else if (d.archivo.size > 10 * 1024 * 1024) faltan.push('Foto del documento de menos de 10 MB');
+        const docs = d.archivos || [];
+        if (!docs.length) faltan.push('Foto del documento (cédula o RIF)');
+        else if (docs.some(f => f.size > 10 * 1024 * 1024)) faltan.push('Cada foto de documento debe pesar menos de 10 MB');
         return faltan;
     }
 
@@ -876,11 +926,10 @@
         const datosAdicionales = form.datosAdicionales.value.trim(); 
         
         const aplicaRetencion = document.getElementById('aplicaRetencion').checked;
-        const inputFoto = document.getElementById('fotoDocumento');
-        const archivoDoc = inputFoto && inputFoto.files && inputFoto.files[0] ? inputFoto.files[0] : null;
+        const docsAlta = _docsAlta.slice();   // fotos de los documentos (una o varias)
 
         // Todos los datos son obligatorios (incluida la foto del documento)
-        const faltan = _faltantesAltaCliente({ telefono, nombreComercial, nombrePersonal, sector, ruta, tipoDoc, numDoc, coordenadas, correo, archivo: archivoDoc });
+        const faltan = _faltantesAltaCliente({ telefono, nombreComercial, nombrePersonal, sector, ruta, tipoDoc, numDoc, coordenadas, correo, archivos: docsAlta.map(d => d.file) });
         if (faltan.length) {
             _showModal('Faltan datos obligatorios',
                 `<div class="text-left"><p class="text-sm mb-2">Para crear el cliente complete:</p>
@@ -965,35 +1014,43 @@
             const avisar = (titulo, msg) => setTimeout(() => _showModal(titulo, msg), 80);
             let clienteGuardado = false;
             try {
-                _showModal('Guardando...', 'Subiendo la foto del documento y guardando el cliente...');
+                _showModal('Guardando...', `Subiendo ${docsAlta.length > 1 ? `las ${docsAlta.length} fotos de los documentos` : 'la foto del documento'} y guardando el cliente...`);
                 const nuevoRef = _doc(_collection(_db, CLIENTES_COLLECTION_PATH));
                 const clienteId = nuevoRef.id;
-                const archivo = await _prepararArchivoDocumento(archivoDoc);
                 const ahoraMs = Date.now();
-                const storagePath = `clientes/${clienteId}/documentos/${ahoraMs}_0_${archivo.name}`;
-                const refObj = window.firebaseStorageFunctions.ref(_storage, storagePath);
-                await window.firebaseStorageFunctions.uploadBytes(refObj, archivo);
-                const url = await window.firebaseStorageFunctions.getDownloadURL(refObj);
+                // 1) Se suben TODAS las fotos; si alguna falla, no se crea el cliente
+                const subidos = [];
+                for (let i = 0; i < docsAlta.length; i++) {
+                    const archivo = await _prepararArchivoDocumento(docsAlta[i].file);
+                    const nombre = `${docsAlta[i].tipo} - ${archivo.name}`;
+                    const storagePath = `clientes/${clienteId}/documentos/${ahoraMs}_${i}_${archivo.name}`;
+                    const refObj = window.firebaseStorageFunctions.ref(_storage, storagePath);
+                    await window.firebaseStorageFunctions.uploadBytes(refObj, archivo);
+                    const url = await window.firebaseStorageFunctions.getDownloadURL(refObj);
+                    subidos.push({ fileName: nombre, storagePath, url, fechaCreacion: new Date(ahoraMs + i).toISOString() });
+                }
 
+                // 2) Se guarda el cliente
                 await _setDoc(nuevoRef, clienteData);
                 clienteGuardado = true;
                 window.invalidarClientes?.();
 
-                await _addDoc(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/archivos_clientes`), {
+                // 3) Cada foto queda como un registro en Archivos > Documentos
+                await Promise.all(subidos.map(s => _addDoc(_collection(_db, `artifacts/${PUBLIC_DATA_ID}/public/data/archivos_clientes`), {
                     clienteId,
                     categoria: 'documentos',
-                    fileName: archivo.name,
-                    storagePath,
-                    url,
-                    fechaCreacion: new Date(ahoraMs).toISOString(),
+                    fileName: s.fileName,
+                    storagePath: s.storagePath,
+                    url: s.url,
+                    fechaCreacion: s.fechaCreacion,
                     subidoPor: _userId,
                     origen: 'alta_cliente'
-                });
+                })));
 
                 document.getElementById('modalContainer')?.classList.add('hidden');
-                avisar('Éxito', 'Cliente agregado correctamente. La foto del documento quedó en Archivos > Documentos.');
+                avisar('Éxito', `Cliente agregado correctamente. ${subidos.length > 1 ? `Las ${subidos.length} fotos de los documentos quedaron` : 'La foto del documento quedó'} en Archivos > Documentos.`);
                 form.reset();
-                _mostrarPreviaDocumento();
+                _limpiarDocumentosAlta();
                  _populateDropdown(SECTORES_COLLECTION_PATH, 'sector', 'Sector'); 
                 const cepNACheckbox = document.getElementById('cepNA');
                 if (cepNACheckbox) {
@@ -1005,11 +1062,11 @@
                 console.error("Error al agregar cliente:", error);
                 document.getElementById('modalContainer')?.classList.add('hidden');
                 if (clienteGuardado) {
-                    avisar('Cliente guardado con aviso', 'El cliente se guardó, pero la foto del documento no quedó registrada en Archivos. Súbala desde <b>Archivos &gt; Documentos</b> del cliente.');
+                    avisar('Cliente guardado con aviso', 'El cliente se guardó, pero las fotos de los documentos no quedaron registradas en Archivos. Súbalas desde <b>Archivos &gt; Documentos</b> del cliente.');
                     form.reset();
-                    _mostrarPreviaDocumento();
+                    _limpiarDocumentosAlta();
                 } else {
-                    avisar('Error', `No se pudo guardar el cliente${/storage|upload|network|red/i.test(String(error && (error.code || error.message))) ? ' porque la foto del documento no se pudo subir' : ''}. No se guardó nada; revise la conexión e intente de nuevo.`);
+                    avisar('Error', `No se pudo guardar el cliente${/storage|upload|network|red/i.test(String(error && (error.code || error.message))) ? ' porque las fotos de los documentos no se pudieron subir' : ''}. No se guardó nada; revise la conexión e intente de nuevo.`);
                 }
             } finally {
                 if (btn) { btn.disabled = false; btn.textContent = 'GUARDAR CLIENTE'; }
@@ -1378,7 +1435,7 @@
         }
 
         _mainContent.innerHTML = `
-            <div class="p-2 sm:p-4 pt-8 w-full max-w-5xl mx-auto flex flex-col h-screen overflow-y-auto">
+            <div class="p-2 sm:p-4 pt-8 pb-24 w-full max-w-5xl mx-auto flex flex-col">
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden flex flex-col">
                     
                     ${window.Comun.cabeceraCard('Expediente de Cliente', 'Datos, documentos y equipos del cliente', 'btnVolverInfo')}<div class="mb-6 bg-gray-50 p-4 rounded border border-gray-200">
@@ -1442,6 +1499,7 @@
         `;
 
         document.getElementById('btnVolverInfo').addEventListener('click', showVerClientesView);
+        window.scrollTo(0, 0);   // el expediente se lee con el desplazamiento normal de la página
     }
 
     function editCliente(clienteId) {
