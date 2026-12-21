@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v230'; // v230: Gestión CXC: plazo de crédito (7/15/21 días/1 mes) bajo la ficha del cliente y opción de quitar la restricción de facturas acumuladas; el bloqueo de ventas respeta ambos; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v232'; // v232: Clientes → Info: el expediente se puede desplazar completo en el teléfono; v231: crear cliente con varias fotos de documentos; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
