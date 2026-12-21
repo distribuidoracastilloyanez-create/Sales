@@ -219,6 +219,7 @@
     <script src="seguimiento.js" defer></script>
     <script src="gestion-cxc.js" defer></script>
     <script src="credito.js" defer></script>
+    <script src="notas.js" defer></script>
     <script src="adc.js" defer></script>
     <script src="mercadeo.js" defer></script>
     <script src="catalogo-fisico.js" defer></script>
@@ -619,7 +620,8 @@
             mainContent.innerHTML = `
                 <div class="p-3 pt-5 container mx-auto max-w-lg">
                     <div class="bg-white rounded-xl shadow-lg overflow-hidden">
-                        <div class="px-4 py-3 text-center" style="background:#16305C">
+                        <div class="relative px-4 py-3 text-center" style="background:#16305C">
+                            ${window.iconoNotasHTML ? window.iconoNotasHTML('notasBtn') : ''}
                             <h1 class="text-base font-semibold text-white tracking-tight">Menú Principal</h1>
                             <button id="menuTasaBcvDisplay" class="mt-1 inline-flex items-baseline gap-1.5 hover:opacity-80 transition cursor-pointer" style="color:#BBD2EE" title="Toca para ver el calendario de tasas">
                                 <span class="text-[10px] font-bold tracking-wide">BCV</span>
@@ -715,6 +717,7 @@
             document.getElementById('administracionBtn')?.addEventListener('click', () => safeNav(window.showAdministracionMenu,      'Administración'));
             document.getElementById('acuerdoComercialBtn')?.addEventListener('click', () => safeNav(window.showAcuerdoComercial,   'Acuerdo Comercial'));
             document.getElementById('seguimientoProductoBtn')?.addEventListener('click', () => safeNav(window.showSeguimientoProducto, 'Seguimiento de Producto'));
+            document.getElementById('notasBtn')?.addEventListener('click',          () => safeNav(window.showNotas,               'Notas'));
             document.getElementById('gestionCxcBtn')?.addEventListener('click',     () => safeNav(window.showGestionCXC,          'Gestión CXC'));
 
             // Navegación entre sistemas (solo admin): Venta Tradicional / Pre-Venta
@@ -895,6 +898,7 @@
                     if (window.initSeguimiento)   window.initSeguimiento(deps);   else console.warn("Módulo Seguimiento de Producto no encontrado");
                     if (window.initGestionCXC)    window.initGestionCXC(deps);    else console.warn("Módulo Gestión CXC no encontrado");
                     if (window.initCredito)       window.initCredito(deps);       else console.warn("Módulo Crédito no encontrado");
+                    if (window.initNotas)         window.initNotas(deps);         else console.warn("Módulo Notas no encontrado");
                     if (window.initADC)           window.initADC(deps);           else console.warn("Módulo Gestión de ADC no encontrado");
                     if (window.initMercadeo)      window.initMercadeo(deps);      else console.warn("Módulo Ejecución y Mercadeo no encontrado");
                     if (window.initCatalogoFisico) window.initCatalogoFisico(deps); else console.warn("Módulo Catálogo Físico no encontrado");
