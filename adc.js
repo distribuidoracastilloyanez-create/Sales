@@ -490,6 +490,9 @@
                     ${esAdmin()
                         ? `<button id="adcFichaEditar" class="py-2 bg-[#16305C] text-white rounded-lg text-xs font-bold">Editar</button>`
                         : `<button id="adcFichaCerrar2" class="py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold">Cerrar</button>`}
+                    ${esAdmin() ? `
+                    ${eq.clienteId ? `<button id="adcFichaQuitar" class="py-2 bg-white border border-amber-400 text-amber-800 rounded-lg text-xs font-bold">Quitar del cliente</button>` : ''}
+                    <button id="adcFichaEliminar" class="${eq.clienteId ? '' : 'col-span-2 '}py-2 bg-white border border-red-300 text-red-700 rounded-lg text-xs font-bold">Eliminar equipo</button>` : ''}
                     <button id="adcFichaCerrar" class="col-span-2 py-2 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold">Cerrar</button>
                 </div>
             </div>`;
@@ -498,6 +501,8 @@
         document.getElementById('adcFichaCerrar').addEventListener('click', () => ov.remove());
         document.getElementById('adcFichaCerrar2')?.addEventListener('click', () => ov.remove());
         document.getElementById('adcFichaEditar')?.addEventListener('click', () => { ov.remove(); formularioEquipo(eq); });
+        document.getElementById('adcFichaQuitar')?.addEventListener('click', () => quitarDeCliente(eq, ov));
+        document.getElementById('adcFichaEliminar')?.addEventListener('click', () => eliminarEquipo(eq, ov));
         document.getElementById('adcFichaReg').addEventListener('click', async () => {
             if (eq.porRegularizar) {
                 await _setDoc(_doc(_db, pathEquipos(), eq.codigo), { porRegularizar: false, notaRegularizacion: '', actualizado: new Date().toISOString(), actualizadoPor: _userId }, { merge: true });
@@ -691,16 +696,48 @@
             }
         });
 
-        document.getElementById('fEliminar')?.addEventListener('click', () => {
-            _showModal('Eliminar equipo', `¿Eliminar <strong>${eq.codigo}</strong> del registro? Las fotos no se borran.`, async () => {
-                try {
-                    await _deleteDoc(_doc(_db, pathEquipos(), eq.codigo));
-                    ov.remove();
-                    await cargarEquipos();
-                    renderLista('lista');
-                } catch (e) { _showModal('Error', 'No se pudo eliminar.'); }
-            }, 'Eliminar', null, true);
-        });
+        document.getElementById('fEliminar')?.addEventListener('click', () => eliminarEquipo(eq, ov));
+    }
+
+    // ═══════════════ QUITAR / ELIMINAR (admin) ═══════════════
+    // Registros viejos del equipo guardados como archivo (Archivos, categoría 'adc').
+    // Al eliminar el equipo también se borran: si no, la migración automática lo
+    // volvía a crear la próxima vez que se abría Gestión de ADC.
+    async function _registrosViejos(cod) {
+        try {
+            const snap = await _getDocs(_query(_collection(_db, pathArchivos()), _where('categoria', '==', 'adc')));
+            return snap.docs.filter(d => normCod((d.data().adcInfo || {}).codigo) === cod);
+        } catch (e) { console.warn('ADC: no se pudieron revisar los registros viejos.', e); return []; }
+    }
+
+    function eliminarEquipo(eq, ov) {
+        if (!esAdmin()) return;
+        const cliente = eq.clienteId ? nombreCliente(eq.clienteId) : '';
+        _showModal('Eliminar equipo', `¿Eliminar el equipo <strong>${eq.codigo}</strong>${cliente ? ` (asignado a <strong>${cliente}</strong>)` : ''} del registro?<br><br>Desaparece de Gestión de ADC, del mapa y del expediente del cliente. Las fotos quedan guardadas en la nube.<br><br>Si el equipo solo cambió de cliente o se retiró del local, use <b>Quitar del cliente</b> o <b>Editar</b>.`, async () => {
+            try {
+                const viejos = await _registrosViejos(eq.codigo);
+                await _deleteDoc(_doc(_db, pathEquipos(), eq.codigo));
+                await Promise.all(viejos.map(d => _deleteDoc(_doc(_db, pathArchivos(), d.id)).catch(err => console.warn('ADC: registro viejo no borrado', err))));
+                ov?.remove();
+                await cargarEquipos();
+                renderLista(_vistaActual || 'lista');
+                setTimeout(() => _showModal('Eliminado', `El equipo <strong>${eq.codigo}</strong> se eliminó.`), 250);
+            } catch (e) { console.error('ADC eliminar:', e); setTimeout(() => _showModal('Error', 'No se pudo eliminar. ' + explicarError(e)), 250); }
+        }, 'Sí, eliminar', null, true);
+    }
+
+    function quitarDeCliente(eq, ov) {
+        if (!esAdmin() || !eq.clienteId) return;
+        const cliente = nombreCliente(eq.clienteId);
+        _showModal('Quitar del cliente', `¿Quitar el equipo <strong>${eq.codigo}</strong> del cliente <strong>${cliente}</strong>?<br><br>El equipo sigue registrado como <b>sin cliente asignado</b> y se puede asignar a otro con <b>Editar</b>.`, async () => {
+            try {
+                await _setDoc(_doc(_db, pathEquipos(), eq.codigo), { clienteId: '', clienteAnterior: eq.clienteId, actualizado: new Date().toISOString(), actualizadoPor: _userId }, { merge: true });
+                ov?.remove();
+                await cargarEquipos();
+                renderLista(_vistaActual || 'lista');
+                setTimeout(() => _showModal('Listo', `El equipo <strong>${eq.codigo}</strong> quedó sin cliente asignado.`), 250);
+            } catch (e) { console.error('ADC quitar:', e); setTimeout(() => _showModal('Error', 'No se pudo quitar. ' + explicarError(e)), 250); }
+        }, 'Sí, quitar', null, true);
     }
 
     // ═══════════════ TIPOS DE EQUIPO (admin) ═══════════════
