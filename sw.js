@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v233'; // v233: ADC: botones Quitar del cliente / Eliminar equipo en la ficha, un equipo eliminado ya no reaparece, y el expediente y los reportes usan Gestión de ADC; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v234'; // v234: notas personales (ícono arriba a la derecha del Menú Principal); incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
@@ -26,6 +26,7 @@ const urlsToCache = [
   './seguimiento.js',
   './gestion-cxc.js',
   './credito.js',
+  './notas.js',
   './adc.js',
   './mercadeo.js',
   './catalogo-fisico.js',
