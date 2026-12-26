@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v234'; // v234: notas personales (ícono arriba a la derecha del Menú Principal); incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v235'; // v235: CXC: fecha y hora de la última carga del CXC y de la conciliación bancaria; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
