@@ -107,7 +107,14 @@
                             <span class="text-xl font-bold leading-none" style="color:#16305C">-----</span>
                             <span class="text-[10px] font-semibold text-gray-500">--/--/--</span>
                         </button>
-                        <span id="dataStatusLabel" class="text-[10px] font-semibold ml-auto" style="color:#16305C"></span>
+                        <!-- Fecha y hora en que un administrador cargó el CXC por última vez -->
+                        <div class="ml-auto text-right leading-tight">
+                            <div id="cxcFechaCarga" class="hidden">
+                                <span class="block text-[10px] font-semibold text-gray-500">CXC actualizado</span>
+                                <span id="cxcFechaCargaTxt" class="block text-xs font-bold whitespace-nowrap" style="color:#16305C"></span>
+                            </div>
+                            <span id="dataStatusLabel" class="block text-[10px] font-semibold" style="color:#16305C"></span>
+                        </div>
                     </div>
 
                     ${window.esAdmin() ? `
@@ -128,10 +135,13 @@
                     </div>
                     ` : ''}
 
-                    <button id="noReportadasBtn" class="mb-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 border border-slate-300 bg-white text-[#16305C] shadow-sm active:bg-slate-50 transition" title="Ver todas las transferencias recibidas según la conciliación bancaria">
+                    <button id="noReportadasBtn" class="mb-3 w-full px-3 py-2 rounded-lg text-sm font-semibold border border-slate-300 bg-white text-[#16305C] shadow-sm active:bg-slate-50 transition" title="Ver todas las transferencias recibidas según la conciliación bancaria">
+                        <span class="flex items-center justify-center gap-2">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M5 10V20m4-10v10m6-10v10m4-10v10M3 20h18M12 3l9 5H3l9-5z"/></svg>
                         Conciliación Bancaria
                         <span id="noReportadasCount" class="hidden px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[11px] font-bold leading-none"></span>
+                        </span>
+                        <span id="concFechaCarga" class="hidden mt-1 text-[11px] font-medium text-gray-500 leading-tight"></span>
                     </button>
 
                     <div class="mb-4 relative">
@@ -1261,6 +1271,7 @@
         const localDateStr = localStorage.getItem(LS_KEY_DATE);
         
         if (localData) {
+            _pintarFechaCXC(localDateStr);
             _cxcDataCache = localData;
             updateUI(localDateStr ? new Date(localDateStr) : new Date());
             if (statusLabel) statusLabel.textContent = "Datos locales (verificando...)";
@@ -1288,8 +1299,13 @@
                         localStorage.setItem(LS_KEY_DATE, serverDate.toISOString());
                         
                         if (statusLabel) statusLabel.textContent = "Datos actualizados.";
+                        _pintarFechaCXC(serverDate);
                         updateUI(serverDate);
                     }
+                } else if (serverDate && localDate > serverDate) {
+                    // La última carga hecha en este teléfono no llegó al servidor: la fecha
+                    // que se ve es la de esa carga local, no la que tienen los demás.
+                    if (statusLabel) statusLabel.textContent = "Solo en este teléfono (sin subir).";
                 } else {
                     if (statusLabel) statusLabel.textContent = "Al día.";
                 }
@@ -1623,7 +1639,36 @@
     // Mismas filas que usa el cruce (así se sabe cuáles ya quedaron asociadas al CXC).
     const _noReportadas = () => _obtenerMapaConciliacion().conc.filter(_esNoReportada);
 
+    // Fecha y hora de una carga, siempre en hora de Venezuela: "26/12/26, 7:05 p. m."
+    function _fmtFechaHoraCarga(fecha) {
+        const d = fecha instanceof Date ? fecha : new Date(fecha);
+        if (isNaN(d.getTime())) return '';
+        const zona = { timeZone: 'America/Caracas' };
+        return d.toLocaleDateString('es-VE', { ...zona, day: '2-digit', month: '2-digit', year: '2-digit' }) + ', ' +
+               d.toLocaleTimeString('es-VE', { ...zona, hour: 'numeric', minute: '2-digit', hour12: true });
+    }
+
+    // Última carga del CXC (arriba a la derecha). Sin fecha conocida no se muestra nada.
+    function _pintarFechaCXC(fecha) {
+        const txt = document.getElementById('cxcFechaCargaTxt');
+        if (!txt) return;
+        const t = fecha ? _fmtFechaHoraCarga(fecha) : '';
+        txt.textContent = t;
+        document.getElementById('cxcFechaCarga').classList.toggle('hidden', !t);
+    }
+
+    // Última carga de la conciliación, de cualquier mes (franja "Conciliación Bancaria")
+    function _pintarFechaConciliacion() {
+        const el = document.getElementById('concFechaCarga');
+        if (!el) return;
+        const ms = Object.values(_conciliacionInfo).reduce((m, i) => Math.max(m, Number(i && i.updatedAt) || 0), 0);
+        el.textContent = ms ? `Actualizada: ${_fmtFechaHoraCarga(ms)}` : '';
+        el.classList.toggle('hidden', !ms);
+        el.classList.toggle('block', !!ms);
+    }
+
     function _actualizarBotonNoReportadas() {
+        _pintarFechaConciliacion();
         const b = document.getElementById('noReportadasCount');
         if (!b) return;
         // Se cuenta el mes más reciente cargado (el que se está trabajando).
