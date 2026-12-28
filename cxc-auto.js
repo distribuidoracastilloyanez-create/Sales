@@ -1321,7 +1321,7 @@
         if (h) {
             const x = h.items[0], meds = h.items.map(_medioConc), b = _norm(x.b).toUpperCase(), esBanco = meds[0].tipo === 'T' && (x.manual || _BANCOS_BS.has(b) || /^BANCO/.test(b)), bancos = [...new Set(h.items.map(y => y.b).filter(Boolean))].join(' / ');
             const uno = (y, i) => meds[i].moneda === '$' ? _usd(y.bs) : (meds[i].moneda === 'Bs' ? `Bs. ${_bs(y.bs)}` : _bs(y.bs)), igual = meds.every(y => y.moneda === meds[0].moneda);
-            const refs = [...new Set(h.items.map(y => y.ref || _refDeNota(y.n)).filter(Boolean))].join(', '), fechas = [...new Set(h.items.map(y => y.iso))].filter(f => f !== fecha);
+            const refs = [...new Set(h.items.map(_refConc).filter(Boolean))].join(', '), fechas = [...new Set(h.items.map(y => y.iso))].filter(f => f !== fecha);
             return `<p class="${g}"><b class="text-emerald-700">✓ ${meds[0].tipo === 'E' ? 'Efectivo' : (esBanco ? 'Transferencia · ' : '') + _esc(bancos)}</b>${h.items.length === 1 && meds[0].moneda !== '$' ? ` <span class="whitespace-nowrap">· Tasa: ${_tasaTxt(x.t)}</span>` : ''}</p>
                 <p class="text-xs font-bold text-gray-800 leading-tight">${igual ? uno({ bs: h.items.reduce((t, y) => t + y.bs, 0) }, 0) : h.items.map(uno).join(' + ')}</p>
                 ${h.modo === 'suma' ? `<p class="${g}">${h.items.length} pagos: ${h.items.map(uno).join(' + ')}</p>` : ''}${fechas.length ? `<p class="${h.items.some(y => Math.abs(_difDias(y.iso, fecha)) > 3) ? am : g}">En el banco: ${fechas.map(_f).join(', ')}</p>` : ''}
@@ -1517,8 +1517,10 @@
         }));
         const huerfanos = [], enBanco = new Set(), mapa = new Map();     // mapa: movimiento → { modo, items }
         _todosMovs().forEach(m => {
-            if (!m.conc || m.est !== 'ok') return;
+            if (!m.conc) return;
             const x = porClave.get(m.conc);
+            if (x && m.ref) x[m.est === 'ok' ? 'refMov' : 'refAnul'] = m.ref;     // referencia escrita al aplicarla
+            if (m.est !== 'ok') return;
             if (!x) { if (filas.length) huerfanos.push(m); return; }
             x.aplicado = r2(x.aplicado + (m.concU || -m.monto)); x.movs.push(m); mapa.set(m.id, { modo: 'exacto', items: [x] });
             x.est = x.u - x.aplicado > 0.02 ? 'parcial' : 'aplicada';
@@ -1565,6 +1567,9 @@
     // Lo que pide acción: las no reportadas sin dueño y las que ya traen nombre pero no están en ninguna cuenta
     const _porAplicar = (x) => (x.est === 'libre' || x.est === 'parcial') && x.u > 0.02 && (x.noRep || x.est === 'parcial' || (_est && x.iso > _masDias(_est.fechaBase, -4)));
 
+    // Referencia de una transferencia: la guardada con ella o la que se escribió al aplicarla
+    const _refConc = (x) => x.ref || _refDeNota(x.n) || x.refMov || '';
+
     // Clientes a los que puede pertenecer una transferencia
     function _sugerencias(x) {
         const l = new Map(), poner = (c, p, por) => { if (!l.has(c.k) || l.get(c.k).p < p) l.set(c.k, { c, p, por }); };
@@ -1589,7 +1594,7 @@
     function _libro() {
         const z = _cruzarConc(), l = [];
         z.filas.forEach(x => {
-            const base = { x, iso: x.iso, banco: x.b, bs: x.bs, tasa: x.t, usd: x.u, moneda: _medioConc(x).moneda, ref: x.ref || _refDeNota(x.n), nota: x.manual ? x.nota : (x.n || ''), por: x.por || '', ms: x.ms || 0, noRep: x.noRep, cliente: x.noRep ? '' : x.c, estado: x.noRep ? 'No reportada' : 'Con nombre, sin montar al cliente' };
+            const base = { x, iso: x.iso, banco: x.b, bs: x.bs, tasa: x.t, usd: x.u, moneda: _medioConc(x).moneda, ref: _refConc(x), nota: x.manual ? x.nota : (x.n || ''), por: x.por || '', ms: x.ms || 0, noRep: x.noRep, cliente: x.noRep ? '' : x.c, estado: x.noRep ? 'No reportada' : 'Con nombre, sin montar al cliente' };
             if (x.movs.length) {
                 let bs = x.bs, u = x.u;            // repartida entre varios: una línea por cada uno
                 x.movs.forEach(m => {
@@ -1757,9 +1762,10 @@
         const fila = (y, por) => `<button data-a="concCliente" data-k="${_esc(y.k)}" class="w-full flex justify-between gap-2 text-left border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"><span class="min-w-0"><span class="block truncate font-semibold">${_esc(y.nombre)}</span><span class="block text-[11px] text-gray-500">${por}</span></span><b class="shrink-0 ${_color(y.saldo)}">${_usd(y.saldo)}</b></button>`;
         const sug = c ? [] : _sugerencias(x);
         _panel('Aplicar transferencia', x.noRep ? 'No reportada' : x.c, `
-            <div class="mb-3">${dato('Fecha', _f(x.iso))}${dato('Banco', _esc(x.b))}${dato('Monto', m.moneda === '$' ? _usd(x.bs) : `${m.moneda} ${_bs(x.bs)}`)}${m.moneda === '$' ? '' : dato('Tasa', _tasaTxt(x.t))}${dato('En dólares', _usd(x.u))}${x.aplicado ? dato('Por aplicar', _usd(_resta(x))) : ''}${dato('Nota', _esc(x.n || ''))}</div>
+            <div class="mb-3">${dato('Fecha', _f(x.iso))}${dato('Banco', _esc(x.b))}${dato('Monto', m.moneda === '$' ? _usd(x.bs) : `${m.moneda} ${_bs(x.bs)}`)}${m.moneda === '$' ? '' : dato('Tasa', _tasaTxt(x.t))}${dato('En dólares', _usd(x.u))}${dato('Referencia', _esc(_refConc(x)))}${x.aplicado ? dato('Por aplicar', _usd(_resta(x))) : ''}${dato('Nota', _esc(x.n && x.n !== _refConc(x) ? x.n : ''))}</div>
             ${x.est === 'posible' ? `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2.5 mb-3">Revise antes: <b>${_esc(x.con.nombre)}</b> ya tiene un abono del ${_f(x.con.fecha)} por este mismo monto. Puede ser esta misma transferencia.</p>` : ''}
             ${c ? `<div class="flex justify-between items-center gap-2 border border-blue-300 bg-blue-50 rounded-lg px-3 py-2"><div class="min-w-0"><p class="text-sm font-bold truncate">${_esc(c.nombre)}</p><p class="text-[11px] text-gray-600">Debe <b>${_usd(c.saldo)}</b></p></div><button data-a="concCliente" data-k="" class="text-xs font-bold text-[#16305C] underline shrink-0">Cambiar</button></div>
+                ${m.tipo === 'T' && !_refConc(x) ? `<div class="mt-3">${_campo('caConcRef', 'Número de referencia', `inputmode="numeric" autocomplete="off" placeholder="Completo o los últimos 4 números" value="${_esc(_concSel.ref === undefined ? (x.refAnul || '') : _concSel.ref)}"`)}</div>` : ''}
                 <div class="grid grid-cols-2 gap-2 mt-3">${_campo('caConcMonto', 'Monto a aplicar ($)', `inputmode="decimal" autocomplete="off" value="${String(_resta(x)).replace('.', ',')}"`)}${_campo('caConcNota', 'Nota (opcional)', 'maxlength="200" autocomplete="off"')}</div>
                 <div id="caConcCalculo" class="mt-3"></div>
                 <div class="mt-3">${_btn('concGuardar', 'Aplicar al cliente', {}, 'w-full bg-[#16305C] text-white !py-3 !text-sm')}</div>`
@@ -1770,7 +1776,7 @@
     function _datosConc() {
         const x = _cruzarConc().porClave.get(_concSel.key), c = _cuentas.get(_concSel.k), usd = r2(_num(_val('caConcMonto'))), m = _medioConc(x);
         const todo = Math.abs(usd - x.u) <= 0.005;
-        return { x, c, usd, p: { k: c.k, tipo: m.tipo, usd, moneda: m.moneda, orig: todo ? x.bs : r2(x.bs * usd / x.u), fecha: x.iso, ref: x.ref || _refDeNota(x.n), conc: x.key } };
+        return { x, c, usd, p: { k: c.k, tipo: m.tipo, usd, moneda: m.moneda, orig: todo ? x.bs : r2(x.bs * usd / x.u), fecha: x.iso, ref: _refConc(x) || _val('caConcRef'), conc: x.key } };
     }
     function _calcularConc() {
         const d = document.getElementById('caConcCalculo'); if (!d) return;
@@ -1780,10 +1786,16 @@
         const q = r2(c.saldo - usd);
         d.innerHTML = `<p class="text-xs text-gray-600 bg-gray-50 rounded-lg p-2.5">Deuda: ${_usd(c.saldo)} → <b class="${_color(q)}">${_usd(q)}</b>${q < -0.009 ? ' (saldo a favor)' : ''}</p>${_avisosHTML(_revisarPago(p))}`;
     }
-    async function _guardarConcAplicada() {
+    async function _guardarConcAplicada(sinRef) {
         const { x, c, usd } = _datosConc();
         if (!(usd > 0) || usd > _resta(x) + 0.005) { _showModal('Monto no válido', `Indique un monto entre $0.01 y ${_usd(_resta(x))}.`); return; }
         if (!_exigeRed()) return;
+        // Sin referencia guardada se pide aquí; si de verdad no se tiene, hay que confirmarlo
+        const pide = document.getElementById('caConcRef');
+        if (pide && !sinRef) {
+            if (!pide.value.trim()) { _showModal('Falta la referencia', 'Escriba el número de referencia de la transferencia. Si no lo tiene, puede aplicarla sin referencia.', () => setTimeout(() => _guardarConcAplicada(true).catch(e => { console.error('CXC Automático:', e); _showModal('Error', 'No se pudo guardar. Intente de nuevo.'); }), 50), 'Aplicar sin referencia'); return; }
+            if (_digitos(pide.value).length < 4) { _showModal('Referencia incompleta', 'Escriba al menos los últimos 4 números de la referencia.'); return; }
+        }
         const key = x.key, nota = _val('caConcNota');
         await _cargarDias();                       // por si otro administrador la aplicó mientras tanto
         const y = _cruzarConc().porClave.get(key);
@@ -2444,6 +2456,7 @@
         else if (['caPagoMonto', 'caPagoTasa', 'caPagoEquiv', 'caPagoRef'].includes(id)) { clearTimeout(_espera); _espera = setTimeout(_calcularPago, 200); }
         else if (['caNrMonto', 'caNrTasa', 'caNrRef'].includes(id)) { clearTimeout(_espera); _espera = setTimeout(_calcularNR, 200); }
         else if (id === 'caConcMonto') _calcularConc();
+        else if (id === 'caConcRef') { _concSel.ref = v; clearTimeout(_espera); _espera = setTimeout(_calcularConc, 200); }
         else if (id === 'caConcCliente') document.getElementById('caConcOpc').innerHTML = _opciones(v, 'concCliente');
         else if (id === 'caConcBuscar') { _concBusca = v; clearTimeout(_espera); _espera = setTimeout(() => { const l = document.getElementById('caConcLista'); if (l) l.innerHTML = _filasConc(); }, 200); }
         else if (id === 'caElegir') document.getElementById('caElegirLista').innerHTML = _opciones(v, 'vincular', `data-dia="${_esc(e.target.dataset.dia)}" data-id="${_esc(e.target.dataset.id)}"`);
