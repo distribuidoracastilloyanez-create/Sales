@@ -218,6 +218,7 @@
     <script src="AC.js" defer></script>
     <script src="seguimiento.js" defer></script>
     <script src="gestion-cxc.js" defer></script>
+    <script src="cxc-auto.js" defer></script>
     <script src="credito.js" defer></script>
     <script src="notas.js" defer></script>
     <script src="adc.js" defer></script>
@@ -677,6 +678,7 @@
                             ${isAdmin ? `<button id="acuerdoComercialBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#8A5A1E">Acuerdo Comercial</button>` : ''}
                             ${isAdmin ? `<button id="seguimientoProductoBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#1D5F59">Seguimiento de Producto</button>` : ''}
                             ${isAdmin ? `<button id="gestionCxcBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#9F1D2B">Gestión CXC</button>` : ''}
+                            ${isAdmin ? `<button id="cxcAutoBtn" class="w-full ${bpad} btn-menu text-white rounded-lg shadow-md font-bold transition" style="background:#16305C">CXC Automático (prueba)</button>` : ''}
                         </div>
                         <div class="mt-5 pt-3 border-t border-gray-200 flex items-center justify-center gap-3">
                              <span id="offline-toggle-text" class="text-xs font-medium text-gray-600">Online (Manual)</span>
@@ -719,6 +721,7 @@
             document.getElementById('seguimientoProductoBtn')?.addEventListener('click', () => safeNav(window.showSeguimientoProducto, 'Seguimiento de Producto'));
             document.getElementById('notasBtn')?.addEventListener('click',          () => safeNav(window.showNotas,               'Notas'));
             document.getElementById('gestionCxcBtn')?.addEventListener('click',     () => safeNav(window.showGestionCXC,          'Gestión CXC'));
+            document.getElementById('cxcAutoBtn')?.addEventListener('click',        () => safeNav(window.showCxcAuto,             'CXC Automático'));
 
             // Navegación entre sistemas (solo admin): Venta Tradicional / Pre-Venta
             document.getElementById('preventaMenuBtn')?.addEventListener('click', () => {
@@ -897,6 +900,7 @@
                     if (window.initAC)            window.initAC(deps);            else console.warn("Módulo Acuerdo Comercial no encontrado");
                     if (window.initSeguimiento)   window.initSeguimiento(deps);   else console.warn("Módulo Seguimiento de Producto no encontrado");
                     if (window.initGestionCXC)    window.initGestionCXC(deps);    else console.warn("Módulo Gestión CXC no encontrado");
+                    if (window.initCxcAuto)       window.initCxcAuto(deps);       else console.warn("Módulo CXC Automático no encontrado");
                     if (window.initCredito)       window.initCredito(deps);       else console.warn("Módulo Crédito no encontrado");
                     if (window.initNotas)         window.initNotas(deps);         else console.warn("Módulo Notas no encontrado");
                     if (window.initADC)           window.initADC(deps);           else console.warn("Módulo Gestión de ADC no encontrado");
