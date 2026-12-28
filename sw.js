@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v235'; // v235: CXC: fecha y hora de la última carga del CXC y de la conciliación bancaria; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v236'; // v236: CXC Automático (módulo de prueba, solo administradores); incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
@@ -25,6 +25,7 @@ const urlsToCache = [
     './AC.js',
   './seguimiento.js',
   './gestion-cxc.js',
+  './cxc-auto.js',
   './credito.js',
   './notas.js',
   './adc.js',
