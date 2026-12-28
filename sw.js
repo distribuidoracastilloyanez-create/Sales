@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v238'; // v238: CXC Automático: dos secciones (Control de Cuentas y Conciliación Bancaria), no reportadas y Excel por período; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v239'; // v239: CXC Automático: el estado de cuenta muestra los datos del banco de cada pago según la conciliación; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
