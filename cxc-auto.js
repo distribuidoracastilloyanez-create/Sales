@@ -854,7 +854,7 @@
         });
         return m;
     }
-    function _recalcular() { _cuentas = _calcular(); _cruceConc = null; }
+    function _recalcular() { _cuentas = _calcular(); _cruceConc = _cruceVer = null; }
 
     // Guarda datos en el documento de un día sin tocar lo demás y actualiza la copia local
     async function _guardarEnDia(dia, cambios) {
@@ -1108,6 +1108,7 @@
         try {
             if (_vigilando) await _vigilando;
             if (_procesando) await _procesando;
+            _concTodo = false;
             await _cargarTodo();
             await _procesarCortes();
         } catch (e) {
@@ -1301,16 +1302,49 @@
                 <span class="font-bold text-sm shrink-0 ${_color(c.saldo)}">${_usd(c.saldo)}</span></button>`).join('') + (l.length > 80 ? '<p class="text-center text-xs text-gray-500 py-2">Hay más: use el buscador.</p>' : '');
     }
 
-    function _filaMov(m, conCliente) {
+    function _filaMov(m, conCliente, banco) {
         const an = m.est === 'anulado', rv = m.est === 'revisar', v = _vacTxt(m.vac);
         const det = [m.vend, m.medio && MEDIOS[m.medio] ? MEDIOS[m.medio].txt : '', m.banco, m.ref ? 'Ref. ' + m.ref : '', m.moneda && m.moneda !== '$' ? `${m.moneda} ${_bs(m.montoOrig)}${m.equiv ? ' recibidos (equivalente)' : ` a ${_tasaTxt(m.tasa)}`}` : (m.equiv ? `Recibido ${_usd(m.montoOrig)} (equivalente)` : ''), m.conc ? 'En la conciliación' : '', m.ret ? `Retención ${_usd(m.ret)}` : '', v ? `Vacíos ${v}` : '', m.nota].filter(Boolean).map(_esc).join(' · ');
         return `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-100 ${an ? 'opacity-50' : ''}">
-            <div class="min-w-0"><p class="text-xs font-semibold text-gray-800 ${an ? 'line-through' : ''}">${conCliente ? _esc(m.cliente) + ' · ' : ''}${_f(m.fecha)} · ${NOMBRE_TIPO[m.tipo] || m.tipo}${rv ? ' <span class="text-amber-700">(por confirmar, no suma)</span>' : ''}</p><p class="text-[11px] text-gray-500">${det}</p>${m.avisos ? '<p class="text-[10px] text-amber-700 font-bold">Se guardó con aviso de seguridad</p>' : ''}${an ? `<p class="text-[10px] text-red-600">Anulado por ${_esc(m.anulPor || '')}${m.motivo ? ': ' + _esc(m.motivo) : ''}</p>` : ''}</div>
+            <div class="min-w-0"><p class="text-xs font-semibold text-gray-800 ${an ? 'line-through' : ''}">${conCliente ? _esc(m.cliente) + ' · ' : ''}${_f(m.fecha)} · ${NOMBRE_TIPO[m.tipo] || m.tipo}${rv ? ' <span class="text-amber-700">(por confirmar, no suma)</span>' : ''}</p><p class="text-[11px] text-gray-500">${det}</p>${banco ? `<div class="mt-0.5">${banco}</div>` : ''}${m.avisos ? '<p class="text-[10px] text-amber-700 font-bold">Se guardó con aviso de seguridad</p>' : ''}${an ? `<p class="text-[10px] text-red-600">Anulado por ${_esc(m.anulPor || '')}${m.motivo ? ': ' + _esc(m.motivo) : ''}</p>` : ''}</div>
             <div class="text-right shrink-0"><p class="text-sm font-bold ${an ? 'line-through text-gray-400' : _color(m.monto)}">${_usd(m.monto)}</p>
             <div class="flex gap-2 justify-end">${m.org === 'cierre' ? `<button data-a="verVenta" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold text-[#16305C] underline">Ver venta</button>` : ''}<button data-a="${an ? 'restaurar' : 'anular'}" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold ${an ? 'text-[#16305C]' : 'text-red-600'} underline">${an ? 'Restaurar' : 'Anular'}</button></div></div></div>`;
     }
 
-    function _panelCuenta(k) {
+    // Datos del banco de un pago, como en el CXC actual: banco, tasa, bolívares exactos y si
+    // en el banco salió con otra fecha o monto. t = fila del CXC cargado, o m = pago de aquí.
+    function _bancoHTML(tipo, fecha, monto, llave, deAqui) {
+        if (tipo !== 'T' && tipo !== 'E') return '';
+        const g = 'text-[10px] text-gray-500 leading-tight', am = 'text-[10px] text-amber-700 leading-tight';
+        if (!_concTodo) return _concError ? '' : `<p class="${g} italic">Buscando en la conciliación...</p>`;
+        const z = _cruceTodo(), h = z.mapa.get(llave);
+        if (h) {
+            const x = h.items[0], meds = h.items.map(_medioConc), b = _norm(x.b).toUpperCase(), esBanco = meds[0].tipo === 'T' && (x.manual || _BANCOS_BS.has(b) || /^BANCO/.test(b)), bancos = [...new Set(h.items.map(y => y.b).filter(Boolean))].join(' / ');
+            const uno = (y, i) => meds[i].moneda === '$' ? _usd(y.bs) : (meds[i].moneda === 'Bs' ? `Bs. ${_bs(y.bs)}` : _bs(y.bs)), igual = meds.every(y => y.moneda === meds[0].moneda);
+            const refs = [...new Set(h.items.map(y => y.ref || _refDeNota(y.n)).filter(Boolean))].join(', '), fechas = [...new Set(h.items.map(y => y.iso))].filter(f => f !== fecha);
+            return `<p class="${g}"><b class="text-emerald-700">✓ ${meds[0].tipo === 'E' ? 'Efectivo' : (esBanco ? 'Transferencia · ' : '') + _esc(bancos)}</b>${h.items.length === 1 && meds[0].moneda !== '$' ? ` <span class="whitespace-nowrap">· Tasa: ${_tasaTxt(x.t)}</span>` : ''}</p>
+                <p class="text-xs font-bold text-gray-800 leading-tight">${igual ? uno({ bs: h.items.reduce((t, y) => t + y.bs, 0) }, 0) : h.items.map(uno).join(' + ')}</p>
+                ${h.modo === 'suma' ? `<p class="${g}">${h.items.length} pagos: ${h.items.map(uno).join(' + ')}</p>` : ''}${fechas.length ? `<p class="${h.items.some(y => Math.abs(_difDias(y.iso, fecha)) > 3) ? am : g}">En el banco: ${fechas.map(_f).join(', ')}</p>` : ''}
+                ${h.modo === 'centavos' ? `<p class="${am}">En el banco: ${_usd(x.u)} (CXC ${_usd(Math.abs(monto))})</p>` : ''}${h.modo === 'sin_nombre' ? `<p class="${g}">En el banco: "${_esc(x.noRep ? 'NO REPORTADA' : x.c)}"</p>` : ''}${refs ? `<p class="${g}">Ref. ${_esc(refs)}</p>` : ''}`;
+        }
+        const cubierto = tipo === 'T' && (_concMeses[fecha.slice(0, 7)] || _concExtra[fecha.slice(0, 7)]), falta = !cubierto ? '' : (fecha > z.hasta ? `la conciliación llega hasta el ${_f(z.hasta)}` : 'no está en la conciliación');
+        if (deAqui) return falta ? `<p class="${fecha > z.hasta ? g : am}">${falta.replace(/^./, y => y.toUpperCase())}</p>` : '';
+        const tasa = _tasaConc[+fecha.slice(8) + '/' + +fecha.slice(5, 7) + '/' + fecha.slice(0, 4)] || _tasas[fecha];
+        return tasa ? `<p class="${g}">Tasa: ${_tasaTxt(tasa)} · referencial${falta ? ` · ${falta}` : ''}</p><p class="text-xs font-bold text-gray-500 leading-tight">≈ Bs. ${_bs(Math.abs(monto) * tasa)}</p>` : `<p class="${g} italic">${falta || (tasa === 0 ? 'Sin tasa registrada' : '')}</p>`;
+    }
+    let _concError = false;
+    // La conciliación y las tasas se leen con la cuenta ya abierta; al llegar se completa
+    async function _completarCuenta(k, viejos) {
+        const sigue = () => document.getElementById('caPanel')?.dataset.cuenta === k, repinta = () => { if (!sigue()) return; const y = document.getElementById('caPanelCuerpo').scrollTop; _panelCuenta(k, true); document.getElementById('caPanelCuerpo').scrollTop = y; };
+        if (!_concTodo) {
+            try { await _cargarConcTodo(); _concError = false; } catch (e) { console.warn('CXC Automático: no se pudo leer la conciliación.', e); _concError = true; }
+            repinta();
+        }
+        const faltan = [...new Set(viejos.filter(t => t.t === 'T' || t.t === 'E').map(t => t.d))].filter(d => d && _tasas[d] === undefined && !_tasaConc[+d.slice(8) + '/' + +d.slice(5, 7) + '/' + d.slice(0, 4)]);
+        if (faltan.length && sigue()) { await Promise.all(faltan.map(_tasaDe)); repinta(); }
+    }
+
+    function _panelCuenta(k, completa) {
         const c = _cuentas.get(k); if (!c) return;
         const nuevos = _todosMovs().filter(m => m.clave === k).reverse(), viejos = c.base ? [...c.base.x].reverse() : [];
         _panel(c.nombre, c.persona, `
@@ -1321,15 +1355,19 @@
             </div>
             <div class="flex flex-wrap gap-2 mb-3">${_btn('pagarA', 'Montar pago', { k })}${_btn('otroMov', 'Otro movimiento', { k }, BL)}${_btn('nuevaNota', 'Nota', { dia: _diaDeTrabajo(Date.now()), k }, BL)}</div>
             ${_tit('Desde que empezó la prueba')}
-            <div class="mb-3">${nuevos.map(m => _filaMov(m)).join('') || '<p class="text-xs text-gray-500 py-2">Sin movimientos.</p>'}</div>
+            <div class="mb-3">${nuevos.map(m => _filaMov(m, false, m.org === 'pago' && m.est === 'ok' ? _bancoHTML(m.tipo, m.fecha, m.monto, m.id, true) : '')).join('') || '<p class="text-xs text-gray-500 py-2">Sin movimientos.</p>'}</div>
             ${c.base ? `${_tit('Del CXC cargado', `Saldo con el que empezó: ${_usd(c.base.a)}`)}
-            <div>${viejos.slice(0, 40).map(t => `<div class="flex justify-between text-xs py-1 border-b border-gray-100"><span>${_f(t.d)} · ${NOMBRE_TIPO[t.t] || _esc(t.t)}${t.v ? ` <span class="text-gray-400">vacíos ${_vacTxt(t.v)}</span>` : ''}${t.r && t.t !== 'R' ? ` <span class="text-gray-400">ret. ${_usd(t.r)}</span>` : ''}</span><b class="${_color(t.a)}">${_usd(t.a)}</b></div>`).join('')}${viejos.length > 40 ? `<p class="text-[11px] text-gray-500 py-1">Se muestran los últimos 40 de ${viejos.length}.</p>` : ''}</div>` : ''}`);
+            <div>${viejos.slice(0, 40).map(t => `<div class="flex justify-between gap-3 text-xs py-1 border-b border-gray-100"><span>${_f(t.d)} · ${NOMBRE_TIPO[t.t] || _esc(t.t)}${t.v ? ` <span class="text-gray-400">vacíos ${_vacTxt(t.v)}</span>` : ''}${t.r && t.t !== 'R' ? ` <span class="text-gray-400">ret. ${_usd(t.r)}</span>` : ''}</span><div class="text-right shrink-0 max-w-[62%]"><b class="${_color(t.a)}">${_usd(t.a)}</b>${_bancoHTML(t.t, t.d, t.a, t)}</div></div>`).join('')}${viejos.length > 40 ? `<p class="text-[11px] text-gray-500 py-1">Se muestran los últimos 40 de ${viejos.length}.</p>` : ''}</div>` : ''}`);
+        document.getElementById('caPanel').dataset.cuenta = k;
+        if (!completa) _completarCuenta(k, viejos.slice(0, 40));
     }
 
     let _concMeses = {};           // '2026-12' → filas del mes
     let _concInfo = {};            // índice de meses cargados
     let _concLista = false;        // ya se leyó en esta sesión
     let _cruceConc = null;         // resultado del cruce (se rehace si cambian cuentas o conciliación)
+    let _cruceVer = null;          // igual, sumando los meses que solo están en el CXC actual
+    let _concExtra = {}, _concExtraMs = {}, _concTodo = false;
     let _nrMeses = {}, _nrInfo = {};       // no reportadas montadas a mano: '2026-12' → { id: {...} }
     let _concFiltro = 'todas', _concBusca = '', _concSel = null;
     const _MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -1352,7 +1390,7 @@
             ...Object.keys(idx).filter(m => !(_concMeses[m] && _concInfo[m] && _concInfo[m].ms === idx[m].ms)).map(async m => { const d = await bajar(`conc_${m}`); _concMeses[m] = d.exists() ? JSON.parse(d.data().json) : []; cambio = true; }),
             ...Object.keys(nr).filter(m => !(_nrMeses[m] && _nrInfo[m] === nr[m])).map(async m => { const d = await bajar(`nr_${m}`); _nrMeses[m] = d.exists() ? (d.data().filas || {}) : {}; cambio = true; })
         ]);
-        _concInfo = idx; _nrInfo = nr; _concLista = true; if (cambio) _cruceConc = null;
+        _concInfo = idx; _nrInfo = nr; _concLista = true; if (cambio) _cruceConc = _cruceVer = null;
         return cambio;
     }
 
@@ -1370,7 +1408,7 @@
             indice[mes] = { ms, n: rows.length, archivo, por };
         }
         await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_config`, 'conciliacion'), { meses: indice }, { merge: true });
-        _concInfo = { ..._concInfo, ...indice }; _concLista = true; _cruceConc = null;
+        _concInfo = { ..._concInfo, ...indice }; _concLista = true; _concTodo = false; _cruceConc = _cruceVer = null;
         const ultimo = Object.keys(porMes).sort().pop(); if (ultimo) _fijarPeriodo('mes', `${ultimo}-01`);
     }
 
@@ -1404,6 +1442,30 @@
         else await guardar();
     }
 
+    // Un mes de la conciliación del módulo CXC, con sus notas (solo lectura)
+    async function _mesDelCxc(m) {
+        const [d, n] = await Promise.all([_getDoc(_doc(_db, `${RUTA()}/cxc`, `conciliacion_${m}`)), _getDoc(_doc(_db, `${RUTA()}/conciliacion_notas`, m)).catch(() => null)]);
+        const notas = n && n.exists() ? (n.data().notas || {}) : {};
+        return d.exists() ? (d.data().rows || []).map((r, i) => notas[i] ? { ...r, n: notas[i] } : r) : [];
+    }
+    // Para el estado de cuenta: la conciliación de este módulo y, donde falte o esté más
+    // vieja, la del CXC actual. Se queda en memoria: no se copia ni cambia nada.
+    let _leyendoTodo = null;
+    function _cargarConcTodo() {
+        if (_concTodo) return Promise.resolve();
+        if (!_leyendoTodo) _leyendoTodo = (async () => {
+            await _cargarConc();
+            const s = await _getDoc(_doc(_db, `${RUTA()}/cxc`, 'conciliacion_indice')), idx = s.exists() ? (s.data().meses || {}) : {}, extra = {}, marcas = {};
+            await Promise.all(Object.keys(idx).map(async m => {
+                const ms = _ms(idx[m].updatedAt); if (_concInfo[m] && _concInfo[m].ms >= ms) return;
+                extra[m] = _concExtraMs[m] === ms ? _concExtra[m] : await _mesDelCxc(m); marcas[m] = ms;
+            }));
+            _concExtra = extra; _concExtraMs = marcas; _concTodo = true; _cruceVer = null;
+        })().finally(() => { _leyendoTodo = null; });
+        return _leyendoTodo;
+    }
+    const _cruceTodo = () => !Object.keys(_concExtra).length ? _cruzarConc() : (_cruceVer = _cruceVer || _hacerCruce({ ..._concMeses, ..._concExtra }));
+
     // Trae la que ya se cargó en el módulo CXC (solo la lee), para no subirla dos veces
     async function _traerConc() {
         if (!_exigeRed()) return;
@@ -1413,11 +1475,7 @@
         const meses = Object.keys(idx).filter(m => !_concInfo[m] || _ms(idx[m].updatedAt) > _concInfo[m].ms);
         if (!meses.length) { _showModal('Sin cambios', Object.keys(idx).length ? 'La conciliación de este módulo ya está igual o más nueva que la del CXC actual.' : 'El módulo CXC no tiene ninguna conciliación cargada.'); return; }
         const porMes = {};
-        await Promise.all(meses.map(async m => {
-            const [d, n] = await Promise.all([_getDoc(_doc(_db, `${RUTA()}/cxc`, `conciliacion_${m}`)), _getDoc(_doc(_db, `${RUTA()}/conciliacion_notas`, m))]);
-            const notas = n.exists() ? (n.data().notas || {}) : {}, rows = d.exists() ? (d.data().rows || []).map((r, i) => notas[i] ? { ...r, n: notas[i] } : r) : [];
-            if (rows.length) porMes[m] = { rows, archivo: idx[m].archivo || 'CXC actual' };
-        }));
+        await Promise.all(meses.map(async m => { const rows = await _mesDelCxc(m); if (rows.length) porMes[m] = { rows, archivo: idx[m].archivo || 'CXC actual' }; }));
         await _guardarConc(porMes, _yo());
         _pintar();
         _showModal('Listo', `Se copió la conciliación de ${Object.keys(porMes).sort().map(_nomMes).join(', ')}. La del CXC actual no se modificó.`);
@@ -1433,13 +1491,13 @@
 
     // Compara la conciliación con las cuentas de la prueba (mismos criterios que cxc.js)
     // para saber cuáles transferencias ya están y cuáles faltan por aplicar.
-    function _cruzarConc() {
-        if (_cruceConc) return _cruceConc;
+    const _cruzarConc = () => (_cruceConc = _cruceConc || _hacerCruce(_concMeses));
+    function _hacerCruce(meses) {
         const nDia = (iso) => Math.round(Date.parse(iso + 'T12:00:00Z') / 86400000);
-        const filas = [], porClave = new Map(); _tasaConc = {};
-        Object.keys(_concMeses).sort().forEach(mes => {
+        const filas = [], porClave = new Map();
+        Object.keys(meses).sort().forEach(mes => {
             const veces = {};
-            _concMeses[mes].forEach(r => {
+            meses[mes].forEach(r => {
                 const iso = _isoDeTexto(r.f); if (!iso) return;
                 const k0 = `${r.f}|${r.b}|${Number(r.bs).toFixed(2)}`, n = veces[k0] = (veces[k0] || 0) + 1;
                 const x = { ...r, key: `${k0}|${n}`, mes, iso, dia: nDia(iso), cent: Math.round(r.u * 100), noRep: _noRep(r), aplicado: 0, movs: [], est: 'libre' };
@@ -1457,12 +1515,12 @@
             const x = { f: _f(r.iso), c: '', b: r.b, bs: r.bs, t: r.t, u: r2(r.bs / r.t), n: [r.ref, r.nota].filter(Boolean).join(' · '), manual: id, ref: r.ref, nota: r.nota, por: r.por, ms: r.ms, key: `nr|${id}`, mes: r.iso.slice(0, 7), iso: r.iso, dia: nDia(r.iso), noRep: true, aplicado: 0, movs: [], est: 'libre' };
             x.cent = Math.round(x.u * 100); filas.push(x); porClave.set(x.key, x);
         }));
-        const huerfanos = [], enBanco = new Set();
+        const huerfanos = [], enBanco = new Set(), mapa = new Map();     // mapa: movimiento → { modo, items }
         _todosMovs().forEach(m => {
             if (!m.conc || m.est !== 'ok') return;
             const x = porClave.get(m.conc);
             if (!x) { if (filas.length) huerfanos.push(m); return; }
-            x.aplicado = r2(x.aplicado + (m.concU || -m.monto)); x.movs.push(m);
+            x.aplicado = r2(x.aplicado + (m.concU || -m.monto)); x.movs.push(m); mapa.set(m.id, { modo: 'exacto', items: [x] });
             x.est = x.u - x.aplicado > 0.02 ? 'parcial' : 'aplicada';
         });
         const libres = new Set(filas.filter(x => x.est === 'libre')), maxDia = filas.reduce((m, x) => Math.max(m, x.dia), 0);
@@ -1473,22 +1531,22 @@
         let pend = [];
         _cuentas.forEach(c => {
             let pal = null;
-            const ver = (t, d, a, mov) => {
-                if ((t !== 'T' && t !== 'E') || !d || !a || !(_concMeses[d.slice(0, 7)] || _nrMeses[d.slice(0, 7)])) return;
+            const ver = (t, d, a, mov, tx) => {
+                if ((t !== 'T' && t !== 'E') || !d || !a || !(meses[d.slice(0, 7)] || _nrMeses[d.slice(0, 7)])) return;
                 const dia = nDia(d); if (dia > maxDia) return;
                 pal = pal || [_palabrasNombre(c.nombre), _palabrasNombre(c.persona)];
-                pend.push({ c, d, dia, u: Math.abs(a), pal, mov });
+                pend.push({ c, d, dia, u: Math.abs(a), pal, mov, tx });
             };
-            if (c.base) c.base.x.forEach(t => ver(t.t, t.d, t.a));
+            if (c.base) c.base.x.forEach(t => ver(t.t, t.d, t.a, null, t));
             c.movs.forEach(m => { if (!m.conc) ver(m.tipo, m.fecha, m.monto, m); });
         });
         const nombre = (x, f) => !x.noRep && _similitudNombre(x.c, f.pal) >= 0.5;
         const cerca = (f) => (a, b) => Math.abs(a.dia - f.dia) - Math.abs(b.dia - f.dia);
-        const paso = (fn, est) => { pend = pend.filter(f => { const l = fn(f); if (!l || !l.length) return true; if (f.mov && !est) enBanco.add(f.mov.id); l.forEach(x => { libres.delete(x); x.est = est || 'cuadra'; x.conMov = f.mov; x.con = { k: f.c.k, nombre: f.c.nombre, fecha: f.d }; }); return false; }); };
+        const paso = (fn, est, modo) => { pend = pend.filter(f => { const l = fn(f); if (!l || !l.length) return true; mapa.set(f.tx || f.mov.id, { modo: modo || 'exacto', items: l }); if (f.mov && !est) enBanco.add(f.mov.id); l.forEach(x => { libres.delete(x); x.est = est || 'cuadra'; x.conMov = f.mov; x.con = { k: f.c.k, nombre: f.c.nombre, fecha: f.d }; }); return false; }); };
         // Lo montado aquí trae los bolívares exactos: con eso basta, aunque el nombre no coincida
         paso(f => f.mov && f.mov.moneda !== '$' && f.mov.montoOrig ? deDias(f.dia, 3).filter(x => Math.abs(x.bs - f.mov.montoOrig) < 0.01).sort(cerca(f)).slice(0, 1) : null);
         paso(f => deMonto(f.u, 1).filter(x => x.dia === f.dia && nombre(x, f)).slice(0, 1));
-        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 3 && nombre(x, f)).sort(cerca(f)).slice(0, 1));
+        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 3 && nombre(x, f)).sort(cerca(f)).slice(0, 1), '', 'fecha');
         paso(f => {          // varias transferencias que suman un solo abono
             const c = deDias(f.dia, 3).filter(x => nombre(x, f)).sort(cerca(f)).slice(0, 10); let mejor = null;
             for (let m = 1; m < (1 << c.length); m++) {
@@ -1496,13 +1554,12 @@
                 if (Math.abs(s.reduce((t, x) => t + x.u, 0) - f.u) <= 0.011 * s.length && (!mejor || s.length < mejor.length)) mejor = s;
             }
             return mejor;
-        });
+        }, '', 'suma');
         const rep = {}; pend.forEach(f => { const k = f.dia + '|' + Math.round(f.u * 100); rep[k] = (rep[k] || 0) + 1; });
-        paso(f => { const c = deMonto(f.u, 1).filter(x => x.dia === f.dia), k = Math.round(f.u * 100); return c.length === 1 && (rep[`${f.dia}|${k}`] || 0) + (rep[`${f.dia}|${k - 1}`] || 0) + (rep[`${f.dia}|${k + 1}`] || 0) === 1 ? c : null; }, 'posible');
-        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 10 && nombre(x, f)).sort(cerca(f)).slice(0, 1));
-        paso(f => deDias(f.dia, 1).filter(x => Math.abs(x.u - f.u) <= 0.05 && nombre(x, f)).slice(0, 1));
-        _cruceConc = { filas, porClave, huerfanos, enBanco, hasta: maxDia ? new Date(maxDia * 86400000).toISOString().slice(0, 10) : '' };
-        return _cruceConc;
+        paso(f => { const c = deMonto(f.u, 1).filter(x => x.dia === f.dia), k = Math.round(f.u * 100); return c.length === 1 && (rep[`${f.dia}|${k}`] || 0) + (rep[`${f.dia}|${k - 1}`] || 0) + (rep[`${f.dia}|${k + 1}`] || 0) === 1 ? c : null; }, 'posible', 'sin_nombre');
+        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 10 && nombre(x, f)).sort(cerca(f)).slice(0, 1), '', 'fecha');
+        paso(f => deDias(f.dia, 1).filter(x => Math.abs(x.u - f.u) <= 0.05 && nombre(x, f)).slice(0, 1), '', 'centavos');
+        return { mapa, filas, porClave, huerfanos, enBanco, hasta: maxDia ? new Date(maxDia * 86400000).toISOString().slice(0, 10) : '' };
     }
     const _resta = (x) => r2(x.u - x.aplicado);
     // Lo que pide acción: las no reportadas sin dueño y las que ya traen nombre pero no están en ninguna cuenta
@@ -1663,7 +1720,7 @@
         await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_config`, 'conciliacion'), { nr: { [mes]: ms } }, { merge: true });
         // No se anota la marca nueva como propia: la próxima lectura trae también lo de otros
         _nrMeses[mes] = { ...(_nrMeses[mes] || {}), [id]: { ...((_nrMeses[mes] || {})[id] || {}), ...limpio } };
-        _cruceConc = null;
+        _cruceConc = _cruceVer = null;
     }
     async function _guardarNR(id) {
         const d = _datosNR();
