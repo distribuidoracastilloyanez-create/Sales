@@ -12,19 +12,27 @@
 // clientes, tasas y el CXC cargado. Todo lo que escribe va en sus tres colecciones:
 //   artifacts/{PUBLIC_DATA_ID}/public/data/
 //     cxc_auto_config/estado        prueba en curso, vendedores excluidos, vínculos
+//     cxc_auto_config/conciliacion  índice de la conciliación bancaria subida aquí
 //     cxc_auto_base/{run}_{n}       CXC cargado al iniciar (por bloques, en JSON)
+//     cxc_auto_base/conc_{AAAA-MM}  conciliación bancaria de cada mes (archivo subido)
+//     cxc_auto_base/nr_{AAAA-MM}    transferencias no reportadas montadas a mano
+//
+// Al entrar hay dos opciones: CONTROL DE CUENTAS (saldos, pagos, cortes) y CONCILIACIÓN
+// BANCARIA (todas las transferencias: las montadas a clientes y las no reportadas).
 //     cxc_auto_dias/{run}_{fecha}   un documento por día: corte, movimientos, notas
 //
-// SOBRE LA HORA DEL CORTE: la app es una página web, sin un servidor que trabaje
-// de noche. El corte se arma la primera vez que un administrador abre el módulo
-// después de las 11:45 p. m., y el resultado es el mismo que si se hubiera hecho a
-// esa hora, porque depende de la hora en que se pasó cada cierre y no de cuándo se
-// abre la pantalla. Si pasan varios días sin abrirlo, se arman todos los pendientes.
+// SOBRE LA HORA DEL CORTE: la app es una página web, sin un servidor que trabaje de
+// noche. El corte lo hace solo el teléfono o la computadora de cualquier administrador
+// que tenga el programa abierto, en cualquier pantalla (_vigilarCorte); si nadie lo tiene
+// abierto a esa hora, se hace apenas un administrador entre. El resultado es el mismo que
+// a las 11:45 p. m., porque depende de la hora en que se pasó cada cierre. Un corte hecho
+// a mano solo adelanta los cierres recibidos: a las 11:45 p. m. el día se completa.
 // ═══════════════════════════════════════════════════════════════════════════
 (function () {
     'use strict';
 
     let _db, _userId, _appId, _mainContent, _showMainMenu, _showModal, _floatingControls;
+    let _vigia = null, _proxVigia = 0;
     let _collection, _doc, _getDoc, _getDocs, _setDoc, _query, _where, _runTransaction;
 
     window.initCxcAuto = function (deps) {
@@ -33,6 +41,8 @@
         _floatingControls = deps.floatingControls;
         _collection = deps.collection; _doc = deps.doc; _getDoc = deps.getDoc; _getDocs = deps.getDocs;
         _setDoc = deps.setDoc; _query = deps.query; _where = deps.where; _runTransaction = deps.runTransaction;
+        clearInterval(_vigia); _proxVigia = Date.now() + 15000;
+        _vigia = setInterval(_vigilarCorte, 30000);
     };
 
     // ═══════════════════════════ CONSTANTES Y UTILIDADES ═══════════════════════════
@@ -47,13 +57,13 @@
     const NOMBRE_TIPO = { F: 'Factura', T: 'Transferencia', E: 'Efectivo', C: 'Consignación', D: 'Devolución / descuento', R: 'Comprobante de retención', P: 'Prestado', V: 'Vacíos' };
     const MEDIOS = {
         transferencia: { txt: 'Transferencia / pago móvil', tipo: 'T', moneda: 'Bs' },
-        zelle: { txt: 'Zelle', tipo: 'T', moneda: '$' },
+        zelle: { txt: 'Zelle', tipo: 'T', moneda: '$', oculto: true },     // ya no se ofrece; queda para los pagos viejos
         efectivo_usd: { txt: 'Efectivo en dólares', tipo: 'E', moneda: '$' },
         efectivo_bs: { txt: 'Efectivo en bolívares', tipo: 'E', moneda: 'Bs' },
         efectivo_cop: { txt: 'Efectivo en pesos', tipo: 'E', moneda: 'COP' },
         retencion: { txt: 'Comprobante de retención', tipo: 'R', moneda: '$' }
     };
-    const BANCOS = ['Mercantil', 'Venezuela', 'Banesco', 'Provincial', 'BNC', 'Bicentenario', 'Tesoro', 'Exterior', 'Bancamiga', 'Sofitasa', 'Plaza', 'Caroní', 'Activo'];
+    const BANCOS = ['MERCANTIL', 'VENEZUELA', 'BANESCO', 'PROVINCIAL', 'BNC', 'BICENTENARIO', 'TESORO', 'EXTERIOR', 'BANCAMIGA', 'SOFITASA', 'PLAZA', 'CARONI', 'ACTIVO'];
     const TIPOS_NOTA = ['Cliente nuevo', 'Pago por confirmar', 'Diferencia o reclamo', 'Devolución', 'Vacíos', 'Consignación', 'Otro'];
 
     const _esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -201,7 +211,8 @@
             return isNaN(n) ? 0 : n;
         };
 
-        let fechaArchivo = null;
+        let fechaArchivo = null, colVend = null;
+        const vendedores = {};
         for (let p = 1; p <= pdf.numPages; p++) {
             if (alAvanzar && p % 20 === 0) alAvanzar(p, pdf.numPages);
             const filas = await _filasPaginaPdf(await pdf.getPage(p));
@@ -210,6 +221,17 @@
             if (!fechaArchivo) {
                 const it = filas.slice(0, 6).flatMap(f => f.items).find(i => esFecha(i.s));
                 if (it) fechaArchivo = _msDeFecha(it.s);
+            }
+
+            // Primeras páginas: relación de deudores, con el vendedor de cada uno
+            if (!allClients.length) {
+                const it = (re) => filas.flatMap(f => f.items).find(i => re.test(i.s.trim().toUpperCase()));
+                const xv = it(/^VENDEDOR$/), xn = it(/^NOMBRE CLIENTE$/);
+                if (xv && xn) colVend = { v: xv.x, n: xn.x };
+                if (colVend) filas.forEach(f => {
+                    const v = f.items.find(i => Math.abs(i.x - colVend.v) < 12 && /^[A-ZÑ ]{3,}$/i.test(i.s.trim())), n = f.items.filter(i => i.x < colVend.n - 3 && !/^\d+$/.test(i.s.trim())).map(i => i.s).join(' ');
+                    if (v && _norm(n)) vendedores[_clave(n)] = v.s.trim().toUpperCase();
+                });
             }
 
             let filaCliente = filas.find(f => f.items[0].s.toUpperCase() === 'CLIENTE' && f.items.length > 1 && f.items[0].x < 90);
@@ -286,7 +308,7 @@
                 }
             });
         }
-        return { allClients, hojasSinNombre, fechaArchivo };
+        return { allClients, hojasSinNombre, fechaArchivo, vendedores };
     }
 
     async function _clientesDesdeExcel(buffer) {
@@ -546,7 +568,10 @@
             }
         });
 
-        return { allClients, hojasSinNombre, fechaArchivo: _fechaArchivoExcel(workbook) };
+        const vendedores = {}, primera = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, raw: false });
+        const enc = primera.slice(0, 15).find(r => r.some(x => /^VENDEDOR$/i.test(String(x || '').trim())));
+        if (enc) { const iv = enc.findIndex(x => /^VENDEDOR$/i.test(String(x || '').trim())); primera.forEach(r => { const v = String(r[iv] || '').trim(); if (r[1] && /^[A-ZÑ ]{3,}$/i.test(v)) vendedores[_clave(r[1])] = v.toUpperCase(); }); }
+        return { allClients, hojasSinNombre, fechaArchivo: _fechaArchivoExcel(workbook), vendedores };
     }
 
     function _fechaArchivoExcel(workbook) {
@@ -563,18 +588,207 @@
         return null;
     }
 
+    // ═══════════════════════════ CONCILIACIÓN BANCARIA ═══════════════════════════
+    // Lectura copiada de cxc.js (mismo archivo PDF o Excel). Aquí se guarda aparte:
+    //   cxc_auto_config/conciliacion   índice { meses: { '2026-12': { ms, n, archivo, por } } }
+    //   cxc_auto_base/conc_{AAAA-MM}   { mes, json } con las filas del mes y sus notas
+    function _parsearLineaConciliacion(linea) {
+        const l = (linea || '').replace(/\s+/g, ' ').trim();
+        const m = l.match(/^(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.+?)\s+Bs\.?S?\.?\s*([\d.,\s]*\d,\d{2})\s+([\d.]*\d,\d{3,})\s+([\d.]*\d,\d{2})$/i);
+        if (!m) return null;
+        const resto = m[2].trim().split(' ');
+        const banco = resto.length > 1 ? resto.pop() : '';
+        return _filaConciliacion(m[1], resto.join(' '), banco, m[3], m[4], m[5]);
+    }
+
+    function _parsearCeldasConciliacion(celdas) {
+        const cs = (celdas || []).filter(c => c !== null && c !== undefined && c.toString().trim() !== '');
+        if (cs.length < 4) return null;
+        const fecha = _fechaTexto(cs[0]);
+        if (!fecha) return null;
+        // Si todo viene como texto en pocas celdas, se trata como una línea.
+        const comoLinea = _parsearLineaConciliacion(cs.map(c => c instanceof Date ? fecha : c.toString()).join(' '));
+        if (comoLinea) return comoLinea;
+        const textos = [], numeros = [];
+        cs.slice(1).forEach(c => {
+            const s = c.toString().trim();
+            if (/^bs\.?s?\.?$/i.test(s)) return;
+            const n = _numeroVE(c);
+            if (typeof c === 'number' || (/^[\d.,\s]+$/.test(s.replace(/Bs\.?S?\.?|\$/gi, '')) && !isNaN(n))) numeros.push(n);
+            else textos.push(s);
+        });
+        if (numeros.length < 2 || !textos.length) return null;
+        let bs, tasa, usd;
+        if (numeros.length >= 3) [bs, tasa, usd] = numeros.slice(-3);
+        else { [bs, tasa] = numeros; usd = Math.round(bs / tasa * 100) / 100; }
+        const banco = textos.length > 1 ? textos.pop() : '';
+        return _filaConciliacion(fecha, textos.join(' '), banco, bs, tasa, usd);
+    }
+
+    function _filaConciliacion(fecha, cliente, banco, bs, tasa, usd) {
+        const f = _fechaTexto(fecha);
+        const nBs = _numeroVE(bs), nT = _numeroVE(tasa), nU = _numeroVE(usd);
+        // nU puede ser 0,00: transferencias de prueba de Bs 1 que en $ redondean a cero
+        if (!f || !(nBs > 0) || !(nT > 0) || !(nU >= 0)) return null;
+        // Control: el $ de la conciliación es Bs ÷ tasa redondeado. Si no cuadra,
+        // la fila se leyó mal y se descarta.
+        if (Math.abs(nBs / nT - nU) > 0.02) return null;
+        return { f, c: (cliente || '').trim(), b: (banco || '').trim().toUpperCase(), bs: nBs, t: nT, u: nU };
+    }
+
+    async function _lineasDePdf(buffer) {
+        const pdfjsLib = await _cargarPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+        const lineas = [];
+        for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            const filas = [];
+            tc.items.forEach(it => {
+                if (!it.str || !it.str.trim()) return;
+                const y = it.transform[5], x = it.transform[4];
+                let fila = filas.find(f => Math.abs(f.y - y) < 3);
+                if (!fila) { fila = { y, items: [] }; filas.push(fila); }
+                fila.items.push({ x, s: it.str });
+            });
+            filas.sort((a, b) => b.y - a.y).forEach(f => {
+                lineas.push(f.items.sort((a, b) => a.x - b.x).map(i => i.s).join(' '));
+            });
+        }
+        return lineas;
+    }
+
+    async function _leerArchivoConciliacion(file) {
+        const buffer = await file.arrayBuffer();
+        const esPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+        const filas = [];
+        let descartadas = 0;
+        if (esPdf) {
+            const lineas = await _lineasDePdf(buffer);
+            lineas.forEach(l => {
+                if (!/^\s*\d{1,2}\/\d{1,2}\/\d{2,4}/.test(l)) return;
+                const r = _parsearLineaConciliacion(l);
+                if (r) filas.push(r); else if (/Bs/i.test(l)) descartadas++;
+            });
+        } else {
+            await window.cargarLibreria('xlsx');
+            // sheetRows: el formato del Excel original llega hasta la fila 1.048.576;
+            // sin este límite el teléfono se congela recorriendo filas vacías.
+            const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true, sheetRows: 5000 });
+            const hojasMes = wb.SheetNames.filter(_esHojaDeMes);
+            if (hojasMes.length) {
+                // Excel ORIGINAL: una hoja por mes. Las demás hojas ("TRANSF SIN
+                // CAPTURE", "CONSOLIDADO"...) repiten transferencias y se ignoran.
+                hojasMes.forEach(n => {
+                    const r = _leerHojaMesConciliacion(wb.Sheets[n]);
+                    r.filas.forEach(f => filas.push(f));
+                    descartadas += r.descartadas;
+                });
+            } else {
+                // Excel convertido desde el PDF (ilovepdf)
+                wb.SheetNames.forEach(n => {
+                    XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true }).forEach(celdas => {
+                        if (!celdas || !celdas.length) return;
+                        const r = _parsearCeldasConciliacion(celdas);
+                        if (r) filas.push(r);
+                        else if (_fechaTexto(celdas.find(c => c != null && c !== '')) && celdas.some(c => typeof c === 'number' && c > 0)) descartadas++;
+                    });
+                });
+            }
+        }
+        return { filas, descartadas };
+    }
+
+    const _esHojaDeMes = (nombre) => /^(ENE|FEB|MAR|ABR|MAY|JUN|JUI|JUL|AGO|SEP|SET|OCT|NOV|DIC)/.test(_norm(nombre).toUpperCase());
+    function _leerHojaMesConciliacion(ws) {
+        const filas = [];
+        let descartadas = 0;
+        if (!ws || !ws['!ref']) return { filas, descartadas };
+        const rango = XLSX.utils.decode_range(ws['!ref']);
+        const celda = (r, c) => {
+            const x = ws[XLSX.utils.encode_cell({ r, c })];
+            if (!x || x.t === 'e' || x.t === 'z') return null;          // errores (#DIV/0!) y vacías
+            return x.v;
+        };
+        const texto = (v) => _norm(v == null ? '' : String(v)).toUpperCase();
+        let col = null, filaTitulos = -1;
+        for (let r = rango.s.r; r <= Math.min(rango.e.r, rango.s.r + 20) && !col; r++) {
+            const t = {};
+            for (let c = rango.s.c; c <= rango.e.c; c++) {
+                const v = texto(celda(r, c));
+                if (v === 'FECHA') t.fecha = c;
+                else if (v.startsWith('CLIENTE')) t.cliente = c;
+                else if (v.startsWith('BANCO')) t.banco = c;
+                else if (v.startsWith('MONTO')) t.monto = c;
+                else if (v.includes('TASA')) t.tasa = c;
+                else if (v.startsWith('DOLAR')) t.dolar = c;
+            }
+            if (t.fecha != null && t.cliente != null && t.monto != null && t.tasa != null) { col = t; filaTitulos = r; }
+        }
+        if (!col) return { filas, descartadas };
+        const ultimaCol = Math.max(...Object.values(col));
+        for (let r = filaTitulos + 1; r <= rango.e.r; r++) {
+            const fecha = _fechaTexto(celda(r, col.fecha));
+            const monto = _numeroVE(celda(r, col.monto));
+            const tasa = _numeroVE(celda(r, col.tasa));
+            const cliente = String(celda(r, col.cliente) || '').replace(/\s+/g, ' ').trim();
+            if (!fecha) continue;
+            if (!(monto > 0) || !(tasa > 0)) { if (cliente) descartadas++; continue; }   // fila preparada sin datos
+            const banco = col.banco != null ? String(celda(r, col.banco) || '').replace(/\s+/g, ' ').trim() : '';
+            const fila = _filaConciliacion(fecha, cliente, banco, monto, tasa, Math.round(monto / tasa * 100) / 100);
+            if (!fila) { descartadas++; continue; }
+            const notas = [];
+            for (let c = ultimaCol + 1; c <= rango.e.c; c++) {
+                const v = celda(r, c);
+                if (v == null || String(v).trim() === '') continue;
+                notas.push(v instanceof Date ? _fechaTexto(v) : String(v).replace(/\s+/g, ' ').trim());
+            }
+            if (notas.length) fila.n = notas.join(' · ');
+            filas.push(fila);
+        }
+        return { filas, descartadas };
+    }
+
+    const _PALABRAS_VACIAS = new Set(['de', 'la', 'el', 'los', 'las', 'y', 'del', 'ca', 'fp', 'c', 'a', 'bodega', 'bodegon', 'abasto', 'comercializadora', 'inversiones', 'variedades', 'panaderia', 'licoreria', 'lic', 'licores', 'emprendimiento', 'minimarket', 'mini', 'market', 'tienda', 'kiosco', 'charcuteria', 'distribuidora', 'restaurant', 'restaurante', 'pasteleria', 'super']);
+    const _palabrasNombre = (s) => _norm(s).split(' ').filter(t => t.length > 1 && !_PALABRAS_VACIAS.has(t));
+    function _distancia1(a, b) {
+        if (Math.abs(a.length - b.length) > 1) return false;
+        let i = 0, j = 0, dif = 0;
+        while (i < a.length && j < b.length) {
+            if (a[i] === b[j]) { i++; j++; continue; }
+            if (++dif > 1) return false;
+            if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+        }
+        return dif + (a.length - i) + (b.length - j) <= 1;
+    }
+    const _mismaPalabra = (x, y) => x === y
+        || (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x)))
+        || (x.length >= 5 && y.length >= 5 && _distancia1(x, y));
+    function _similitudNombre(nombreConc, palabrasCliente) {
+        const tc = _palabrasNombre(nombreConc);
+        if (!tc.length) return 0;
+        let mejor = 0;
+        palabrasCliente.forEach(tn => {
+            if (!tn.length) return;
+            const n = tc.filter(t => tn.some(u => _mismaPalabra(t, u))).length;
+            mejor = Math.max(mejor, n / tc.length);
+        });
+        return mejor;
+    }
+    const _BANCOS_BS = new Set(['MERCANTIL', 'VENEZUELA', 'BANESCO', 'PROVINCIAL', 'BNC', 'BICENTENARIO', 'TESORO', 'EXTERIOR', 'BANCAMIGA', 'SOFITASA', 'PLAZA', 'CARONI', 'ACTIVO', 'BANCARIBE', 'BANPLUS', 'VENEZOLANO DE CREDITO', 'DEL SUR', 'FONDO COMUN', 'BFC', '100% BANCO', 'BANCRECER', 'MI BANCO', 'R4', 'BANGENTE', 'BANFANB', 'AGRICOLA', 'BANAVIH', 'PAGO MOVIL']);
+
     async function _leerArchivo(file, avance) {
         const buffer = await file.arrayBuffer();
         const esPdf = /\.pdf$/i.test(file.name);
         if (!esPdf && !/\.(xlsx|xls)$/i.test(file.name)) throw new Error('El archivo debe ser el PDF del CXC o su Excel.');
-        const { allClients, hojasSinNombre, fechaArchivo } = esPdf ? await _clientesDesdePdf(buffer, avance) : await _clientesDesdeExcel(buffer);
+        const { allClients, hojasSinNombre, fechaArchivo, vendedores } = esPdf ? await _clientesDesdePdf(buffer, avance) : await _clientesDesdeExcel(buffer);
         if (!allClients.length) throw new Error('No se encontraron clientes en el archivo.');
         const vistos = {};
         const clientes = allClients.map(c => {
             let key = _clave(c.name);
             if (vistos[key]) key = `${key}__${++vistos[key]}`; else vistos[key] = 1;   // dos cuentas con el mismo nombre
             return {
-                k: key, n: c.name, p: c.personName || '', a: r2(c.amount), v: c.vac || [0, 0, 0],
+                k: key, n: c.name, p: c.personName || '', vd: (vendedores || {})[_clave(c.name)] || '', a: r2(c.amount), v: c.vac || [0, 0, 0],
                 x: c.transactions.map(t => ({ d: _isoDeTexto(t.date), t: t.type, a: r2(t.amount), r: r2(t.retencion), v: (t.vac || []).some(Boolean) ? t.vac : 0 }))
             };
         });
@@ -606,9 +820,9 @@
         ]);
         _usuarios = us.docs.map(d => {
             const u = d.data();
-            return { id: d.id, rol: u.role || '', nombre: [u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || d.id, prueba: /prueba/i.test(u.zonaPreventa || '') };
+            return { id: d.id, rol: u.role || '', nombre: [u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || d.id, ruta: String(u.zonaPreventa || '').trim(), prueba: /prueba/i.test(u.zonaPreventa || '') };
         }).filter(u => u.rol !== 'pendiente').sort((a, b) => a.nombre.localeCompare(b.nombre));
-        _clientesApp = cs.docs.map(d => { const c = d.data(); return { id: d.id, nombre: c.nombreComercial || c.nombrePersonal || '', persona: c.nombrePersonal || '', retencion: !!c.aplicaRetencion }; });
+        _clientesApp = cs.docs.map(d => { const c = d.data(); return { id: d.id, nombre: c.nombreComercial || c.nombrePersonal || '', persona: c.nombrePersonal || '', retencion: !!c.aplicaRetencion, ruta: String(c.ruta || '').trim() }; });
         if (!_est || !_est.run) return;
         if (_baseRun !== _est.run) {
             const partes = await Promise.all(Array.from({ length: _est.bloques }, (_, i) => _getDoc(_doc(_db, `${RUTA()}/cxc_auto_base`, `${_est.run}_${i}`))));
@@ -640,7 +854,7 @@
         });
         return m;
     }
-    function _recalcular() { _cuentas = _calcular(); }
+    function _recalcular() { _cuentas = _calcular(); _cruceConc = null; }
 
     // Guarda datos en el documento de un día sin tocar lo demás y actualiza la copia local
     async function _guardarEnDia(dia, cambios) {
@@ -749,35 +963,10 @@
             const hayCorte = _msCorte(_masDias(_est.corteHasta, 1)) <= Date.now();
             let pendientes = await _leerCierresPendientes(hayCorte ? DIAS_ATRAS_TARDIOS : 0);
             const excl = new Set(_est.excluidos || []);
+            let reintentos = 0;
             for (let dia = _masDias(_est.corteHasta, 1); _msCorte(dia) <= Date.now(); dia = _masDias(dia, 1)) {
-                const limite = _msCorte(dia), anterior = _msCorte(_masDias(dia, -1));
-                const delDia = pendientes.filter(c => c.ms <= limite);
-                const conocidas = new Map(_cuentas);
-                const movs = {}, cierres = [], omitidos = [];
-                delDia.forEach(c => {
-                    if (excl.has(c.uid)) { omitidos.push({ id: c.id, vend: c.vend }); return; }
-                    const m = _movsDeCierre(c, conocidas), l = Object.values(m), tarde = c.ms <= anterior;
-                    if (tarde) l.forEach(x => x.flags.push('tardio'));
-                    Object.assign(movs, m);
-                    const suma = (t) => r2(l.filter(x => x.tipo === t).reduce((s, x) => s + x.monto, 0));
-                    cierres.push({ id: c.id, uid: c.uid, vend: c.vend, ms: c.ms, n: l.length, ventas: suma('F'), consig: suma('C'), tarde });
-                });
-                const con = new Set(cierres.map(c => c.uid));
-                const sinCierre = _usuarios.filter(u => !excl.has(u.id) && (u.rol === 'vendedor' || u.rol === 'user') && !con.has(u.id)).map(u => u.nombre);
-                const corte = { ms: Date.now(), por: _yo(), cierres, omitidos, sinCierre };
-                const hecho = await _runTransaction(_db, async (tx) => {
-                    const [e, d] = await Promise.all([tx.get(_refEstado()), tx.get(_refDia(dia))]);
-                    // Otro administrador lo hizo en este mismo momento, o reinició la prueba
-                    if (!e.exists() || e.data().run !== _est.run || (d.exists() && d.data().corte)) return false;
-                    tx.set(_refDia(dia), _limpio({ run: _est.run, dia, corte, movs }), { merge: true });
-                    tx.set(_refEstado(), { corteHasta: dia }, { merge: true });
-                    return true;
-                });
-                if (!hecho) { await _cargarTodo(); pendientes = await _leerCierresPendientes(DIAS_ATRAS_TARDIOS); if (_est.corteHasta < dia) break; continue; }
-                _est.corteHasta = dia;
-                const d = _dias.get(dia) || { run: _est.run, dia };
-                _dias.set(dia, { ...d, corte: _limpio(corte), movs: { ...(d.movs || {}), ..._limpio(movs) } });
-                _recalcular();
+                const delDia = pendientes.filter(c => c.ms <= _msCorte(dia));
+                if (!await _grabarCorte(dia, delDia, false)) { await _cargarTodo(); pendientes = await _leerCierresPendientes(DIAS_ATRAS_TARDIOS); if (_est.corteHasta < dia) { if (++reintentos > 3) throw new Error('otro administrador está haciendo el corte'); dia = _masDias(dia, -1); } continue; }
                 const usados = new Set(delDia.map(c => c.id));
                 pendientes = pendientes.filter(c => !usados.has(c.id));
             }
@@ -788,13 +977,89 @@
         }
     }
 
+    // Guarda el corte de un día. Un corte a mano queda "parcial": suma los cierres que ya
+    // llegaron y el automático de las 11:45 p. m. completa el mismo día con el resto.
+    async function _grabarCorte(dia, delDia, aMano) {
+        const excl = new Set(_est.excluidos || []), anterior = _msCorte(_masDias(dia, -1));
+        const conocidas = new Map(_cuentas), movs = {}, nuevos = [], omit = [];
+        delDia.forEach(c => {
+            if (excl.has(c.uid)) { omit.push({ id: c.id, vend: c.vend }); return; }
+            const m = _movsDeCierre(c, conocidas), l = Object.values(m), tarde = c.ms <= anterior;
+            if (tarde) l.forEach(x => x.flags.push('tardio'));
+            Object.assign(movs, m);
+            const suma = (t) => r2(l.filter(x => x.tipo === t).reduce((s, x) => s + x.monto, 0));
+            nuevos.push({ id: c.id, uid: c.uid, vend: c.vend, ms: c.ms, n: l.length, ventas: suma('F'), consig: suma('C'), tarde });
+        });
+        let corte = null;
+        const hecho = await _runTransaction(_db, async (tx) => {
+            const [e, d] = await Promise.all([tx.get(_refEstado()), tx.get(_refDia(dia))]);
+            const prev = (d.exists() && d.data().corte) || null;
+            // Otro administrador lo hizo en este mismo momento, o reinició la prueba
+            if (!e.exists() || e.data().run !== _est.run || (prev && !prev.parcial) || e.data().corteHasta >= dia) return false;
+            const antes = prev ? prev.cierres || [] : [], ya = new Set(antes.map(c => c.id));
+            // Si otro corte a mano ya tomó alguno de estos cierres, se vuelve a leer todo
+            if (nuevos.some(c => ya.has(c.id))) return false;
+            const cierres = [...antes, ...nuevos], con = new Set(cierres.map(c => c.uid));
+            corte = _limpio({
+                ms: Date.now(), por: _yo(), parcial: aMano, cierres, omitidos: [...((prev && prev.omitidos) || []), ...omit],
+                manuales: [...((prev && prev.manuales) || []), ...(aMano ? [{ ms: Date.now(), por: _yo(), n: nuevos.length }] : [])],
+                sinCierre: _usuarios.filter(u => !excl.has(u.id) && (u.rol === 'vendedor' || u.rol === 'user') && !con.has(u.id)).map(u => u.nombre)
+            });
+            tx.set(_refDia(dia), _limpio({ run: _est.run, dia, corte, movs }), { merge: true });
+            if (!aMano) tx.set(_refEstado(), { corteHasta: dia }, { merge: true });
+            return true;
+        });
+        if (!hecho) return false;
+        if (!aMano) _est.corteHasta = dia;
+        const d = _dias.get(dia) || { run: _est.run, dia };
+        _dias.set(dia, { ...d, corte, movs: { ...(d.movs || {}), ..._limpio(movs) } });
+        _recalcular();
+        return true;
+    }
+
+    // Botón "Hacer el corte ahora"
+    async function _pedirCorteManual() {
+        if (!_exigeRed()) return;
+        _showModal('Un momento', 'Buscando los cierres de los vendedores...', null, '', null, false);
+        await _cargarTodo(); await _procesarCortes(); _pintar();
+        if (_avisoCorte) { _showModal('No se pudo hacer el corte', _esc(_avisoCorte)); return; }
+        const dia = _masDias(_est.corteHasta, 1), l = _cierresEnEspera;
+        if (!l.length) { _showModal('No hay cierres por cortar', `Ningún vendedor ha pasado un cierre nuevo. El corte automático del ${_f(dia)} se hará igual a las ${TXT_CORTE}`); return; }
+        _showModal('Hacer el corte ahora', `<div class="text-left text-sm">Se sumarán al CXC de prueba las ventas de <b>${l.length} cierre(s)</b>, en el corte del <b>${_nomDia(dia)} ${_f(dia)}</b>:
+            <div class="my-2">${l.map(c => `<div class="flex justify-between py-1 border-b border-gray-100"><span>${_esc(c.vend)} <span class="text-[11px] text-gray-500">${_f(_isoVE(c.ms)).slice(0, 5)}, ${_hora(c.ms)}</span></span><b>${_usd(_gruposDeCierre(c.datos).reduce((s, x) => s + x.total, 0))}</b></div>`).join('')}</div>
+            Los cierres que lleguen después entran en el corte automático de las ${TXT_CORTE}<br><br>¿Confirma que desea hacer el corte?</div>`, async () => {
+            try {
+                const ok = await _grabarCorte(dia, l, true);
+                if (ok) _cierresEnEspera = []; else await _actualizar();
+                _pintar();
+                setTimeout(() => _showModal(ok ? 'Corte hecho' : 'No se hizo el corte', ok ? `Se sumaron ${l.length} cierre(s) al corte del ${_f(dia)}.` : 'Otro administrador acaba de hacer un corte. Revise la lista e intente de nuevo si hace falta.'), 100);
+            } catch (e) { console.error('CXC Automático: no se pudo hacer el corte.', e); setTimeout(() => _showModal('Error', 'No se pudo hacer el corte y no se guardó nada. Intente de nuevo.'), 100); }
+        }, 'Sí, hacer el corte', null, true);
+    }
+
+    // Corte automático con el programa abierto en cualquier pantalla
+    let _vigilando = null;
+    function _vigilarCorte() {
+        if (_vigilando || Date.now() < _proxVigia || !window.esAdmin || !window.esAdmin() || _sinRed() || document.getElementById('caRaiz')) return;
+        _vigilando = (async () => {
+            try {
+                if (!_est) { const s = await _getDoc(_refEstado()); _est = s.exists() ? s.data() : null; }
+                if (!_est || !_est.run) { _est = null; _proxVigia = Date.now() + 3600000; return; }
+                if (_msCorte(_masDias(_est.corteHasta, 1)) > Date.now()) return;
+                await _cargarTodo(); await _procesarCortes();
+                if (_avisoCorte) _proxVigia = Date.now() + 600000;
+            } catch (e) { console.warn('CXC Automático: el corte se intentará más tarde.', e); _proxVigia = Date.now() + 600000; }
+        })().finally(() => { _vigilando = null; });
+    }
+
     // ═══════════════════════════ PANTALLA ═══════════════════════════
+    let _seccion = '';             // '' = entrada con las dos opciones · 'cuentas' · 'conc'
     let _tab = 'resumen';
     let _reloj = null;
     let _formPago = { medio: 'transferencia', banco: '', fecha: '' };
     let _pagoCliente = null;
     let _tasas = {};
-    let _busca = '', _soloDeuda = true, _filtroComp = 'dif', _comparacion = null, _diaAbierto = null, _nuevaBase = null;
+    let _busca = '', _soloDeuda = true, _filtroComp = 'dif', _comparacion = null, _diaAbierto = null, _nuevaBase = null, _mesCal = '';
 
     const _tarj = (html, extra) => `<div class="bg-white border border-gray-200 rounded-xl p-3 ${extra || ''}">${html}</div>`;
     const _btn = (a, txt, datos, clase) => `<button data-a="${a}" ${Object.entries(datos || {}).map(([k, v]) => `data-${k}="${_esc(v)}"`).join(' ')} class="px-3 py-2 rounded-lg text-xs font-bold ${clase || 'text-white'}" ${clase ? '' : `style="background:${AZUL}"`}>${txt}</button>`;
@@ -806,16 +1071,16 @@
     window.showCxcAuto = async function () {
         if (!window.esAdmin || !window.esAdmin()) { _showModal('Acceso restringido', 'Este módulo es solo para administradores.'); return; }
         if (_floatingControls) _floatingControls.classList.add('hidden');
-        _tab = 'resumen'; _comparacion = null; _diaAbierto = null; _nuevaBase = null;
+        _seccion = ''; _tab = 'resumen'; _comparacion = null; _diaAbierto = null; _nuevaBase = null; _mesCal = '';
         _mainContent.innerHTML = `
             <div class="p-2 sm:p-4 pt-6 w-full max-w-4xl mx-auto pb-24">
                 <div id="caRaiz" class="bg-gray-50 rounded-xl shadow-lg overflow-hidden min-h-[80vh]">
-                    ${window.Comun.cabecera('CXC Automático', 'Módulo de prueba · no cambia el CXC actual', 'caVolver')}
+                    <div id="caCab"></div>
                     <div id="caTabs"></div>
                     <div id="caCuerpo" class="p-3 sm:p-4 space-y-3"></div>
                 </div>
             </div>`;
-        document.getElementById('caVolver').addEventListener('click', () => { clearInterval(_reloj); _showMainMenu(); });
+        _pintarCab();
         const raiz = document.getElementById('caRaiz');
         raiz.addEventListener('click', _alTocar);
         raiz.addEventListener('input', _alEscribir);
@@ -829,10 +1094,20 @@
         }, 60000);
     };
 
+    const _SECCIONES = { '': ['CXC Automático', 'Módulo de prueba · no cambia el CXC actual'], cuentas: ['Control de Cuentas', 'CXC Automático · módulo de prueba'], conc: ['Conciliación Bancaria', 'CXC Automático · módulo de prueba'] };
+    function _pintarCab() {
+        const d = document.getElementById('caCab'); if (!d) return;
+        d.innerHTML = window.Comun.cabecera(..._SECCIONES[_seccion], 'caVolver');
+        document.getElementById('caVolver').addEventListener('click', () => { if (_seccion) _irA(''); else { clearInterval(_reloj); _showMainMenu(); } });
+    }
+    function _irA(sec) { _seccion = sec; _diaAbierto = null; _nuevaBase = null; _pintarCab(); _pintar(); window.scrollTo(0, 0); }
+
     async function _actualizar() {
         const c = document.getElementById('caCuerpo');
         if (c) c.innerHTML = '<p class="text-center text-gray-500 py-16 text-sm">Leyendo cierres y cuentas...</p>';
         try {
+            if (_vigilando) await _vigilando;
+            if (_procesando) await _procesando;
             await _cargarTodo();
             await _procesarCortes();
         } catch (e) {
@@ -848,13 +1123,37 @@
     function _pintar() {
         const c = document.getElementById('caCuerpo'), t = document.getElementById('caTabs');
         if (!c) return;
+        if (_seccion === '') { t.innerHTML = ''; c.innerHTML = _vistaEntrada(); _leerConcFresca(); return; }
+        if (_seccion === 'conc') { t.innerHTML = ''; c.innerHTML = _vistaConc(); if (!_concLista) _leerConcFresca(); return; }
         if (!_est || !_est.run || _nuevaBase) { t.innerHTML = ''; c.innerHTML = _vistaInicio(); return; }
         const porVer = _porAtender().length;
         const tabs = [['resumen', 'Resumen'], ['clientes', 'Clientes'], ['pagos', 'Pagos'], ['cortes', 'Cortes'], ['comparar', 'Comparar'], ['ajustes', 'Ajustes']];
         t.innerHTML = `<div class="flex overflow-x-auto bg-white border-b border-gray-200">${tabs.map(([k, n]) => `<button data-a="tab" data-k="${k}" class="flex-1 px-3 py-2.5 text-xs font-bold whitespace-nowrap border-b-2 ${_tab === k ? 'border-[#16305C] text-[#16305C]' : 'border-transparent text-gray-500'}">${n}${k === 'resumen' && porVer ? ` <span class="px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px]">${porVer}</span>` : ''}</button>`).join('')}</div>`;
         c.innerHTML = ({ resumen: _vistaResumen, clientes: _vistaClientes, pagos: _vistaPagos, cortes: _vistaCortes, comparar: _vistaComparar, ajustes: _vistaAjustes })[_tab]();
         if (_tab === 'pagos') _refrescarPago();
+        // Para avisar si una transferencia ya está en la conciliación
+        if (_tab === 'pagos' && !_concLista) _cargarConc().then(_calcularPago).catch(e => console.warn('CXC Automático: no se pudo leer la conciliación.', e));
         if (_tab === 'comparar' && !_comparacion) _comparar();
+    }
+
+    // ─────────── Entrada: las dos opciones ───────────
+    function _vistaEntrada() {
+        const op = (k, titulo, texto, dato) => `<button data-a="seccion" data-k="${k}" class="w-full text-left bg-white border border-gray-200 rounded-xl p-4 shadow-sm active:bg-gray-50"><span class="flex justify-between items-center gap-3"><span class="min-w-0"><span class="block text-lg font-extrabold" style="color:${AZUL}">${titulo}</span><span class="block text-xs text-gray-600 mt-0.5">${texto}</span></span><span class="text-2xl text-gray-400 shrink-0">›</span></span><span class="block mt-3 pt-3 border-t border-gray-100 text-sm text-gray-800">${dato}</span></button>`;
+        const activa = _est && _est.run, casos = activa ? _porAtender().length : 0;
+        const cuentas = activa ? `Deuda total: <b>${_usd([..._cuentas.values()].reduce((s, c) => s + c.saldo, 0))}</b>${casos ? ` · <b class="text-amber-700">${casos} caso(s) por atender</b>` : ''}` : 'Cargue el archivo del CXC para empezar.';
+        let conc = '<span class="text-gray-500">Leyendo...</span>';
+        if (_concLista) { const mes = _hoy().slice(0, 7), l = _libro().filter(x => x.iso.startsWith(mes)), nr = l.filter(x => x.noRep); conc = `${_nomMes(mes).replace(/^./, x => x.toUpperCase())}: <b>${l.length}</b> transferencia(s) · <b class="${nr.length ? 'text-amber-700' : ''}">${nr.length} no reportada(s)</b> por ${_usd(nr.reduce((s, x) => s + x.usd, 0))}`; }
+        return `${_avisoCorte ? _tarj(`<p class="text-xs text-red-700 font-semibold">${_esc(_avisoCorte)}</p>`, '!border-red-300 !bg-red-50') : ''}
+            ${op('cuentas', 'Control de Cuentas', 'Saldos de los clientes, pagos, cortes diarios y comparación', cuentas)}
+            ${op('conc', 'Conciliación Bancaria', 'Transferencias recibidas, no reportadas y descarga en Excel', conc)}`;
+    }
+    // Trae lo que otro administrador haya montado en la conciliación (solo baja lo que cambió)
+    let _leyendoConc = false;
+    function _leerConcFresca() {
+        if (_leyendoConc) return;
+        const antes = _concLista; _leyendoConc = true;
+        _cargarConc(true).then(cambio => { _leyendoConc = false; if ((cambio || !antes) && _seccion !== 'cuentas' && document.getElementById('caCuerpo')) { if (_seccion === 'conc') _pintar(); else document.getElementById('caCuerpo').innerHTML = _vistaEntrada(); } })
+            .catch(e => { _leyendoConc = false; console.error('CXC Automático: no se pudo leer la conciliación.', e); const x = document.getElementById('caCuerpo'); if (_seccion === 'conc' && x) x.innerHTML = _tarj(`<p class="text-sm text-red-700">No se pudo leer la conciliación. Revise la conexión.</p><div class="mt-2">${_btn('seccion', 'Intentar de nuevo', { k: 'conc' })}</div>`); });
     }
 
     // ─────────── Inicio: cargar el archivo ───────────
@@ -934,7 +1233,26 @@
         return `<div class="border border-amber-300 bg-amber-50 rounded-lg p-3">${cab}<p class="text-xs text-gray-700 my-2">${txt}</p><div class="flex flex-wrap gap-2">${bts}</div></div>`;
     }
 
+    // Último pago montado (o última transferencia), con todos sus datos
+    const _ultimoPago = (soloTransf) => _todosMovs().filter(m => m.org === 'pago' && m.est === 'ok' && (!soloTransf || m.medio === 'transferencia')).sort((a, b) => b.ms - a.ms)[0];
+    function _tarjetaPago(m, titulo) {
+        if (!m) return _tarj(`${_tit(titulo)}<p class="text-xs text-gray-500 mt-1">Todavía no se ha montado ninguno.</p>`);
+        const c = _cuentas.get(m.clave), x = -(m.tipo === 'R' ? m.ret : m.monto);
+        const d = (a, v) => v ? `<div class="min-w-0"><p class="text-[10px] text-gray-500 uppercase">${a}</p><p class="text-xs font-semibold text-gray-800 break-words">${v}</p></div>` : '';
+        const orig = m.moneda === '$' ? (Math.abs(m.montoOrig - x) > 0.009 ? _usd(m.montoOrig) : '') : `${m.moneda} ${_bs(m.montoOrig)}`;
+        return _tarj(`${_tit(titulo)}
+            <div class="flex justify-between gap-2 mt-1.5"><button data-a="cuenta" data-k="${_esc(m.clave)}" class="text-sm font-bold text-[#16305C] text-left underline decoration-dotted">${_esc(m.cliente)}</button><p class="text-lg font-extrabold text-green-700 shrink-0 leading-tight">${_usd(x)}</p></div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 mt-2">
+                ${d('Fecha del pago', _f(m.fecha))}${d('Montado', `${_f(_isoVE(m.ms))}, ${_hora(m.ms)}`)}${d('Medio', MEDIOS[m.medio] ? MEDIOS[m.medio].txt : '')}
+                ${d('Banco', _esc(m.banco))}${d('Referencia', _esc(m.ref))}${d(MEDIOS[m.medio] && MEDIOS[m.medio].tipo === 'E' ? 'Recibido' : 'Monto', orig)}
+                ${d('Tasa', m.moneda === 'Bs' && m.tasa ? _tasaTxt(m.tasa) : '')}${d('Montado por', _esc(m.por))}${d('Saldo del cliente', c ? _usd(c.saldo) : '')}
+                ${d('En la conciliación', m.conc ? (m.concC ? _esc(m.concC) : (m.concC === '' ? 'No reportada' : 'Sí')) : '')}${d('Nota de la conciliación', _esc(m.concN && m.concN !== m.ref ? m.concN : ''))}${d('Nota', _esc(m.nota))}
+            </div>`);
+    }
+
     function _vistaResumen() {
+        const uc = _dias.get(_est.corteHasta), sinCierres = _est.corteHasta > _est.fechaBase && uc && uc.corte && !uc.corte.cierres.length;
+        const parcial = (_dias.get(_masDias(_est.corteHasta, 1)) || {}).corte;
         const cs = [..._cuentas.values()], deuda = r2(cs.reduce((s, c) => s + c.saldo, 0)), v = [0, 1, 2].map(i => cs.reduce((s, c) => s + c.vac[i], 0));
         const casos = _porAtender(), hoy = _masDias(_est.corteHasta, 1), espera = _cierresEnEspera;
         const pagosHoy = _movs(_diaDeTrabajo(Date.now())).filter(m => m.est === 'ok' && m.org === 'pago');
@@ -949,9 +1267,12 @@
                 <p class="text-[11px] text-blue-100/80">Último corte: <b class="text-white">${_est.corteHasta === _est.fechaBase ? 'todavía ninguno' : _f(_est.corteHasta)}</b> · Próximo: <b class="text-white">${_f(hoy)}, ${TXT_CORTE}</b></p>
                 <p class="text-[11px] text-blue-100/80">Empezó con el CXC del ${_f(_est.fechaBase)} (${_est.nClientes} clientes, ${_usd(_est.deudaBase)})</p>
             </div>
+            ${sinCierres ? _tarj(`<p class="text-xs text-blue-900"><b>No hubo cierres</b> el ${_nomDia(_est.corteHasta)} ${_f(_est.corteHasta)}. El corte de las ${TXT_CORTE} se hizo sin ventas.</p>`, '!bg-blue-50 !border-blue-200') : ''}
+            ${_tarjetaPago(_ultimoPago(true), 'Última transferencia montada')}
             ${casos.length ? _tarj(`${_tit(`Casos por atender (${casos.length})`)}<div class="space-y-2 mt-2">${casos.map(_tarjetaCaso).join('')}</div>`) : ''}
             ${_tarj(`${_tit(`Día en curso · ${_nomDia(hoy)} ${_f(hoy)}`, `Entra al corte de las ${TXT_CORTE}`)}
-                <div class="mt-2 space-y-1">${espera.map(c => { const g = _gruposDeCierre(c.datos); return `<div class="flex justify-between text-sm"><span>${_esc(c.vend)} <span class="text-[10px] text-gray-400">${_f(_isoVE(c.ms)).slice(0, 5)} ${_hora(c.ms)} · ${g.length} venta(s)</span></span><b>${_usd(g.reduce((s, x) => s + x.total, 0))}</b></div>`; }).join('') || '<p class="text-xs text-gray-500">Todavía no hay cierres nuevos.</p>'}</div>
+                <div class="mt-2 space-y-1">${espera.map(c => { const g = _gruposDeCierre(c.datos); return `<div class="flex justify-between text-sm"><span>${_esc(c.vend)} <span class="text-[10px] text-gray-400">${_f(_isoVE(c.ms)).slice(0, 5)} ${_hora(c.ms)} · ${g.length} venta(s)</span></span><b>${_usd(g.reduce((s, x) => s + x.total, 0))}</b></div>`; }).join('') || '<p class="text-xs text-gray-500">No hay cierres esperando el corte.</p>'}</div>
+                ${parcial ? `<p class="text-xs text-gray-600 mt-2">Ya se hizo un corte a mano: ${parcial.cierres.length} cierre(s) por <b>${_usd(parcial.cierres.reduce((s, x) => s + x.ventas + x.consig, 0))}</b>.</p>` : ''}
                 <p class="text-xs text-gray-600 mt-2 pt-2 border-t border-gray-100">Pagos montados: <b>${pagosHoy.length}</b> por <b>${_usd(-pagosHoy.reduce((s, m) => s + m.monto, 0))}</b></p>
                 <div class="flex flex-wrap gap-2 mt-3">${_btn('tab', 'Montar un pago', { k: 'pagos' })}${_btn('nuevaNota', 'Agregar nota del día', { dia: hoy }, BL)}</div>
                 ${_listaNotas(hoy)}`)}`;
@@ -982,9 +1303,9 @@
 
     function _filaMov(m, conCliente) {
         const an = m.est === 'anulado', rv = m.est === 'revisar', v = _vacTxt(m.vac);
-        const det = [m.vend, m.medio && MEDIOS[m.medio] ? MEDIOS[m.medio].txt : '', m.banco, m.ref ? 'Ref. ' + m.ref : '', m.moneda && m.moneda !== '$' ? `${m.moneda} ${_bs(m.montoOrig)} a ${_bs(m.tasa)}` : '', m.ret ? `Retención ${_usd(m.ret)}` : '', v ? `Vacíos ${v}` : '', m.nota].filter(Boolean).map(_esc).join(' · ');
+        const det = [m.vend, m.medio && MEDIOS[m.medio] ? MEDIOS[m.medio].txt : '', m.banco, m.ref ? 'Ref. ' + m.ref : '', m.moneda && m.moneda !== '$' ? `${m.moneda} ${_bs(m.montoOrig)}${m.equiv ? ' recibidos (equivalente)' : ` a ${_tasaTxt(m.tasa)}`}` : (m.equiv ? `Recibido ${_usd(m.montoOrig)} (equivalente)` : ''), m.conc ? 'En la conciliación' : '', m.ret ? `Retención ${_usd(m.ret)}` : '', v ? `Vacíos ${v}` : '', m.nota].filter(Boolean).map(_esc).join(' · ');
         return `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-100 ${an ? 'opacity-50' : ''}">
-            <div class="min-w-0"><p class="text-xs font-semibold text-gray-800 ${an ? 'line-through' : ''}">${conCliente ? _esc(m.cliente) + ' · ' : ''}${_f(m.fecha)} · ${NOMBRE_TIPO[m.tipo] || m.tipo}${rv ? ' <span class="text-amber-700">(por confirmar, no suma)</span>' : ''}</p><p class="text-[11px] text-gray-500">${det}</p>${an ? `<p class="text-[10px] text-red-600">Anulado por ${_esc(m.anulPor || '')}${m.motivo ? ': ' + _esc(m.motivo) : ''}</p>` : ''}</div>
+            <div class="min-w-0"><p class="text-xs font-semibold text-gray-800 ${an ? 'line-through' : ''}">${conCliente ? _esc(m.cliente) + ' · ' : ''}${_f(m.fecha)} · ${NOMBRE_TIPO[m.tipo] || m.tipo}${rv ? ' <span class="text-amber-700">(por confirmar, no suma)</span>' : ''}</p><p class="text-[11px] text-gray-500">${det}</p>${m.avisos ? '<p class="text-[10px] text-amber-700 font-bold">Se guardó con aviso de seguridad</p>' : ''}${an ? `<p class="text-[10px] text-red-600">Anulado por ${_esc(m.anulPor || '')}${m.motivo ? ': ' + _esc(m.motivo) : ''}</p>` : ''}</div>
             <div class="text-right shrink-0"><p class="text-sm font-bold ${an ? 'line-through text-gray-400' : _color(m.monto)}">${_usd(m.monto)}</p>
             <div class="flex gap-2 justify-end">${m.org === 'cierre' ? `<button data-a="verVenta" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold text-[#16305C] underline">Ver venta</button>` : ''}<button data-a="${an ? 'restaurar' : 'anular'}" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold ${an ? 'text-[#16305C]' : 'text-red-600'} underline">${an ? 'Restaurar' : 'Anular'}</button></div></div></div>`;
     }
@@ -1005,6 +1326,422 @@
             <div>${viejos.slice(0, 40).map(t => `<div class="flex justify-between text-xs py-1 border-b border-gray-100"><span>${_f(t.d)} · ${NOMBRE_TIPO[t.t] || _esc(t.t)}${t.v ? ` <span class="text-gray-400">vacíos ${_vacTxt(t.v)}</span>` : ''}${t.r && t.t !== 'R' ? ` <span class="text-gray-400">ret. ${_usd(t.r)}</span>` : ''}</span><b class="${_color(t.a)}">${_usd(t.a)}</b></div>`).join('')}${viejos.length > 40 ? `<p class="text-[11px] text-gray-500 py-1">Se muestran los últimos 40 de ${viejos.length}.</p>` : ''}</div>` : ''}`);
     }
 
+    let _concMeses = {};           // '2026-12' → filas del mes
+    let _concInfo = {};            // índice de meses cargados
+    let _concLista = false;        // ya se leyó en esta sesión
+    let _cruceConc = null;         // resultado del cruce (se rehace si cambian cuentas o conciliación)
+    let _nrMeses = {}, _nrInfo = {};       // no reportadas montadas a mano: '2026-12' → { id: {...} }
+    let _concFiltro = 'todas', _concBusca = '', _concSel = null;
+    const _MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const _nomMes = (m) => `${_MESES[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+    const _noRep = (r) => !r.c || /NO\s*REPORTAD/i.test(r.c);
+    const _tasaTxt = (t) => Number(t || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const _digitos = (s) => String(s || '').replace(/\D/g, '');
+    // Las referencias a veces se anotan completas y a veces solo las últimas cifras
+    // (con menos de 6 cifras puede ser casualidad: solo cuenta si las fechas son cercanas)
+    const _mismaRef = (a, b, dias) => { const x = _digitos(a), y = _digitos(b), n = Math.min(x.length, y.length); return n >= 4 && (n >= 6 || dias <= 5) && (x.endsWith(y) || y.endsWith(x)); };
+    // Referencia anotada en la conciliación ("1309", "… REFERENCIA 084735001097 …"). "278.17" es un monto.
+    const _refDeNota = (n) => { const t = String(n || ''), l = t.match(/REFERENCIA\s+(\d{4,})/i); return l ? l[1] : (t.split(' · ').map(x => x.trim()).find(x => /^\d{4,}$/.test(x)) || ''); };
+
+    async function _cargarConc(forzar) {
+        if (_concLista && !forzar) return false;
+        const s = await _getDoc(_doc(_db, `${RUTA()}/cxc_auto_config`, 'conciliacion')), v = s.exists() ? s.data() : {};
+        const idx = v.meses || {}, nr = v.nr || {}; let cambio = false;
+        const bajar = (id) => _getDoc(_doc(_db, `${RUTA()}/cxc_auto_base`, id));
+        await Promise.all([
+            ...Object.keys(idx).filter(m => !(_concMeses[m] && _concInfo[m] && _concInfo[m].ms === idx[m].ms)).map(async m => { const d = await bajar(`conc_${m}`); _concMeses[m] = d.exists() ? JSON.parse(d.data().json) : []; cambio = true; }),
+            ...Object.keys(nr).filter(m => !(_nrMeses[m] && _nrInfo[m] === nr[m])).map(async m => { const d = await bajar(`nr_${m}`); _nrMeses[m] = d.exists() ? (d.data().filas || {}) : {}; cambio = true; })
+        ]);
+        _concInfo = idx; _nrInfo = nr; _concLista = true; if (cambio) _cruceConc = null;
+        return cambio;
+    }
+
+    // Guarda los meses leídos. Un archivo parcial solo reemplaza desde su primer día.
+    async function _guardarConc(porMes, por) {
+        const indice = {}, ms = Date.now();
+        for (const mes of Object.keys(porMes).sort()) {
+            const { rows: nuevas, archivo } = porMes[mes], viejas = _concMeses[mes] || [];
+            const desde = nuevas.map(r => _isoDeTexto(r.f)).sort()[0];
+            const k = (r) => `${r.f}|${r.b}|${Number(r.bs).toFixed(2)}`, notas = {};
+            viejas.forEach(r => { (notas[k(r)] = notas[k(r)] || []).push(r.n || ''); });      // el PDF no trae notas: se conservan
+            const rows = [...viejas.filter(r => _isoDeTexto(r.f) < desde), ...nuevas.map(r => { const n = (notas[k(r)] || []).shift(); return r.n || !n ? r : { ...r, n }; })];
+            await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_base`, `conc_${mes}`), { mes, json: JSON.stringify(rows) });
+            _concMeses[mes] = rows;
+            indice[mes] = { ms, n: rows.length, archivo, por };
+        }
+        await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_config`, 'conciliacion'), { meses: indice }, { merge: true });
+        _concInfo = { ..._concInfo, ...indice }; _concLista = true; _cruceConc = null;
+        const ultimo = Object.keys(porMes).sort().pop(); if (ultimo) _fijarPeriodo('mes', `${ultimo}-01`);
+    }
+
+    async function _subirConc(files) {
+        if (!_exigeRed()) return;
+        await _cargarConc(true);
+        const porMes = {}; let leidas = 0, malas = 0; const sin = [];
+        for (const file of files) {
+            _showModal('Leyendo archivo', `Leyendo la conciliación bancaria...<br><span class="text-xs text-gray-500">${_esc(file.name)}</span>`, null, '', null, false);
+            const { filas, descartadas } = await _leerArchivoConciliacion(file);
+            malas += descartadas; leidas += filas.length;
+            if (!filas.length) { sin.push(file.name); continue; }
+            const del = {};
+            filas.forEach(r => { const m = _isoDeTexto(r.f).slice(0, 7); (del[m] = del[m] || []).push(r); });
+            Object.keys(del).forEach(m => { if (!porMes[m] || del[m].length > porMes[m].rows.length) porMes[m] = { rows: del[m], archivo: file.name }; });
+        }
+        const meses = Object.keys(porMes).sort();
+        if (!meses.length) { _showModal('Sin datos', 'No se encontraron transferencias. El archivo debe ser la conciliación bancaria (PDF o Excel) con FECHA, CLIENTE, BANCO, MONTO, TASA y DÓLAR.'); return; }
+        const hasta = (rows) => (rows || []).map(r => _isoDeTexto(r.f)).sort().pop() || '';
+        const viejo = meses.filter(m => _concMeses[m] && hasta(porMes[m].rows) < hasta(_concMeses[m]));
+        const guardar = async () => {
+            _showModal('Guardando', 'Guardando la conciliación...', null, '', null, false);
+            try {
+                await _guardarConc(porMes, _yo());
+                _pintar();
+                const n = _cruzarConc().filas.filter(_porAplicar).length;
+                _showModal('Conciliación cargada', `<div class="text-left text-sm"><b>${leidas}</b> transferencias leídas (${meses.map(_nomMes).join(', ')}).${malas ? `<br><span class="text-red-600">${malas} línea(s) no se pudieron leer.</span>` : ''}${sin.length ? `<br><span class="text-red-600">Sin transferencias: ${sin.map(_esc).join(', ')}</span>` : ''}<br><br>Por aplicar a un cliente: <b>${n}</b></div>`);
+            } catch (e) { console.error('CXC Automático: no se pudo guardar la conciliación.', e); _showModal('Error', `No se pudo guardar la conciliación: ${_esc(e.message || e)}`); }
+        };
+        if (viejo.length) _showModal('Archivo más viejo', `<div class="text-left text-sm">${viejo.map(m => `<b>${_nomMes(m)}</b>: el archivo llega hasta el ${_f(hasta(porMes[m].rows))} y ya hay datos hasta el <b>${_f(hasta(_concMeses[m]))}</b>.`).join('<br>')}<br><br>Si continúa se pierden las transferencias posteriores.</div>`, () => setTimeout(guardar, 50), 'Reemplazar de todas formas');
+        else await guardar();
+    }
+
+    // Trae la que ya se cargó en el módulo CXC (solo la lee), para no subirla dos veces
+    async function _traerConc() {
+        if (!_exigeRed()) return;
+        _showModal('Un momento', 'Copiando la conciliación del CXC actual...', null, '', null, false);
+        await _cargarConc(true);
+        const s = await _getDoc(_doc(_db, `${RUTA()}/cxc`, 'conciliacion_indice')), idx = s.exists() ? (s.data().meses || {}) : {};
+        const meses = Object.keys(idx).filter(m => !_concInfo[m] || _ms(idx[m].updatedAt) > _concInfo[m].ms);
+        if (!meses.length) { _showModal('Sin cambios', Object.keys(idx).length ? 'La conciliación de este módulo ya está igual o más nueva que la del CXC actual.' : 'El módulo CXC no tiene ninguna conciliación cargada.'); return; }
+        const porMes = {};
+        await Promise.all(meses.map(async m => {
+            const [d, n] = await Promise.all([_getDoc(_doc(_db, `${RUTA()}/cxc`, `conciliacion_${m}`)), _getDoc(_doc(_db, `${RUTA()}/conciliacion_notas`, m))]);
+            const notas = n.exists() ? (n.data().notas || {}) : {}, rows = d.exists() ? (d.data().rows || []).map((r, i) => notas[i] ? { ...r, n: notas[i] } : r) : [];
+            if (rows.length) porMes[m] = { rows, archivo: idx[m].archivo || 'CXC actual' };
+        }));
+        await _guardarConc(porMes, _yo());
+        _pintar();
+        _showModal('Listo', `Se copió la conciliación de ${Object.keys(porMes).sort().map(_nomMes).join(', ')}. La del CXC actual no se modificó.`);
+    }
+
+    function _medioConc(r) {
+        if (r.manual) return { tipo: 'T', moneda: 'Bs' };
+        const b = _norm(r.b).toUpperCase(), efe = b === 'EFECTIVO' || b === 'E';
+        const moneda = r.t <= 1.0001 ? '$' : ((_BANCOS_BS.has(b) || /^BANCO/.test(b) || efe) && r.t < 1.7 * (_tasaConc[r.f] || r.t) ? 'Bs' : 'otra moneda');
+        return { tipo: efe ? 'E' : 'T', moneda };
+    }
+    let _tasaConc = {};
+
+    // Compara la conciliación con las cuentas de la prueba (mismos criterios que cxc.js)
+    // para saber cuáles transferencias ya están y cuáles faltan por aplicar.
+    function _cruzarConc() {
+        if (_cruceConc) return _cruceConc;
+        const nDia = (iso) => Math.round(Date.parse(iso + 'T12:00:00Z') / 86400000);
+        const filas = [], porClave = new Map(); _tasaConc = {};
+        Object.keys(_concMeses).sort().forEach(mes => {
+            const veces = {};
+            _concMeses[mes].forEach(r => {
+                const iso = _isoDeTexto(r.f); if (!iso) return;
+                const k0 = `${r.f}|${r.b}|${Number(r.bs).toFixed(2)}`, n = veces[k0] = (veces[k0] || 0) + 1;
+                const x = { ...r, key: `${k0}|${n}`, mes, iso, dia: nDia(iso), cent: Math.round(r.u * 100), noRep: _noRep(r), aplicado: 0, movs: [], est: 'libre' };
+                if (r.t > 1 && _BANCOS_BS.has(r.b) && !_tasaConc[r.f]) _tasaConc[r.f] = r.t;
+                filas.push(x); porClave.set(x.key, x);
+            });
+        });
+        // No reportadas montadas a mano. Si después sube el archivo del banco y la trae,
+        // es la misma: se usa la fila del archivo para no contarla dos veces.
+        const tomadas = new Set();
+        Object.keys(_nrMeses).sort().forEach(mes => Object.entries(_nrMeses[mes]).sort((a, b) => a[1].ms - b[1].ms).forEach(([id, r]) => {
+            if (r.borrada) return;
+            const igual = filas.find(x => !x.manual && !tomadas.has(x) && Math.abs(x.bs - r.bs) < 0.01 && Math.abs(_difDias(x.iso, r.iso)) <= 1);
+            if (igual) { tomadas.add(igual); porClave.set(`nr|${id}`, igual); if (!igual.n) igual.n = [r.ref, r.nota].filter(Boolean).join(' · '); return; }
+            const x = { f: _f(r.iso), c: '', b: r.b, bs: r.bs, t: r.t, u: r2(r.bs / r.t), n: [r.ref, r.nota].filter(Boolean).join(' · '), manual: id, ref: r.ref, nota: r.nota, por: r.por, ms: r.ms, key: `nr|${id}`, mes: r.iso.slice(0, 7), iso: r.iso, dia: nDia(r.iso), noRep: true, aplicado: 0, movs: [], est: 'libre' };
+            x.cent = Math.round(x.u * 100); filas.push(x); porClave.set(x.key, x);
+        }));
+        const huerfanos = [], enBanco = new Set();
+        _todosMovs().forEach(m => {
+            if (!m.conc || m.est !== 'ok') return;
+            const x = porClave.get(m.conc);
+            if (!x) { if (filas.length) huerfanos.push(m); return; }
+            x.aplicado = r2(x.aplicado + (m.concU || -m.monto)); x.movs.push(m);
+            x.est = x.u - x.aplicado > 0.02 ? 'parcial' : 'aplicada';
+        });
+        const libres = new Set(filas.filter(x => x.est === 'libre')), maxDia = filas.reduce((m, x) => Math.max(m, x.dia), 0);
+        const porCent = new Map(), porDia = new Map(), meter = (m, k, x) => { if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
+        libres.forEach(x => { meter(porCent, x.cent, x); meter(porDia, x.dia, x); });
+        const deMonto = (u, h) => { const c = Math.round(u * 100), o = []; for (let k = c - h; k <= c + h; k++) (porCent.get(k) || []).forEach(x => { if (libres.has(x)) o.push(x); }); return o; };
+        const deDias = (d, h) => { const o = []; for (let k = d - h; k <= d + h; k++) (porDia.get(k) || []).forEach(x => { if (libres.has(x)) o.push(x); }); return o; };
+        let pend = [];
+        _cuentas.forEach(c => {
+            let pal = null;
+            const ver = (t, d, a, mov) => {
+                if ((t !== 'T' && t !== 'E') || !d || !a || !(_concMeses[d.slice(0, 7)] || _nrMeses[d.slice(0, 7)])) return;
+                const dia = nDia(d); if (dia > maxDia) return;
+                pal = pal || [_palabrasNombre(c.nombre), _palabrasNombre(c.persona)];
+                pend.push({ c, d, dia, u: Math.abs(a), pal, mov });
+            };
+            if (c.base) c.base.x.forEach(t => ver(t.t, t.d, t.a));
+            c.movs.forEach(m => { if (!m.conc) ver(m.tipo, m.fecha, m.monto, m); });
+        });
+        const nombre = (x, f) => !x.noRep && _similitudNombre(x.c, f.pal) >= 0.5;
+        const cerca = (f) => (a, b) => Math.abs(a.dia - f.dia) - Math.abs(b.dia - f.dia);
+        const paso = (fn, est) => { pend = pend.filter(f => { const l = fn(f); if (!l || !l.length) return true; if (f.mov && !est) enBanco.add(f.mov.id); l.forEach(x => { libres.delete(x); x.est = est || 'cuadra'; x.conMov = f.mov; x.con = { k: f.c.k, nombre: f.c.nombre, fecha: f.d }; }); return false; }); };
+        // Lo montado aquí trae los bolívares exactos: con eso basta, aunque el nombre no coincida
+        paso(f => f.mov && f.mov.moneda !== '$' && f.mov.montoOrig ? deDias(f.dia, 3).filter(x => Math.abs(x.bs - f.mov.montoOrig) < 0.01).sort(cerca(f)).slice(0, 1) : null);
+        paso(f => deMonto(f.u, 1).filter(x => x.dia === f.dia && nombre(x, f)).slice(0, 1));
+        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 3 && nombre(x, f)).sort(cerca(f)).slice(0, 1));
+        paso(f => {          // varias transferencias que suman un solo abono
+            const c = deDias(f.dia, 3).filter(x => nombre(x, f)).sort(cerca(f)).slice(0, 10); let mejor = null;
+            for (let m = 1; m < (1 << c.length); m++) {
+                const s = c.filter((_, k) => m & (1 << k)); if (s.length < 2 || s.length > 4) continue;
+                if (Math.abs(s.reduce((t, x) => t + x.u, 0) - f.u) <= 0.011 * s.length && (!mejor || s.length < mejor.length)) mejor = s;
+            }
+            return mejor;
+        });
+        const rep = {}; pend.forEach(f => { const k = f.dia + '|' + Math.round(f.u * 100); rep[k] = (rep[k] || 0) + 1; });
+        paso(f => { const c = deMonto(f.u, 1).filter(x => x.dia === f.dia), k = Math.round(f.u * 100); return c.length === 1 && (rep[`${f.dia}|${k}`] || 0) + (rep[`${f.dia}|${k - 1}`] || 0) + (rep[`${f.dia}|${k + 1}`] || 0) === 1 ? c : null; }, 'posible');
+        paso(f => deMonto(f.u, 1).filter(x => Math.abs(x.dia - f.dia) <= 10 && nombre(x, f)).sort(cerca(f)).slice(0, 1));
+        paso(f => deDias(f.dia, 1).filter(x => Math.abs(x.u - f.u) <= 0.05 && nombre(x, f)).slice(0, 1));
+        _cruceConc = { filas, porClave, huerfanos, enBanco, hasta: maxDia ? new Date(maxDia * 86400000).toISOString().slice(0, 10) : '' };
+        return _cruceConc;
+    }
+    const _resta = (x) => r2(x.u - x.aplicado);
+    // Lo que pide acción: las no reportadas sin dueño y las que ya traen nombre pero no están en ninguna cuenta
+    const _porAplicar = (x) => (x.est === 'libre' || x.est === 'parcial') && x.u > 0.02 && (x.noRep || x.est === 'parcial' || (_est && x.iso > _masDias(_est.fechaBase, -4)));
+
+    // Clientes a los que puede pertenecer una transferencia
+    function _sugerencias(x) {
+        const l = new Map(), poner = (c, p, por) => { if (!l.has(c.k) || l.get(c.k).p < p) l.set(c.k, { c, p, por }); };
+        if (!x.noRep) {
+            const n = _norm(x.c);
+            _todosMovs().forEach(m => { if (m.concC && m.est === 'ok' && _norm(m.concC) === n && _cuentas.has(m.clave)) poner(_cuentas.get(m.clave), 300, 'Así se aplicó antes'); });
+            _cuentas.forEach(c => {
+                const s = _similitudNombre(x.c, [_palabrasNombre(c.nombre), _palabrasNombre(c.persona)]), q = _puntaje(x.c, c.nombre);
+                const igual = Math.abs(c.saldo - x.u) <= 0.05 ? 20 : 0;
+                if (s >= 0.5 || q >= 42) poner(c, 100 * s + q + igual + (c.saldo > 0.05 ? 5 : 0), 'Nombre parecido');
+            });
+        } else _cuentas.forEach(c => {
+            if (Math.abs(c.saldo - x.u) <= 0.05) poner(c, 50, 'Debe ese mismo monto');
+            else if (c.saldo > 0.05 && ((c.base ? c.base.x.slice(-8) : []).some(t => t.t === 'F' && Math.abs(t.a - x.u) <= 0.02) || c.movs.some(m => m.tipo === 'F' && Math.abs(m.monto - x.u) <= 0.02))) poner(c, 40, 'Tiene una factura por ese monto');
+        });
+        return [...l.values()].sort((a, b) => b.p - a.p).slice(0, 4);
+    }
+
+    // ─────────── Libro de transferencias ───────────
+    // Todo lo recibido, sin repetir: lo del archivo del banco, las no reportadas montadas a
+    // mano y las transferencias que se montaron directo a un cliente en Pagos.
+    function _libro() {
+        const z = _cruzarConc(), l = [];
+        z.filas.forEach(x => {
+            const base = { x, iso: x.iso, banco: x.b, bs: x.bs, tasa: x.t, usd: x.u, moneda: _medioConc(x).moneda, ref: x.ref || _refDeNota(x.n), nota: x.manual ? x.nota : (x.n || ''), por: x.por || '', ms: x.ms || 0, noRep: x.noRep, cliente: x.noRep ? '' : x.c, estado: x.noRep ? 'No reportada' : 'Con nombre, sin montar al cliente' };
+            if (x.movs.length) {
+                let bs = x.bs, u = x.u;            // repartida entre varios: una línea por cada uno
+                x.movs.forEach(m => {
+                    const parte = x.movs.length > 1 || x.est === 'parcial', b = parte ? m.montoOrig : x.bs, v = m.concU || -m.monto;
+                    bs = r2(bs - b); u = r2(u - v);
+                    l.push({ ...base, bs: b, usd: parte ? v : x.u, noRep: false, cliente: m.cliente, k: m.clave, estado: x.noRep ? 'No reportada, aplicada al cliente' : 'Montada al cliente', ref: base.ref || m.ref || '', nota: [base.nota, m.nota].filter(Boolean).join(' · '), por: m.por, ms: m.ms });
+                });
+                if (x.est === 'parcial') l.push({ ...base, bs, usd: u, estado: x.noRep ? 'No reportada (resto)' : 'Resto sin montar' });
+            } else if (x.est === 'cuadra') l.push({ ...base, noRep: false, cliente: x.con.nombre, k: x.con.k, estado: x.conMov ? 'Montada al cliente' : 'Ya estaba en el CXC', por: x.conMov ? x.conMov.por : base.por, ms: x.conMov ? x.conMov.ms : base.ms, ref: base.ref || (x.conMov && x.conMov.ref) || '' });
+            else if (x.est === 'posible') l.push({ ...base, estado: `${base.estado} (posible: ${x.con.nombre})` });
+            else l.push(base);
+        });
+        const sueltas = new Set(z.huerfanos.map(m => m.id));
+        _todosMovs().forEach(m => {
+            if (m.org !== 'pago' || m.est !== 'ok' || m.medio !== 'transferencia' || z.enBanco.has(m.id) || (m.conc && z.filas.length && !sueltas.has(m.id))) return;
+            l.push({ iso: m.fecha, banco: String(m.banco || '').toUpperCase(), bs: m.montoOrig, tasa: m.tasa, usd: -m.monto, moneda: m.moneda, ref: m.ref || '', nota: m.nota || '', por: m.por, ms: m.ms, noRep: false, cliente: m.cliente, k: m.clave, estado: 'Montada al cliente' });
+        });
+        return l.sort((a, b) => a.iso.localeCompare(b.iso) || (a.ms || 0) - (b.ms || 0));
+    }
+
+    // ─────────── Período: día, semana, mes o lapso ───────────
+    const _per = { modo: 'mes', d: '', h: '', ancla: '', vista: '', abierto: false };
+    function _fijarPeriodo(modo, iso) {
+        _per.modo = modo; _per.ancla = ''; _per.vista = iso.slice(0, 7);
+        const [a, m] = iso.split('-').map(Number), ds = (new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7;
+        if (modo === 'semana') { _per.d = _masDias(iso, -ds); _per.h = _masDias(_per.d, 6); }
+        else if (modo === 'mes') { _per.d = `${iso.slice(0, 7)}-01`; _per.h = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); }
+        else if (modo === 'todo') { _per.d = ''; _per.h = ''; }
+        else { _per.d = iso; _per.h = iso; }
+    }
+    function _tocarDia(iso) {
+        if (_per.modo !== 'lapso') { const v = _per.vista; _fijarPeriodo(_per.modo, iso); _per.vista = v; return; }
+        // Lapso: el primer toque marca el inicio y el segundo el final
+        if (!_per.ancla) { _per.ancla = _per.d = _per.h = iso; }
+        else { [_per.d, _per.h] = [_per.ancla, iso].sort(); _per.ancla = ''; }
+    }
+    const _enPeriodo = (x) => _per.modo === 'todo' || (x.iso >= _per.d && x.iso <= _per.h);
+    const _txtPeriodo = () => _per.modo === 'todo' ? 'Todo lo registrado' : (_per.modo === 'mes' ? _nomMes(_per.d.slice(0, 7)).replace(/^./, c => c.toUpperCase()) : (_per.d === _per.h ? `${_nomDia(_per.d)} ${_f(_per.d)}`.replace(/^./, c => c.toUpperCase()) : `Del ${_f(_per.d)} al ${_f(_per.h)}`));
+    function _calPeriodo(libro) {
+        const [a, m] = _per.vista.split('-').map(Number), n = new Date(Date.UTC(a, m, 0)).getUTCDate(), hueco = (new Date(Date.UTC(a, m - 1, 1)).getUTCDay() + 6) % 7;
+        const cuenta = {}, nr = {}; libro.forEach(x => { if (x.iso.startsWith(_per.vista)) { cuenta[x.iso] = (cuenta[x.iso] || 0) + 1; if (x.noRep) nr[x.iso] = 1; } });
+        const mueve = (k) => new Date(Date.UTC(a, m - 1 + k, 1)).toISOString().slice(0, 7);
+        return `<div class="mt-3 pt-3 border-t border-gray-100">
+            <div class="flex justify-between items-center mb-2">${_btn('perMes', '‹', { m: mueve(-1) }, BL)}<p class="font-bold text-sm text-[#16305C] capitalize">${_nomMes(_per.vista)}</p>${_btn('perMes', '›', { m: mueve(1) }, BL)}</div>
+            <div class="grid grid-cols-7 gap-1 text-center">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="text-[10px] font-bold text-gray-500">${x}</span>`).join('')}${'<span></span>'.repeat(hueco)}${Array.from({ length: n }, (_, i) => {
+        const d = `${_per.vista}-${String(i + 1).padStart(2, '0')}`, si = _enPeriodo({ iso: d });
+        return `<button data-a="perDia" data-d="${d}" class="rounded-lg py-1.5 leading-tight ${si ? 'text-white' : (cuenta[d] ? 'bg-gray-100 text-gray-800' : 'text-gray-400')} ${d === _hoy() ? 'ring-2 ring-[#3A6FA8]' : ''}" ${si ? `style="background:${AZUL}"` : ''}><span class="block text-sm font-bold">${i + 1}</span><span class="block text-[9px]">${cuenta[d] || '&nbsp;'}${nr[d] ? ' <b class="text-amber-500">●</b>' : ''}</span></button>`;
+    }).join('')}</div>
+            <p class="text-[11px] text-gray-500 mt-2">${_per.modo === 'lapso' ? (_per.ancla ? `Desde el <b>${_f(_per.ancla)}</b>. Toque ahora el último día.` : 'Toque el primer día y luego el último.') : (_per.modo === 'mes' ? 'Use las flechas para cambiar de mes.' : `Toque ${_per.modo === 'semana' ? 'cualquier día de la semana' : 'el día'} que quiere ver.`)} <b class="text-amber-500">●</b> tiene no reportadas.</p></div>`;
+    }
+
+    // ─────────── Pantalla de la conciliación ───────────
+    function _vistaConc() {
+        if (!_concLista) return '<p class="text-center text-gray-500 py-16 text-sm">Leyendo la conciliación...</p>';
+        if (!_per.d && _per.modo !== 'todo') _fijarPeriodo('mes', _hoy());
+        const ult = Object.values(_concInfo).sort((a, b) => b.ms - a.ms)[0], op = (v, t, s) => `<option value="${v}" ${v === s ? 'selected' : ''}>${t}</option>`;
+        const libro = _libro(), l = libro.filter(_enPeriodo), nr = l.filter(x => x.noRep), con = l.filter(x => !x.noRep), suma = (q) => _usd(q.reduce((s, x) => s + x.usd, 0));
+        const dato = (t, q, cl) => `<div class="rounded-lg p-2 ${cl}"><p class="text-[10px] text-gray-600">${t}</p><p class="font-extrabold text-sm">${suma(q)}</p><p class="text-[11px] text-gray-600">${q.length} transf.</p></div>`;
+        return `${_btn('nrNueva', '+ Montar transferencia no reportada', {}, 'w-full bg-[#16305C] text-white !py-3 !text-sm')}
+            ${_tarj(`<div class="flex justify-between items-end gap-2"><label class="flex-1 min-w-0 text-[10px] font-bold uppercase tracking-wider text-gray-500">Período<select id="caPerModo" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-sm font-normal normal-case tracking-normal text-gray-800 bg-white">${[['dia', 'Un día'], ['semana', 'Una semana'], ['mes', 'Un mes'], ['lapso', 'Lapso de tiempo'], ['todo', 'Todo']].map(([v, t]) => op(v, t, _per.modo)).join('')}</select></label>${_per.modo === 'todo' ? '' : _btn('perCal', _per.abierto ? 'Cerrar calendario' : 'Calendario', {}, BL + ' shrink-0 !py-2.5')}</div>
+                <p class="text-sm font-bold text-[#16305C] mt-2">${_txtPeriodo()}</p>
+                ${_per.abierto && _per.modo !== 'todo' ? _calPeriodo(libro) : ''}
+                <div class="grid grid-cols-3 gap-2 text-center mt-3">${dato('TOTAL', l, 'bg-gray-50')}${dato('CON CLIENTE', con, 'bg-green-50')}${dato('NO REPORTADAS', nr, 'bg-amber-50')}</div>
+                <div class="mt-3">${_btn('concExcel', `Descargar Excel · ${_txtPeriodo()}`, {}, 'w-full border border-green-700 text-green-800 bg-white !py-2.5')}</div>`)}
+            <div class="grid grid-cols-2 gap-2">
+                <select id="caConcFiltro" class="border border-gray-300 rounded-lg p-2 text-sm bg-white">${[['todas', 'Todas'], ['norep', 'No reportadas'], ['cliente', 'Con cliente'], ['aplicar', 'Sin montar al cliente']].map(([v, t]) => op(v, t, _concFiltro)).join('')}</select>
+                <input id="caConcBuscar" type="search" value="${_esc(_concBusca)}" placeholder="Buscar..." autocomplete="off" class="border border-gray-300 rounded-lg px-3 py-2 text-base outline-none focus:border-[#16305C]">
+            </div>
+            <div id="caConcLista" class="space-y-2">${_filasConc(l)}</div>
+            ${_tarj(`${_tit('Archivo del banco (opcional)', ult ? `Última carga: ${_f(_isoVE(ult.ms))}, ${_hora(ult.ms)} · ${_esc(ult.por || '')} · ${_esc(ult.archivo || '')}` : 'Si ya lleva la conciliación en PDF o Excel, puede subirla: se une con lo montado aquí sin repetir')}
+                <div class="flex flex-wrap gap-2 mt-3"><label class="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${BL}">Subir conciliación<input id="caConcArchivo" type="file" accept=".pdf,.xlsx,.xls" multiple class="hidden"></label>${_btn('traerConc', 'Copiar la del CXC actual', {}, BL)}</div>`)}`;
+    }
+    function _filasConc(dadas) {
+        const z = _cruzarConc(), q = _norm(_concBusca), qn = _digitos(_concBusca), activa = _est && _est.run;
+        const l = (dadas || _libro().filter(_enPeriodo)).filter(y => (_concFiltro === 'todas' || (_concFiltro === 'norep' ? y.noRep : (_concFiltro === 'cliente' ? !y.noRep : y.x && _porAplicar(y.x) && !y.k)))
+            && (!q || _norm(`${y.cliente} ${y.banco} ${y.ref} ${y.nota} ${y.noRep ? 'no reportada' : ''}`).includes(q) || (qn.length >= 2 && (_digitos(Number(y.bs).toFixed(2)).startsWith(qn) || _digitos(y.usd.toFixed(2)).startsWith(qn))))).reverse();
+        return `${z.huerfanos.length ? _tarj(`<p class="text-xs text-amber-800"><b>${z.huerfanos.length} pago(s) aplicado(s)</b> ya no aparecen igual en la conciliación cargada: ${z.huerfanos.slice(0, 5).map(m => `${_esc(m.cliente)} ${_f(m.fecha)} ${_usd(-m.monto)}`).join(' · ')}. Revise si se corrigió el monto o la fecha.</p>`, '!bg-amber-50 !border-amber-300') : ''}
+            <p class="text-[11px] text-gray-500">${l.length} transferencia(s) · ${_usd(l.reduce((s, y) => s + y.usd, 0))}</p>${l.slice(0, 100).map(y => {
+        const x = y.x, puede = x && activa && !y.k && x.u > 0.02;
+        return `<div class="border rounded-lg p-3 ${y.noRep ? 'bg-amber-50 border-amber-300' : 'bg-white border-gray-200'}">
+                <div class="flex justify-between gap-2"><p class="text-sm font-bold ${y.noRep ? 'text-amber-800' : 'text-gray-800'} min-w-0 break-words">${y.noRep ? 'NO REPORTADA' : (y.k ? `<button data-a="cuenta" data-k="${_esc(y.k)}" class="text-left underline decoration-dotted">${_esc(y.cliente)}</button>` : _esc(y.cliente))}</p><p class="text-sm font-bold shrink-0">${_usd(y.usd)}</p></div>
+                <p class="text-[11px] text-gray-600">${_f(y.iso)} · ${_esc(y.banco || 'sin banco')} · ${y.moneda === '$' ? 'dólares' : `${y.moneda} ${_bs(y.bs)} a ${_tasaTxt(y.tasa)}`}${y.ref ? ` · Ref. ${_esc(y.ref)}` : ''}</p>
+                ${y.nota && y.nota !== y.ref ? `<p class="text-[11px] text-gray-500 italic break-words">${_esc(y.nota)}</p>` : ''}
+                <p class="text-[11px] ${y.k ? 'text-green-700' : 'text-amber-700'}">${y.k ? '✓ ' : ''}${_esc(y.estado)}${y.por ? ` · <span class="text-gray-500">${_esc(y.por)}, ${_f(_isoVE(y.ms))} ${_hora(y.ms)}</span>` : ''}</p>
+                ${puede || (x && x.manual && !x.movs.length) ? `<div class="flex flex-wrap gap-2 mt-2">${puede ? _btn('concAplicar', 'Aplicar a un cliente', { key: x.key }) : ''}${x.manual && !x.movs.length && !y.k ? _btn('nrEditar', 'Editar', { id: x.manual }, BL) + _btn('nrBorrar', 'Eliminar', { id: x.manual }, RJ) : ''}</div>` : ''}</div>`;
+    }).join('') || _tarj('<p class="text-sm text-gray-600 text-center">No hay transferencias en este período con ese filtro.</p>')}${l.length > 100 ? '<p class="text-center text-xs text-gray-500 py-2">Se muestran las 100 más recientes. Use el buscador o un período más corto; el Excel las trae todas.</p>' : ''}`;
+    }
+
+    // ─────────── Montar una no reportada ───────────
+    const _formNR = { fecha: '', banco: 'MERCANTIL' };
+    const _nrDe = (id) => Object.keys(_nrMeses).filter(m => _nrMeses[m][id]).map(m => ({ ..._nrMeses[m][id], mes: m })).sort((a, b) => (a.borrada ? 1 : 0) - (b.borrada ? 1 : 0))[0] || null;
+    function _panelNR(id) {
+        const r = id ? _nrDe(id) : null, num = (n) => n ? String(n).replace('.', ',') : '';
+        _panel(id ? 'Editar no reportada' : 'Transferencia no reportada', 'Dinero que llegó al banco y no se sabe de quién es', `
+            <div class="space-y-3">
+                <div class="grid grid-cols-2 gap-2">${_campo('caNrFecha', 'Fecha', `value="${r ? r.iso : (_formNR.fecha || _hoy())}" max="${_hoy()}"`, 'date')}${_campo('caNrBanco', 'Banco', `list="caNrBancos" value="${_esc(r ? r.b : _formNR.banco)}" autocomplete="off"`)}<datalist id="caNrBancos">${BANCOS.map(b => `<option value="${b}">`).join('')}</datalist></div>
+                <div class="grid grid-cols-2 gap-2">${_campo('caNrMonto', 'Monto en bolívares', `inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r ? num(r.bs) : ''}"`)}${_campo('caNrTasa', 'Tasa BCV', `inputmode="decimal" autocomplete="off" value="${r ? num(r.t) : ''}"`)}</div>
+                ${_campo('caNrRef', 'Referencia', `autocomplete="off" value="${_esc(r ? r.ref : '')}"`)}
+                ${_campo('caNrNota', 'Nota (opcional)', `maxlength="300" autocomplete="off" placeholder="Teléfono, quién transfirió, concepto..." value="${_esc(r ? r.nota : '')}"`)}
+                <div id="caNrCalculo"></div>
+                ${_btn('nrGuardar', id ? 'Guardar cambios' : 'Guardar', { id: id || '' }, 'w-full bg-[#16305C] text-white !py-3 !text-sm')}</div>`);
+        if (r) _calcularNR(); else _tasaNR();
+    }
+    async function _tasaNR() {
+        const iso = _val('caNrFecha'), t = await _tasaDe(iso), el = document.getElementById('caNrTasa');
+        if (el && _val('caNrFecha') === iso) { el.value = t ? String(t).replace('.', ',') : ''; el.placeholder = t ? '' : 'Sin tasa ese día'; }
+        _calcularNR();
+    }
+    const _datosNR = () => ({ iso: _val('caNrFecha'), b: _val('caNrBanco').toUpperCase(), bs: r2(_num(_val('caNrMonto'))), t: _num(_val('caNrTasa')), ref: _val('caNrRef'), nota: _val('caNrNota') });
+    // ¿Ya está en la conciliación, a nombre de un cliente o como no reportada?
+    function _revisarNR(d, id) {
+        const graves = [];
+        _libro().forEach(y => {
+            if (y.x && id && y.x.manual === id) return;
+            const dias = d.iso ? Math.abs(_difDias(y.iso, d.iso)) : 99, r = d.ref && y.ref && _mismaRef(d.ref, y.ref, dias), m = d.bs > 0 && y.moneda !== '$' && Math.abs(y.bs - d.bs) < 0.01 && dias <= 3;
+            if (r || m) graves.push(`${r ? 'Misma referencia' : 'Mismo monto en bolívares'}: ${y.noRep ? 'no reportada' : y.cliente}, ${_f(y.iso)}, Bs ${_bs(y.bs)}${y.banco ? ', ' + y.banco : ''}${y.ref ? ', ref. ' + y.ref : ''}${y.por ? ` (montada por ${y.por})` : ''}`);
+        });
+        return { graves: [...new Set(graves)], leves: [], info: '' };
+    }
+    function _calcularNR() {
+        const c = document.getElementById('caNrCalculo'); if (!c) return;
+        const d = _datosNR(), id = document.querySelector('#caPanel [data-a=nrGuardar]')?.dataset.id;
+        c.innerHTML = `<p class="text-sm bg-gray-50 rounded-lg p-2.5">${d.bs > 0 && d.t > 0 ? `Bs ${_bs(d.bs)} ÷ ${_tasaTxt(d.t)} = <b>${_usd(d.bs / d.t)}</b>` : `<span class="text-xs text-gray-500">${d.bs > 0 ? 'Falta la tasa.' : 'Indique el monto.'}</span>`}</p>${_avisosHTML(_revisarNR(d, id))}`;
+    }
+    async function _grabarNR(mes, id, datos) {
+        const ms = Date.now(), limpio = _limpio(datos);
+        await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_base`, `nr_${mes}`), { mes, filas: { [id]: limpio } }, { merge: true });
+        await _setDoc(_doc(_db, `${RUTA()}/cxc_auto_config`, 'conciliacion'), { nr: { [mes]: ms } }, { merge: true });
+        // No se anota la marca nueva como propia: la próxima lectura trae también lo de otros
+        _nrMeses[mes] = { ...(_nrMeses[mes] || {}), [id]: { ...((_nrMeses[mes] || {})[id] || {}), ...limpio } };
+        _cruceConc = null;
+    }
+    async function _guardarNR(id) {
+        const d = _datosNR();
+        if (!d.iso || d.iso > _hoy()) { _showModal('Fecha no válida', 'La fecha de la transferencia no puede ser futura.'); return; }
+        if (!(d.bs > 0)) { _showModal('Falta el monto', 'Indique el monto en bolívares.'); return; }
+        if (!(d.t > 0)) { _showModal('Falta la tasa', 'Indique la tasa BCV de ese día.'); return; }
+        if (!d.b) { _showModal('Falta el banco', 'Indique a qué banco llegó.'); return; }
+        if (!_exigeRed()) return;
+        if (_est && _est.run) await _cargarDias();
+        await _cargarConc(true);           // por si otro administrador ya la montó
+        const rev = _revisarNR(d, id), viejo = id ? _nrDe(id) : null, nid = id || _id('t'), mes = d.iso.slice(0, 7);
+        if (viejo) { const x = _cruzarConc().porClave.get(`nr|${id}`); if (viejo.borrada || (x && x.movs.length)) { _cerrarPanel(); _pintar(); _showModal('No se puede editar', viejo.borrada ? 'Otro administrador eliminó esta transferencia.' : 'Esta transferencia ya se aplicó a un cliente.'); return; } }
+        await _confirmarPago(rev, async () => {
+            await _grabarNR(mes, nid, { ...d, borrada: false, ms: viejo ? viejo.ms : Date.now(), por: viejo ? viejo.por : _yo(), ...(viejo ? { editada: Date.now(), editPor: _yo() } : {}) });
+            if (viejo && viejo.mes !== mes) await _grabarNR(viejo.mes, nid, { borrada: true });
+            _formNR.fecha = d.iso; _formNR.banco = d.b;
+            if (_per.modo !== 'todo' && !_enPeriodo(d)) _fijarPeriodo('mes', d.iso);
+            _cerrarPanel(); _pintar();
+        }, 'transferencia');
+    }
+    function _borrarNR(id) {
+        const r = _nrDe(id); if (!r) return;
+        _siYNo('Eliminar no reportada', `¿Eliminar la transferencia del <b>${_f(r.iso)}</b> por <b>Bs ${_bs(r.bs)}</b>? Dejará de salir en la conciliación.`, async () => {
+            await _cargarConc(true); if (_est && _est.run) await _cargarDias();
+            const x = _cruzarConc().porClave.get(`nr|${id}`);
+            if (x && x.movs.length) { setTimeout(() => _showModal('No se puede eliminar', 'Esta transferencia ya se aplicó a un cliente. Anule primero ese pago.'), 100); _pintar(); return; }
+            await _grabarNR(r.mes, id, { borrada: true, borradaPor: _yo(), borradaMs: Date.now() }); _pintar();
+        }, 'Sí, eliminar');
+    }
+
+    function _panelConc() {
+        const x = _cruzarConc().porClave.get(_concSel.key); if (!x) return;
+        const c = _concSel.k && _cuentas.get(_concSel.k), m = _medioConc(x), dato = (a, b) => b ? `<div class="flex justify-between gap-3 py-1 border-b border-gray-100 text-sm"><span class="text-gray-500">${a}</span><span class="font-semibold text-right break-words min-w-0">${b}</span></div>` : '';
+        const fila = (y, por) => `<button data-a="concCliente" data-k="${_esc(y.k)}" class="w-full flex justify-between gap-2 text-left border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"><span class="min-w-0"><span class="block truncate font-semibold">${_esc(y.nombre)}</span><span class="block text-[11px] text-gray-500">${por}</span></span><b class="shrink-0 ${_color(y.saldo)}">${_usd(y.saldo)}</b></button>`;
+        const sug = c ? [] : _sugerencias(x);
+        _panel('Aplicar transferencia', x.noRep ? 'No reportada' : x.c, `
+            <div class="mb-3">${dato('Fecha', _f(x.iso))}${dato('Banco', _esc(x.b))}${dato('Monto', m.moneda === '$' ? _usd(x.bs) : `${m.moneda} ${_bs(x.bs)}`)}${m.moneda === '$' ? '' : dato('Tasa', _tasaTxt(x.t))}${dato('En dólares', _usd(x.u))}${x.aplicado ? dato('Por aplicar', _usd(_resta(x))) : ''}${dato('Nota', _esc(x.n || ''))}</div>
+            ${x.est === 'posible' ? `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2.5 mb-3">Revise antes: <b>${_esc(x.con.nombre)}</b> ya tiene un abono del ${_f(x.con.fecha)} por este mismo monto. Puede ser esta misma transferencia.</p>` : ''}
+            ${c ? `<div class="flex justify-between items-center gap-2 border border-blue-300 bg-blue-50 rounded-lg px-3 py-2"><div class="min-w-0"><p class="text-sm font-bold truncate">${_esc(c.nombre)}</p><p class="text-[11px] text-gray-600">Debe <b>${_usd(c.saldo)}</b></p></div><button data-a="concCliente" data-k="" class="text-xs font-bold text-[#16305C] underline shrink-0">Cambiar</button></div>
+                <div class="grid grid-cols-2 gap-2 mt-3">${_campo('caConcMonto', 'Monto a aplicar ($)', `inputmode="decimal" autocomplete="off" value="${String(_resta(x)).replace('.', ',')}"`)}${_campo('caConcNota', 'Nota (opcional)', 'maxlength="200" autocomplete="off"')}</div>
+                <div id="caConcCalculo" class="mt-3"></div>
+                <div class="mt-3">${_btn('concGuardar', 'Aplicar al cliente', {}, 'w-full bg-[#16305C] text-white !py-3 !text-sm')}</div>`
+        : `${sug.length ? `${_tit('Posibles clientes')}<div class="space-y-1 mt-1 mb-3">${sug.map(s => fila(s.c, s.por)).join('')}</div>` : ''}
+                <label class="block text-xs font-bold text-gray-700">Buscar cliente<input id="caConcCliente" type="search" autocomplete="off" placeholder="Escriba el nombre" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal outline-none focus:border-[#16305C]"></label><div id="caConcOpc" class="space-y-1 mt-1"></div>`}`);
+        if (c) _calcularConc();
+    }
+    function _datosConc() {
+        const x = _cruzarConc().porClave.get(_concSel.key), c = _cuentas.get(_concSel.k), usd = r2(_num(_val('caConcMonto'))), m = _medioConc(x);
+        const todo = Math.abs(usd - x.u) <= 0.005;
+        return { x, c, usd, p: { k: c.k, tipo: m.tipo, usd, moneda: m.moneda, orig: todo ? x.bs : r2(x.bs * usd / x.u), fecha: x.iso, ref: x.ref || _refDeNota(x.n), conc: x.key } };
+    }
+    function _calcularConc() {
+        const d = document.getElementById('caConcCalculo'); if (!d) return;
+        const { x, c, usd, p } = _datosConc();
+        if (!(usd > 0)) { d.innerHTML = '<p class="text-xs text-gray-500">Indique el monto.</p>'; return; }
+        if (usd > _resta(x) + 0.005) { d.innerHTML = `<p class="text-xs text-red-600 font-bold">No puede pasar de ${_usd(_resta(x))}.</p>`; return; }
+        const q = r2(c.saldo - usd);
+        d.innerHTML = `<p class="text-xs text-gray-600 bg-gray-50 rounded-lg p-2.5">Deuda: ${_usd(c.saldo)} → <b class="${_color(q)}">${_usd(q)}</b>${q < -0.009 ? ' (saldo a favor)' : ''}</p>${_avisosHTML(_revisarPago(p))}`;
+    }
+    async function _guardarConcAplicada() {
+        const { x, c, usd } = _datosConc();
+        if (!(usd > 0) || usd > _resta(x) + 0.005) { _showModal('Monto no válido', `Indique un monto entre $0.01 y ${_usd(_resta(x))}.`); return; }
+        if (!_exigeRed()) return;
+        const key = x.key, nota = _val('caConcNota');
+        await _cargarDias();                       // por si otro administrador la aplicó mientras tanto
+        const y = _cruzarConc().porClave.get(key);
+        if (!y || usd > _resta(y) + 0.005) { _cerrarPanel(); _pintar(); _showModal('Ya fue aplicada', `Esta transferencia ya se aplicó a ${_esc(((y && y.movs) || []).map(m => m.cliente).join(', ') || 'otro cliente')}.`); return; }
+        const m = _medioConc(y), { p } = _datosConc(), rev = _revisarPago(p);
+        const guardar = async () => {
+            await _guardarEnDia(_diaDeTrabajo(Date.now()), { movs: { [_id('p')]: {
+                clave: c.k, cliente: c.nombre, fecha: y.iso, tipo: m.tipo, monto: -usd, ret: 0, org: 'pago', est: 'ok', medio: m.tipo === 'E' ? (m.moneda === '$' ? 'efectivo_usd' : 'efectivo_bs') : 'transferencia',
+                moneda: m.moneda, montoOrig: p.orig, tasa: y.t, banco: y.b, ref: p.ref, nota, conc: key, concC: y.noRep ? '' : y.c, concN: y.n || '', avisos: rev.graves.length + rev.leves.length, ms: Date.now(), por: _yo()
+            } } });
+            _concSel = null; _cerrarPanel(); _pintar();
+        };
+        await _confirmarPago(rev, guardar);
+    }
+
     // ─────────── Panel sobre la pantalla (estado de cuenta, formularios) ───────────
     function _panel(titulo, sub, html) {
         _cerrarPanel();
@@ -1017,6 +1754,7 @@
         document.body.appendChild(p);
         p.addEventListener('click', (e) => { if (e.target === p) _cerrarPanel(); else _alTocar(e); });
         p.addEventListener('input', _alEscribir);
+        p.addEventListener('change', _alCambiar);
     }
     function _cerrarPanel() { document.getElementById('caPanel')?.remove(); }
     const _val = (id) => (document.getElementById(id)?.value || '').trim();
@@ -1034,18 +1772,21 @@
     function _vistaPagos() {
         const dia = _diaDeTrabajo(Date.now()), f = _formPago;
         const lista = _movs(dia).filter(m => m.org === 'pago').sort((a, b) => b.ms - a.ms), ok = lista.filter(m => m.est === 'ok');
-        const porMedio = {}; ok.forEach(m => { porMedio[m.medio] = r2((porMedio[m.medio] || 0) - (m.tipo === 'R' ? m.ret : m.monto)); });
-        return _tarj(`${_tit('Montar un pago', 'Móntelo cuando ya lo haya verificado en el banco')}
+        const porMedio = {}; ok.forEach(m => { const x = porMedio[m.medio] = porMedio[m.medio] || { n: 0, rec: 0 }; x.n = r2(x.n - (m.tipo === 'R' ? m.ret : m.monto)); if (m.equiv) x.rec = r2(x.rec + m.montoOrig); });
+        const cortes = [..._dias.keys()].filter(d => d <= _est.corteHasta && _dias.get(d).corte).sort().reverse().slice(0, 31);
+        return _tarjetaPago(_ultimoPago(false), 'Último pago montado') + _tarj(`${_tit('Montar un pago', 'Móntelo cuando ya lo haya verificado en el banco')}
             <div class="mt-3 space-y-3">
                 <div id="caPagoCliente"></div>
                 <div class="grid grid-cols-2 gap-2">
                     ${_campo('caPagoFecha', 'Fecha del pago', `value="${f.fecha || _hoy()}" max="${_hoy()}"`, 'date')}
-                    <label class="block text-xs font-bold text-gray-700">Medio<select id="caPagoMedio" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white">${Object.entries(MEDIOS).map(([k, m]) => `<option value="${k}" ${f.medio === k ? 'selected' : ''}>${m.txt}</option>`).join('')}</select></label>
+                    <label class="block text-xs font-bold text-gray-700">Medio<select id="caPagoMedio" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white">${Object.entries(MEDIOS).filter(([, m]) => !m.oculto).map(([k, m]) => `<option value="${k}" ${f.medio === k ? 'selected' : ''}>${m.txt}</option>`).join('')}</select></label>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                     ${_campo('caPagoMonto', '<span id="caPagoMontoEt">Monto</span>', 'inputmode="decimal" autocomplete="off" placeholder="0,00"')}
                     <div id="caPagoTasaCaja">${_campo('caPagoTasa', 'Tasa', 'inputmode="decimal" autocomplete="off"')}</div>
+                    <div id="caPagoEquivCaja">${_campo('caPagoEquiv', 'Equivalente en $ a BCV', 'inputmode="decimal" autocomplete="off" placeholder="0,00"')}</div>
                 </div>
+                <p id="caPagoEquivTxt" class="text-[11px] text-gray-500 !mt-1"></p>
                 <div class="grid grid-cols-2 gap-2" id="caPagoBancoCaja">
                     ${_campo('caPagoBanco', 'Banco', `list="caBancos" value="${_esc(f.banco)}" autocomplete="off"`)}
                     ${_campo('caPagoRef', 'Referencia', 'autocomplete="off"')}
@@ -1053,10 +1794,13 @@
                 </div>
                 ${_campo('caPagoNota', 'Nota (opcional)', 'maxlength="200" autocomplete="off"')}
                 <div id="caPagoCalculo" class="text-sm bg-gray-50 rounded-lg p-2.5"></div>
+                <div id="caPagoAvisos"></div>
                 <button data-a="guardarPago" class="w-full py-3 rounded-lg text-white font-bold text-sm" style="background:${AZUL}">Guardar pago</button>
             </div>`)
-            + _tarj(`${_tit(`Pagos montados hoy (${ok.length})`, Object.entries(porMedio).map(([k, n]) => `${MEDIOS[k] ? MEDIOS[k].txt : k}: ${_usd(n)}`).join(' · '))}
-                <div class="mt-2">${lista.map(m => _filaMov(m, true)).join('') || '<p class="text-xs text-gray-500">Ninguno todavía.</p>'}</div>`);
+            + _tarj(`${_tit(`Pagos montados hoy (${ok.length})`, Object.entries(porMedio).map(([k, x]) => `${MEDIOS[k] ? MEDIOS[k].txt : k}: ${_usd(x.n)}${x.rec ? ` (recibido ${MEDIOS[k].moneda === '$' ? _usd(x.rec) : `${MEDIOS[k].moneda} ${_bs(x.rec)}`})` : ''}`).join(' · '))}
+                <div class="mt-2">${lista.map(m => _filaMov(m, true)).join('') || '<p class="text-xs text-gray-500">Ninguno todavía.</p>'}</div>`)
+            + _tarj(`${_tit('Descargar el CXC en Excel', 'Con el mismo formato del archivo que se sube al módulo CXC')}
+                <div class="flex flex-wrap gap-2 mt-3"><select id="caExcelHasta" class="flex-1 min-w-[10rem] border border-gray-300 rounded-lg p-2 text-sm bg-white"><option value="">Al momento, con los pagos de hoy</option>${cortes.map(d => `<option value="${d}">Al corte del ${_f(d)}</option>`).join('')}</select>${_btn('excel', 'Descargar Excel')}</div>`);
     }
     function _pintarClientePago() {
         const d = document.getElementById('caPagoCliente'); if (!d) return;
@@ -1070,91 +1814,134 @@
     async function _refrescarPago(cambioTasa) {
         _pintarClientePago();
         const med = MEDIOS[_formPago.medio], tasa = document.getElementById('caPagoTasa'); if (!tasa) return;
-        document.getElementById('caPagoTasaCaja').classList.toggle('hidden', med.moneda === '$');
-        document.getElementById('caPagoBancoCaja').classList.toggle('hidden', med.tipo !== 'T');
-        document.getElementById('caPagoMontoEt').textContent = `Monto en ${med.moneda === '$' ? 'dólares' : (med.moneda === 'Bs' ? 'bolívares' : 'pesos')}`;
+        const efe = med.tipo === 'E', ver = (id, si) => document.getElementById(id).classList.toggle('hidden', !si);
+        ver('caPagoTasaCaja', med.moneda === 'Bs' && !efe); ver('caPagoEquivCaja', efe); ver('caPagoEquivTxt', efe); ver('caPagoBancoCaja', med.tipo === 'T');
+        document.getElementById('caPagoMontoEt').textContent = `${efe ? 'Recibido' : 'Monto'} en ${med.moneda === '$' ? 'dólares' : (med.moneda === 'Bs' ? 'bolívares' : 'pesos')}`;
+        document.getElementById('caPagoEquivTxt').textContent = !efe ? '' : `Es lo que se le descuenta al cliente del CXC. ${{ $: 'Si lo deja vacío, se descuenta lo mismo que se recibió.', Bs: 'Si lo deja vacío, se calcula con la tasa BCV del día.', COP: 'En pesos hay que indicarlo siempre.' }[med.moneda]}`;
         if (med.moneda === 'Bs' && cambioTasa !== false) {
             const iso = _val('caPagoFecha'), t = await _tasaDe(iso), el = document.getElementById('caPagoTasa');
             if (el && _val('caPagoFecha') === iso) { el.value = t ? String(t).replace('.', ',') : ''; el.placeholder = t ? '' : 'Sin tasa ese día'; }
-        } else if (med.moneda === 'COP' && cambioTasa !== false) {
-            let g = ''; try { g = localStorage.getItem('caTasaCOP') || ''; } catch (e) { /* sin almacenamiento */ }
-            tasa.value = g; tasa.placeholder = 'Pesos por dólar';
         }
         _calcularPago();
     }
     function _datosPago() {
-        const med = MEDIOS[_formPago.medio], orig = _num(_val('caPagoMonto')), tasa = med.moneda === '$' ? 1 : _num(_val('caPagoTasa'));
-        return { med, orig, tasa, usd: orig > 0 && tasa > 0 ? r2(orig / tasa) : 0 };
+        const med = MEDIOS[_formPago.medio], efe = med.tipo === 'E', orig = r2(_num(_val('caPagoMonto'))), eq = efe ? r2(_num(_val('caPagoEquiv'))) : 0;
+        let tasa = med.moneda === 'Bs' ? _num(_val('caPagoTasa')) : (med.moneda === '$' ? 1 : 0);
+        const usd = orig > 0 ? (eq > 0 ? eq : (tasa > 0 ? r2(orig / tasa) : 0)) : 0;
+        if (eq > 0) tasa = Math.round(orig / eq * 1e6) / 1e6;
+        return { med, orig, tasa, usd, equiv: eq > 0, falta: med.moneda === 'COP' ? 'Falta el equivalente en dólares.' : 'Falta la tasa del día.' };
     }
     function _calcularPago() {
-        const d = document.getElementById('caPagoCalculo'); if (!d) return;
-        const { med, orig, tasa, usd } = _datosPago(), c = _pagoCliente && _cuentas.get(_pagoCliente);
-        if (!usd) { d.innerHTML = `<span class="text-gray-500 text-xs">${orig && !tasa ? 'Falta la tasa.' : 'Indique el monto para ver cómo queda la cuenta.'}</span>`; return; }
-        const queda = c ? r2((med.tipo === 'R' ? c.ret : c.saldo) - usd) : 0;
-        d.innerHTML = `${med.moneda === '$' ? '' : `${med.moneda} ${_bs(orig)} ÷ ${_bs(tasa)} = `}<b>${_usd(usd)}</b>${c ? `<br><span class="text-xs text-gray-600">${med.tipo === 'R' ? 'Retención pendiente' : 'Deuda'}: ${_usd(med.tipo === 'R' ? c.ret : c.saldo)} → <b class="${_color(queda)}">${_usd(queda)}</b>${queda < -0.009 ? ' (saldo a favor)' : ''}</span>` : ''}`;
+        const d = document.getElementById('caPagoCalculo'), av = document.getElementById('caPagoAvisos'); if (!d) return;
+        const { med, orig, tasa, usd, equiv, falta } = _datosPago(), c = _pagoCliente && _cuentas.get(_pagoCliente);
+        const p = _pagoDelFormulario(); av.innerHTML = usd || _digitos(p.ref).length >= 4 ? _avisosHTML(_revisarPago(p)) : '';
+        if (!usd) { d.innerHTML = `<span class="text-gray-500 text-xs">${orig ? falta : 'Indique el monto para ver cómo queda la cuenta.'}</span>`; return; }
+        const queda = c ? r2((med.tipo === 'R' ? c.ret : c.saldo) - usd) : 0, rec = med.moneda === '$' ? _usd(orig) : `${med.moneda} ${_bs(orig)}`;
+        d.innerHTML = `${equiv ? `Recibido ${rec} · se descuenta ` : (med.moneda === '$' ? '' : `${rec} ÷ ${_tasaTxt(tasa)} = `)}<b>${_usd(usd)}</b>${c ? `<br><span class="text-xs text-gray-600">${med.tipo === 'R' ? 'Retención pendiente' : 'Deuda'}: ${_usd(med.tipo === 'R' ? c.ret : c.saldo)} → <b class="${_color(queda)}">${_usd(queda)}</b>${queda < -0.009 ? ' (saldo a favor)' : ''}</span>` : ''}`;
     }
-    // Avisa si el pago ya está montado (mismo cliente y monto cerca de esa fecha, o misma referencia)
-    function _pagoRepetido(k, tipo, monto, fecha, ref) {
-        const l = [];
-        const c = _cuentas.get(k), cerca = (f) => f && Math.abs(_difDias(f, fecha)) <= 2;
-        const val = (t) => tipo === 'R' ? t.r : t.a;
-        if (c && c.base) c.base.x.forEach(t => { if (t.t === tipo && cerca(t.d) && Math.abs(val(t) + monto) < 0.02) l.push(`${_f(t.d)} · ${_usd(monto)}, en el CXC cargado al iniciar`); });
+    const _pagoDelFormulario = () => { const { med, orig, usd, equiv } = _datosPago(); return { k: _pagoCliente, tipo: med.tipo, usd, moneda: med.moneda, orig, equiv, fecha: _val('caPagoFecha'), ref: med.tipo === 'T' ? _val('caPagoRef') : '', banco: med.tipo === 'T' ? _val('caPagoBanco') : '', manual: med.tipo === 'T' }; };
+
+    // ── Avisos de seguridad ──
+    // graves: casi seguro que ya está montado · leves: algo coincide y conviene mirarlo
+    function _revisarPago(p) {
+        const graves = [], leves = [], cerca = (f, n) => f && p.fecha && Math.abs(_difDias(f, p.fecha)) <= n;
+        const c = p.k && _cuentas.get(p.k), igual = (v) => p.usd > 0 && Math.abs(v + p.usd) < 0.02;
+        const txt = (m) => `${m.cliente}, ${_f(m.fecha)}, ${_usd(-(m.tipo === 'R' ? m.ret : m.monto))}${m.banco ? ', ' + m.banco : ''}${m.ref ? ', ref. ' + m.ref : ''} (montado por ${m.por || '—'} el ${_f(_isoVE(m.ms))}, ${_hora(m.ms)})`;
         _todosMovs().forEach(m => {
-            if (m.est === 'anulado' || m.org !== 'pago') return;
-            const v = m.tipo === 'R' ? m.ret : m.monto;
-            if (m.clave === k && m.tipo === tipo && cerca(m.fecha) && Math.abs(v + monto) < 0.02) l.push(`${_f(m.fecha)} · ${_usd(monto)}, montado por ${m.por || ''}`);
-            else if (ref && ref.length >= 4 && m.ref === ref) l.push(`Referencia ${ref} · ${m.cliente} · ${_f(m.fecha)} · ${_usd(-v)}`);
+            if (m.est !== 'ok' || m.org !== 'pago' || (p.conc && m.conc === p.conc)) return;
+            const v = m.tipo === 'R' ? m.ret : m.monto, clase = (m.tipo === 'R') === (p.tipo === 'R');
+            if (p.ref && m.ref && _mismaRef(p.ref, m.ref, p.fecha ? Math.abs(_difDias(m.fecha, p.fecha)) : 0)) graves.push(`Misma referencia: ${txt(m)}`);
+            else if (clase && m.clave === p.k && igual(v) && cerca(m.fecha, 3)) graves.push(`Mismo cliente y monto: ${txt(m)}`);
+            else if (p.tipo === 'T' && m.tipo === 'T' && p.moneda !== '$' && m.moneda === p.moneda && p.orig > 0 && Math.abs(m.montoOrig - p.orig) < 0.01 && cerca(m.fecha, 3)) graves.push(`Mismo monto exacto en ${p.moneda}: ${txt(m)}`);
+            else if (clase && m.clave === p.k && m.fecha === p.fecha) leves.push(`Este cliente ya tiene otro pago de esa fecha: ${txt(m)}`);
+            else if (p.tipo === 'T' && m.tipo === 'T' && igual(v) && m.fecha === p.fecha) leves.push(`Otro cliente con el mismo monto en dólares y la misma fecha: ${txt(m)}`);
         });
-        return l;
+        // Lo que ya venía en el CXC cargado al iniciar
+        if (p.usd > 0) _cuentas.forEach(y => { if (y.base) y.base.x.forEach(t => {
+            const v = p.tipo === 'R' ? t.r : t.a; if (v >= 0 || !igual(v)) return;
+            if (y.k === p.k && cerca(t.d, 3)) graves.push(`Ya está en el CXC cargado al iniciar: ${NOMBRE_TIPO[t.t] || t.t} del ${_f(t.d)} por ${_usd(p.usd)}`);
+            else if (y.k !== p.k && p.tipo === 'T' && t.t === 'T' && p.moneda !== '$' && t.d === p.fecha) leves.push(`En el CXC cargado, ${y.nombre} tiene una transferencia igual: ${_f(t.d)}, ${_usd(p.usd)}`);
+        }); });
+        if (p.fecha && p.fecha <= _est.fechaBase && p.usd > 0 && !graves.length) leves.push(`La fecha es igual o anterior al CXC cargado (${_f(_est.fechaBase)}). Revise que este pago no esté ya descontado en la cuenta.`);
+        if (p.equiv && p.moneda === '$' && p.usd < p.orig) leves.push(`El equivalente (${_usd(p.usd)}) es menor que lo recibido (${_usd(p.orig)}).`);
+        if (p.equiv && p.moneda === '$' && p.usd > p.orig * 2) leves.push(`El equivalente (${_usd(p.usd)}) es más del doble de lo recibido (${_usd(p.orig)}).`);
+        if (c && p.usd > 0 && p.tipo !== 'R' && p.usd > c.saldo + 0.05) leves.push(`El pago es mayor que la deuda de ${c.nombre} (${_usd(c.saldo)}).`);
+        // Transferencia escrita a mano: se busca en la conciliación
+        let conc = null, info = '';
+        if (p.manual && p.orig > 0 && p.moneda !== '$' && _concLista) {
+            const z = _cruzarConc(), l = z.filas.filter(x => Math.abs(x.bs - p.orig) < 0.01 && Math.abs(_difDias(x.iso, p.fecha)) <= 3), libres = l.filter(x => x.est === 'libre' || x.est === 'posible'), usada = l.find(x => x.est === 'aplicada' || x.est === 'cuadra');
+            if (libres.length) { conc = libres.find(x => x.iso === p.fecha) || libres[0]; info = `Está en la conciliación: ${_f(conc.iso)}, ${conc.b}, Bs ${_bs(conc.bs)}, ${conc.noRep ? 'no reportada' : 'a nombre de ' + conc.c}.`; if (Math.abs(conc.u - p.usd) > 0.02) leves.push(`La conciliación usa la tasa ${_tasaTxt(conc.t)}: con esa tasa son ${_usd(conc.u)}, no ${_usd(p.usd)}.`); if (!conc.noRep && c && _similitudNombre(conc.c, [_palabrasNombre(c.nombre), _palabrasNombre(c.persona)]) < 0.5) leves.push(`En la conciliación esa transferencia está a nombre de ${conc.c}, no de ${c.nombre}.`); }
+            else if (usada) { if (!graves.length) graves.push(`En la conciliación esa transferencia ya está usada: ${usada.con ? usada.con.nombre : usada.movs.map(m => m.cliente).join(', ')}, ${_f(usada.iso)}, Bs ${_bs(usada.bs)}`); }
+            else if (z.hasta && p.fecha <= z.hasta) leves.push(`No aparece en la conciliación, que llega hasta el ${_f(z.hasta)}. Verifique el monto en bolívares.`);
+        }
+        return { graves: [...new Set(graves)], leves: [...new Set(leves)], conc, info };
     }
-    async function _guardarPago(boton) {
-        const c = _pagoCliente && _cuentas.get(_pagoCliente), { med, orig, tasa, usd } = _datosPago(), fecha = _val('caPagoFecha'), ref = _val('caPagoRef');
+    function _avisosHTML(r) {
+        const caja = (l, t, cl) => l.length ? `<div class="mt-2 border rounded-lg p-2.5 text-xs ${cl}"><p class="font-bold">${t}</p>${l.slice(0, 5).map(x => `<p class="mt-0.5">• ${_esc(x)}</p>`).join('')}${l.length > 5 ? `<p class="mt-0.5">y ${l.length - 5} más</p>` : ''}</div>` : '';
+        return caja(r.graves, 'Posible duplicado', 'border-red-300 bg-red-50 text-red-800') + caja(r.leves, 'Revise', 'border-amber-300 bg-amber-50 text-amber-900') + (r.info ? `<p class="mt-2 border border-green-300 bg-green-50 text-green-800 rounded-lg p-2.5 text-xs">✓ ${_esc(r.info)}</p>` : '');
+    }
+    // Con avisos, no se guarda sin una confirmación aparte
+    async function _confirmarPago(rev, guardar, que) {
+        if (!rev.graves.length && !rev.leves.length) return guardar();
+        _showModal(rev.graves.length ? (que ? 'Posible transferencia repetida' : 'Posible pago duplicado') : 'Revise antes de guardar', `<div class="text-left">${_avisosHTML({ ...rev, info: '' })}<p class="text-sm mt-3">¿Guardar ${que ? 'la ' + que : 'el pago'} de todas formas?</p></div>`,
+            async () => { try { await guardar(); } catch (e) { console.error('CXC Automático: no se pudo guardar el pago.', e); setTimeout(() => _showModal('Error', 'No se pudo guardar. Intente de nuevo.'), 100); } }, 'Sí, guardar', null, true);
+    }
+    async function _guardarPago() {
+        const c = _pagoCliente && _cuentas.get(_pagoCliente), { med, orig, tasa, usd, equiv, falta } = _datosPago(), fecha = _val('caPagoFecha'), p = _pagoDelFormulario(), nota = _val('caPagoNota');
         if (!c) { _showModal('Falta el cliente', 'Escoja el cliente que hizo el pago.'); return; }
-        if (!usd) { _showModal('Falta el monto', orig && !tasa ? 'Indique la tasa de cambio.' : 'Indique el monto del pago.'); return; }
+        if (!usd) { _showModal('Falta el monto', orig ? falta : 'Indique el monto del pago.'); return; }
         if (!fecha || fecha > _hoy()) { _showModal('Fecha no válida', 'La fecha del pago no puede ser futura.'); return; }
         if (!_exigeRed()) return;
-        const guardar = async () => {
-            if (boton) { boton.disabled = true; boton.textContent = 'Guardando...'; }
-            const id = _id('p'), esR = med.tipo === 'R';
-            try {
-                await _guardarEnDia(_diaDeTrabajo(Date.now()), { movs: { [id]: {
-                    clave: c.k, cliente: c.nombre, fecha, tipo: med.tipo, monto: esR ? 0 : -usd, ret: esR ? -usd : 0, org: 'pago', est: 'ok', medio: _formPago.medio,
-                    moneda: med.moneda, montoOrig: orig, tasa, banco: med.tipo === 'T' ? _val('caPagoBanco') : '', ref: med.tipo === 'T' ? ref : '', nota: _val('caPagoNota'), ms: Date.now(), por: _yo()
-                } } });
-                if (med.moneda === 'COP') { try { localStorage.setItem('caTasaCOP', _val('caPagoTasa')); } catch (e) { /* sin almacenamiento */ } }
-                // Se conservan fecha, medio y banco para montar el siguiente
-                _formPago.fecha = fecha; _formPago.banco = _val('caPagoBanco'); _pagoCliente = null;
-                _pintar();
-                document.getElementById('caPagoBuscar')?.focus();
-            } catch (e) {
-                console.error('CXC Automático: no se pudo guardar el pago.', e);
-                if (boton) { boton.disabled = false; boton.textContent = 'Guardar pago'; }
-                _showModal('Error', 'No se pudo guardar el pago. Intente de nuevo.');
-            }
-        };
-        const rep = _pagoRepetido(c.k, med.tipo, usd, fecha, ref);
-        if (rep.length) _showModal('Este pago puede estar repetido', `<div class="text-left text-sm">Ya hay uno igual o con la misma referencia:<br><br>${rep.slice(0, 5).map(x => '• ' + _esc(x)).join('<br>')}<br><br>¿Guardarlo de todas formas?</div>`, guardar, 'Sí, guardar');
-        else guardar();
+        const medio = _formPago.medio, esR = med.tipo === 'R';
+        await _cargarDias();          // trae lo que otro administrador haya montado mientras tanto
+        const rev = _revisarPago(p);
+        await _confirmarPago(rev, async () => {
+            await _guardarEnDia(_diaDeTrabajo(Date.now()), { movs: { [_id('p')]: {
+                clave: c.k, cliente: c.nombre, fecha, tipo: med.tipo, monto: esR ? 0 : -usd, ret: esR ? -usd : 0, org: 'pago', est: 'ok', medio,
+                moneda: med.moneda, montoOrig: orig, tasa, equiv: equiv || undefined, banco: p.banco, ref: p.ref, nota,
+                conc: rev.conc ? rev.conc.key : undefined, concC: rev.conc ? (rev.conc.noRep ? '' : rev.conc.c) : undefined, concN: rev.conc ? rev.conc.n : undefined, concU: rev.conc ? rev.conc.u : undefined,
+                avisos: rev.graves.length + rev.leves.length, ms: Date.now(), por: _yo()
+            } } });
+            // Se conservan fecha, medio y banco para montar el siguiente
+            _formPago.fecha = fecha; _formPago.banco = p.banco || _formPago.banco; _pagoCliente = null;
+            _pintar(); window.scrollTo(0, 0);
+        });
     }
 
     // ─────────── Cortes ───────────
     function _vistaCortes() {
         if (_diaAbierto) return _detalleDia(_diaAbierto);
-        const dias = [..._dias.keys()].filter(d => _dias.get(d).corte || (d <= _est.corteHasta && _movs(d).length)).sort().reverse();
-        return dias.map(d => {
-            const x = _dias.get(d), m = _movs(d).filter(y => y.est === 'ok'), suma = (f) => r2(m.filter(f).reduce((s, y) => s + y.monto, 0));
-            const notas = Object.values(x.notas || {}).filter(n => !n.borrada).length, saldo = r2([..._calcular(d).values()].reduce((s, c) => s + c.saldo, 0));
-            return `<button data-a="abrirDia" data-dia="${d}" class="w-full text-left bg-white border border-gray-200 rounded-xl p-3">
+        const hoy = _hoy(), prox = _masDias(_est.corteHasta, 1), parcial = (_dias.get(prox) || {}).corte;
+        const visibles = [..._dias.keys()].filter(d => _dias.get(d).corte || (d <= _est.corteHasta && _movs(d).length)).sort().reverse();
+        if (!_mesCal) _mesCal = (visibles[0] || hoy).slice(0, 7);
+        const delMes = visibles.filter(d => d.startsWith(_mesCal)), [a, m] = _mesCal.split('-').map(Number);
+        const n = new Date(Date.UTC(a, m, 0)).getUTCDate(), hueco = (new Date(Date.UTC(a, m - 1, 1)).getUTCDay() + 6) % 7;
+        const celdas = Array.from({ length: n }, (_, i) => {
+            const d = `${_mesCal}-${String(i + 1).padStart(2, '0')}`, x = _dias.get(d), cc = x && x.corte, k = cc ? cc.cierres.length : 0;
+            const cl = !cc ? 'text-gray-400' : (cc.parcial ? 'bg-amber-100 text-amber-900 border border-amber-300' : (k ? 'text-white' : 'bg-gray-200 text-gray-600'));
+            return `<button ${cc ? `data-a="abrirDia" data-dia="${d}"` : 'disabled'} class="rounded-lg py-1.5 leading-tight ${cl} ${d === hoy ? 'ring-2 ring-[#3A6FA8]' : ''}" ${cc && !cc.parcial && k ? `style="background:${AZUL}"` : ''}><span class="block text-sm font-bold">${i + 1}</span><span class="block text-[9px]">${cc ? (k ? `${k} cierre${k > 1 ? 's' : ''}` : 'sin cierres') : '&nbsp;'}</span></button>`;
+        }).join('');
+        const flecha = (t, d, si) => si ? _btn('mesCal', t, { m: d }, BL) : '<span class="w-9"></span>', mueve = (k) => new Date(Date.UTC(a, m - 1 + k, 1)).toISOString().slice(0, 7);
+        return `${_avisoCorte ? _tarj(`<p class="text-xs text-red-700 font-semibold">${_esc(_avisoCorte)}</p>`, '!border-red-300 !bg-red-50') : ''}
+            ${_tarj(`<div class="flex justify-between items-center gap-3"><div>${_tit(`Próximo corte: ${_nomDia(prox)} ${_f(prox)}`, `Se hace solo a las ${TXT_CORTE}`)}
+                <p class="text-xs text-gray-600 mt-1">${_cierresEnEspera.length ? `<b>${_cierresEnEspera.length} cierre(s)</b> esperando el corte` : 'No hay cierres esperando'}${parcial ? ` · a mano ya entraron ${parcial.cierres.length}` : ''}</p></div>${_btn('corteYa', 'Hacer el corte ahora', {}, BL + ' shrink-0')}</div>`)}
+            ${_tarj(`<div class="flex justify-between items-center mb-2">${flecha('‹', mueve(-1), _mesCal > _est.fechaBase.slice(0, 7))}<p class="font-bold text-sm text-[#16305C] capitalize">${_nomMes(_mesCal)}</p>${flecha('›', mueve(1), _mesCal < prox.slice(0, 7))}</div>
+                <div class="grid grid-cols-7 gap-1 text-center">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="text-[10px] font-bold text-gray-500">${x}</span>`).join('')}${'<span></span>'.repeat(hueco)}${celdas}</div>
+                <p class="text-[11px] text-gray-500 mt-2">Toque un día para ver su corte.</p>`)}
+            ${delMes.map(d => {
+        const x = _dias.get(d), mv = _movs(d).filter(y => y.est === 'ok'), suma = (f) => r2(mv.filter(f).reduce((s, y) => s + y.monto, 0)), cc = x.corte;
+        const notas = Object.values(x.notas || {}).filter(q => !q.borrada).length, saldo = r2([..._calcular(d).values()].reduce((s, y) => s + y.saldo, 0));
+        return `<button data-a="abrirDia" data-dia="${d}" class="w-full text-left bg-white border border-gray-200 rounded-xl p-3">
                 <div class="flex justify-between"><p class="font-bold text-sm text-[#16305C] capitalize">${_nomDia(d)} ${_f(d)}</p><p class="font-bold text-sm">${_usd(saldo)}</p></div>
-                <p class="text-xs text-gray-600 mt-0.5">${x.corte ? x.corte.cierres.length : 0} cierre(s) · Ventas ${_usd(suma(y => y.org === 'cierre'))} · Pagos ${_usd(-suma(y => y.org === 'pago'))}${notas ? ` · ${notas} nota(s)` : ''}</p></button>`;
-        }).join('') || _tarj(`<p class="text-sm text-gray-600">Todavía no hay cortes. El primero será el ${_f(_masDias(_est.corteHasta, 1))} a las ${TXT_CORTE}</p>`);
+                <p class="text-xs text-gray-600 mt-0.5">${cc && cc.cierres.length ? `${cc.cierres.length} cierre(s) · Ventas ${_usd(suma(y => y.org === 'cierre'))}` : '<b class="text-amber-700">No hubo cierres ese día</b>'} · Pagos ${_usd(-suma(y => y.org === 'pago'))}${notas ? ` · ${notas} nota(s)` : ''}${cc && cc.parcial ? ' · <b class="text-amber-700">hecho a mano, falta el automático</b>' : ''}</p></button>`;
+    }).join('') || _tarj('<p class="text-sm text-gray-600 text-center">No hay cortes en este mes.</p>')}`;
     }
     function _detalleDia(dia) {
         const x = _dias.get(dia), c = x.corte || { cierres: [] }, ms = _movs(dia).sort((a, b) => (a.cliente || '').localeCompare(b.cliente || ''));
         const ventas = ms.filter(m => m.org === 'cierre'), otros = ms.filter(m => m.org !== 'cierre');
         const nov = ventas.filter(m => (m.flags || []).length || m.rev);
         return `<div class="flex justify-between items-center"><p class="font-bold text-[#16305C] capitalize">${_nomDia(dia)} ${_f(dia)}</p>${_btn('cerrarDia', '← Todos los cortes', {}, BL)}</div>
-            ${_tarj(`${_tit('Cierres de vendedores', `Pasados hasta las ${TXT_CORTE}`)}<div class="mt-2">${c.cierres.map(v => `<div class="flex justify-between text-sm py-1 border-b border-gray-100"><span>${_esc(v.vend)} <span class="text-[11px] text-gray-500">${v.tarde ? `<b class="text-amber-700">llegó tarde (${_f(_isoVE(v.ms))})</b>` : _hora(v.ms)} · ${v.n} factura(s)${v.consig ? ` · consignación ${_usd(v.consig)}` : ''}</span></span><b>${_usd(v.ventas)}</b></div>`).join('') || '<p class="text-xs text-gray-500">Ningún vendedor pasó cierre.</p>'}
+            ${_tarj(`${_tit('Cierres de vendedores', c.parcial ? `Corte hecho a mano. El automático de las ${TXT_CORTE} agregará los que falten` : `Pasados hasta las ${TXT_CORTE}`)}${(c.manuales || []).map(q => `<p class="text-[11px] text-gray-500">A mano: ${_esc(q.por)}, ${_f(_isoVE(q.ms))}, ${_hora(q.ms)} (${q.n} cierre(s))</p>`).join('')}<div class="mt-2">${c.cierres.map(v => `<div class="flex justify-between text-sm py-1 border-b border-gray-100"><span>${_esc(v.vend)} <span class="text-[11px] text-gray-500">${v.tarde ? `<b class="text-amber-700">llegó tarde (${_f(_isoVE(v.ms))})</b>` : _hora(v.ms)} · ${v.n} factura(s)${v.consig ? ` · consignación ${_usd(v.consig)}` : ''}</span></span><b>${_usd(v.ventas)}</b></div>`).join('') || '<p class="text-sm text-amber-700 font-bold">No hubo cierres ese día.</p>'}
                 ${c.cierres.length ? `<div class="flex justify-between text-sm font-bold pt-1.5"><span>Total ventas</span><span>${_usd(c.cierres.reduce((s, v) => s + v.ventas, 0))}</span></div>` : ''}</div>
                 ${(c.sinCierre || []).length ? `<p class="text-xs text-gray-600 mt-2"><b>Sin cierre ese día:</b> ${c.sinCierre.map(_esc).join(', ')}</p>` : ''}
                 ${(c.omitidos || []).length ? `<p class="text-xs text-gray-500 mt-1">No incluidos (vendedor excluido): ${c.omitidos.map(o => _esc(o.vend)).join(', ')}</p>` : ''}`)}
@@ -1226,7 +2013,7 @@
         const lista = c.filas.filter(f => _filtroComp === 'todos' || Math.abs(f.dif) > 0.05 || (_filtroComp === 'mov' && f.det.length)).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif) || a.nombre.localeCompare(b.nombre));
         const hist = [..._dias.keys()].filter(d => _dias.get(d).comp).sort().reverse();
         return `
-            ${c.dia > _est.corteHasta ? _tarj(`<p class="text-xs text-amber-800">El CXC actual es del <b>${_f(c.dia)}</b> y la prueba solo tiene cortes hasta el <b>${_f(_est.corteHasta)}</b>. Las ventas de ese día saldrán como faltantes hasta el corte de las ${TXT_CORTE}</p>`, '!bg-amber-50 !border-amber-300') : ''}
+            ${c.dia > _est.corteHasta ? _tarj(`<p class="text-xs text-amber-800">El CXC actual es del <b>${_f(c.dia)}</b> y la prueba tiene cortes completos hasta el <b>${_f(_est.corteHasta)}</b>. Las ventas que falten por cortar saldrán como diferencia hasta las ${TXT_CORTE}</p>`, '!bg-amber-50 !border-amber-300') : ''}
             ${c.dia <= _est.fechaBase ? _tarj(`<p class="text-xs text-amber-800">El CXC actual es del <b>${_f(c.dia)}</b>, igual o anterior al que se cargó aquí. La comparación útil empieza cuando se cargue uno más nuevo en el módulo CXC.</p>`, '!bg-amber-50 !border-amber-300') : ''}
             ${_tarj(`<div class="flex justify-between items-start gap-2">${_tit(`Al ${_f(c.dia)}`, `CXC actual cargado ${c.cargado ? `el ${_f(_isoVE(c.cargado))}, ${_hora(c.cargado)}` : ''}`)}${_btn('comparar', 'Volver a comparar', {}, BL)}</div>
                 <div class="grid grid-cols-3 gap-2 text-center mt-3">
@@ -1296,6 +2083,182 @@
         } catch (e) { console.error(e); const x = document.getElementById('caPanelCuerpo'); if (x) x.innerHTML = '<p class="text-sm text-red-600">No se pudo leer el cierre. Revise la conexión.</p>'; }
     }
 
+
+    // ═══════════════════════════ EXCEL CON EL FORMATO DEL CXC ═══════════════════════════
+    // Primera hoja con la relación de deudores y una hoja por cliente, como el archivo
+    // que se sube al CXC. Los totales van con fórmula, para poder seguir trabajándolo.
+    const PRECIO_VACIO = [7.99, 12.28, 12.4];      // los de la primera hoja del CXC original
+    const _fEx = (iso) => iso ? new Date(iso + 'T00:00:00Z') : null;
+    // Vendedor de la cuenta: el del archivo, el último que le vendió o el de su ruta
+    function _vendedorDe(c) {
+        if (c.base && c.base.vd) return c.base.vd;
+        const m = [...c.movs].reverse().find(x => x.org === 'cierre' && x.vend);
+        const app = _clientesApp.find(a => (_est.vinculos || {})[a.id] === c.k) || _clientesApp.find(a => _clave(a.nombre) === c.k);
+        const u = app && app.ruta && _usuarios.find(x => x.ruta === app.ruta && x.rol !== 'admin');
+        return u ? u.nombre.toUpperCase() : (m ? m.vend.toUpperCase() : '');
+    }
+    async function _armarExcel(hasta) {
+        await window.cargarLibreria('exceljs');
+        const cuentas = [..._calcular(hasta || undefined).values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        const fecha = hasta || _hoy(), tasa = await _tasaDe(fecha);
+        const wb = new window.ExcelJS.Workbook(); wb.created = new Date();
+        const fino = { style: 'thin' }, borde = { top: fino, left: fino, bottom: fino, right: fino };
+        const pinta = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+        const VERDE = pinta('FF8ED973'), VERDE2 = pinta('FF92D050'), AZ = pinta('FF00AFEF'), GRIS = pinta('FFD9D9D9'), ROJO = pinta('FFFFC6CE'), CONSIG = pinta('FFC6EFCE');
+        const L = { name: 'Aptos Narrow', size: 11, color: { argb: 'FF000000' } }, FE = 'd/m/yyyy;@', USD = '_("$"* #,##0.00_);_("$"* -#,##0.00;_("$"* "-"??_);_(@_)', NUM = '#,##0.00;-#,##0.00;"-"';
+        const est = (o) => ({ font: L, ...o }), al = (h, x) => ({ horizontal: h, vertical: 'middle', ...x });
+        const pon = (ws, r, c, v, st) => { const x = ws.getCell(r, c); if (v !== undefined && v !== null) x.value = v; if (st) x.style = st; return x; };
+
+        // Nombres de hoja: máximo 31 letras, sin signos especiales y sin repetir
+        const usados = new Set(['cxc', 'ventas']), hoja = new Map();
+        cuentas.forEach(c => {
+            const b = c.nombre.replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31).trim() || 'CLIENTE'; let n = b, i = 2;
+            while (usados.has(n.toLowerCase())) { const s = ` (${i++})`; n = b.slice(0, 31 - s.length) + s; }
+            usados.add(n.toLowerCase()); hoja.set(c.k, n);
+        });
+
+        // ── Primera hoja ──
+        const w = wb.addWorksheet('CXC', { pageSetup: { paperSize: 5, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }, views: [{ state: 'frozen', ySplit: 9 }] });
+        [5, 42, 40, 16, 14, 14, 14, 15, 14, 14].forEach((n, i) => { w.getColumn(i + 1).width = n; });
+        const T1 = est({ alignment: al('left') }), TB = est({ alignment: al('left'), border: borde }), TC = est({ alignment: al('center'), border: borde });
+        pon(w, 1, 3, 'DISTRIBUIDORA CASTILLO YAÑEZ C.A', T1); pon(w, 2, 3, 'J-40214875-5', T1); pon(w, 3, 3, 'CEP 22405697', T1); pon(w, 4, 3, 'V72151 ZONA 1728 INICIO RUTA 4-6-2025', T1);
+        pon(w, 5, 3, _fEx(fecha), est({ alignment: al('left'), numFmt: FE }));
+        [['F', 'FACTURA'], ['T', 'TRANSFERENCIA'], ['E', 'EFECTIVO'], ['P', 'PRESTADO'], ['O', 'OBSEQUIO']].forEach(([a, b], i) => { pon(w, i + 1, 7, a, TC); pon(w, i + 1, 8, b, TB); });
+        pon(w, 1, 9, _fEx(fecha), est({ alignment: al('right'), numFmt: FE }));
+        pon(w, 3, 9, 'BCV', T1); if (tasa) pon(w, 4, 9, tasa, est({ alignment: al('right'), numFmt: '0.0000' }));
+        const F0 = 10, F1 = F0 + cuentas.length - 1, suma = (col, res) => ({ formula: `SUM(${col}${F0}:${col}${F1})`, result: res });
+        const vt = [0, 1, 2].map(i => cuentas.reduce((s, c) => s + c.vac[i], 0)), deuda = r2(cuentas.reduce((s, c) => s + c.saldo, 0)), rt = r2(cuentas.reduce((s, c) => s + c.ret, 0));
+        const D = (n, f, h) => est({ alignment: al(h || 'right'), border: borde, numFmt: n, ...(f ? { fill: f } : {}) });
+        pon(w, 6, 2, 'TOTAL', TB); pon(w, 6, 3, null, TB); pon(w, 6, 4, suma('D', deuda), D(NUM, VERDE2));
+        ['E', 'F', 'G'].forEach((col, i) => { pon(w, 6, 5 + i, { formula: `${col}7*${col}9`, result: r2(vt[i] * PRECIO_VACIO[i]) }, D('"$"#,##0.00;"$"-#,##0.00', i ? AZ : null)); });
+        pon(w, 6, 8, { formula: 'E6+F6+G6', result: r2(vt.reduce((s, n, i) => s + n * PRECIO_VACIO[i], 0)) }, D(NUM, VERDE2));
+        pon(w, 7, 2, 'SUB TOTAL', TC); pon(w, 7, 3, null, TB); pon(w, 7, 4, null, TB);
+        ['E', 'F', 'G'].forEach((col, i) => pon(w, 7, 5 + i, suma(col, vt[i]), D('0', i ? AZ : null)));
+        pon(w, 7, 8, suma('H', rt), D('#,##0.00'));
+        pon(w, 8, 2, 'DEUDOR', TC); pon(w, 8, 3, null, TB);
+        ['MONTO', 'VACIO 1/4', 'VACIO 355', 'VACIO 1.25', 'RETENCION', 'VENDEDOR', 'ULTIMO P O C'].forEach((t, i) => pon(w, 8, 4 + i, t, est({ alignment: al('left'), border: borde, ...(i === 2 || i === 3 ? { fill: AZ } : {}) })));
+        pon(w, 9, 2, 'RAZON SOCIAL', TB); pon(w, 9, 3, 'NOMBRE CLIENTE', TB); PRECIO_VACIO.forEach((p, i) => pon(w, 9, 5 + i, p, D('"$"0.00', i ? AZ : null)));
+        const sA = D('0', null, 'center'), sB = est({ alignment: al('left'), border: borde, font: { ...L, color: { argb: 'FF1F5E85' }, underline: true } }), sD = D(NUM, VERDE), sE = D('0'), sF = D('0', AZ), sH = D(NUM), sJ = D(FE, null, 'center'), sJr = est({ alignment: al('center'), border: borde, numFmt: FE, fill: ROJO, font: { ...L, color: { argb: 'FF9C0006' } } });
+        cuentas.forEach((c, i) => {
+            const r = F0 + i, q = `'${hoja.get(c.k)}'!`, ult = [...(c.base ? c.base.x.map(t => t.d) : []), ...c.movs.filter(m => m.monto || m.ret).map(m => m.fecha)].filter(Boolean).sort().pop();
+            pon(w, r, 1, i + 1, sA); pon(w, r, 2, { text: c.nombre, hyperlink: `#${q}A1` }, sB); pon(w, r, 3, c.persona || '', TB);
+            pon(w, r, 4, { formula: `${q}C3`, result: c.saldo }, sD);
+            ['D', 'E', 'F'].forEach((col, j) => pon(w, r, 5 + j, { formula: `${q}${col}3`, result: c.vac[j] }, j ? sF : sE));
+            pon(w, r, 8, { formula: `${q}G3`, result: c.ret }, sH); pon(w, r, 9, _vendedorDe(c), TB);
+            pon(w, r, 10, _fEx(ult), ult && _difDias(fecha, ult) > 7 ? sJr : sJ);
+        });
+
+        // ── Una hoja por cliente ──
+        const cT = est({ alignment: al('left') }), tot = (n, h) => D(n, VERDE, h), enc = (f) => est({ alignment: al('center', { wrapText: true }), border: borde, ...(f ? { fill: f } : {}) });
+        const dF = D(FE), dT = D('@', null, 'left'), dM = D(USD), dV = D('0'), dFc = D(FE, CONSIG), dTc = D('@', CONSIG, 'left'), e1 = enc(), e2 = enc(GRIS), e3 = enc(AZ), t1 = tot('@', 'left'), t2 = tot(USD), t3 = tot('0');
+        cuentas.forEach(c => {
+            const s = wb.addWorksheet(hoja.get(c.k), { pageSetup: { paperSize: 5, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }, views: [{ state: 'frozen', ySplit: 4 }] });
+            [16, 5, 17, 11, 11, 11, 13].forEach((n, i) => { s.getColumn(i + 1).width = n; });
+            pon(s, 1, 1, 'CLIENTE', cT); pon(s, 1, 2, c.nombre, cT); pon(s, 2, 1, 'NOMBRE', cT); pon(s, 2, 2, c.persona || '', cT);
+            const filas = [...(c.base ? c.base.x.map(t => ({ d: t.d, t: t.t, a: t.t === 'R' ? 0 : t.a, r: t.r, v: t.v || [0, 0, 0] })) : []),
+                ...c.movs.map(m => ({ d: m.fecha, t: m.tipo, a: m.monto, r: m.ret, v: m.vac || [0, 0, 0] })).sort((a, b) => a.d.localeCompare(b.d))];
+            const fin = 4 + filas.length + 12;
+            // El CXC original puede traer un TOTALES que no es la suma exacta de sus filas
+            // (centavos del redondeo o vacíos anteriores): esa diferencia queda en la fórmula.
+            const total = (col, val, f) => { const dif = r2(val - filas.reduce((x, y) => x + (f(y) || 0), 0)); return { formula: `SUM(${col}5:${col}${fin})${dif ? (dif > 0 ? '+' : '') + dif : ''}`, result: val }; };
+            pon(s, 3, 1, 'TOTALES', t1); pon(s, 3, 2, null, t1); pon(s, 3, 3, total('C', c.saldo, y => y.a), t2);
+            ['D', 'E', 'F'].forEach((col, j) => pon(s, 3, 4 + j, total(col, c.vac[j], y => y.v[j]), t3));
+            pon(s, 3, 7, total('G', c.ret, y => y.r), t2);
+            ['FECHA', 'F-\nE-\nT-', 'DEUDA Y ABONOS', 'VACIO\n1/4', 'VACIO 350', 'VACIO 1.25', 'RETECION'].forEach((t, j) => pon(s, 4, j + 1, t, j < 3 ? e1 : (j === 3 ? e2 : e3)));
+            s.getRow(4).height = 45;
+            for (let r = 5; r <= fin; r++) {
+                const y = filas[r - 5], cg = y && y.t === 'C';
+                pon(s, r, 1, y ? _fEx(y.d) : null, cg ? dFc : dF); pon(s, r, 2, y ? y.t : null, cg ? dTc : dT); pon(s, r, 3, y && y.a ? y.a : null, dM);
+                [0, 1, 2].forEach(j => pon(s, r, 4 + j, y && y.v[j] ? y.v[j] : null, dV)); pon(s, r, 7, y && y.r ? y.r : null, dM);
+            }
+        });
+
+        // ── Ventas por día y vendedor (las tablas del final del archivo) ──
+        const dias = [..._dias.keys()].filter(d => d <= fecha && _dias.get(d).corte && _dias.get(d).corte.cierres.length).sort();
+        if (dias.length) {
+            const v = wb.addWorksheet('VENTAS'), vend = [...new Set(dias.flatMap(d => _dias.get(d).corte.cierres.map(x => x.vend)))].sort();
+            pon(v, 1, 1, 'FECHA', e1); vend.forEach((n, j) => pon(v, 1, j + 2, n.toUpperCase(), e1)); pon(v, 1, vend.length + 2, 'TOTAL', e1);
+            v.getColumn(1).width = 15; [...vend, ''].forEach((n, j) => { v.getColumn(j + 2).width = 19; });
+            dias.forEach((d, i) => { const cs = _dias.get(d).corte.cierres, l = vend.map(n => r2(cs.filter(x => x.vend === n).reduce((s, x) => s + x.ventas, 0))); pon(v, i + 2, 1, _fEx(d), dF); l.forEach((n, j) => pon(v, i + 2, j + 2, n || null, sH)); pon(v, i + 2, vend.length + 2, r2(l.reduce((s, n) => s + n, 0)), D(NUM, VERDE2)); });
+        }
+        return { wb, cuentas: cuentas.length, deuda, fecha };
+    }
+    const _fArch = (iso) => iso.split('-').reverse().map((n, i) => i === 2 ? n.slice(2) : +n).join('.');
+    async function _bajarLibro(wb, nombre) {
+        const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const a = document.createElement('a'); a.href = url; a.download = `${nombre}.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    // Conciliación en Excel: una hoja por mes con el formato del archivo original (las no
+    // reportadas en amarillo) más referencia, nota y estado, y una hoja de resumen.
+    async function _excelConc() {
+        _showModal('Un momento', 'Preparando el Excel...', null, '', null, false);
+        if (!_sinRed()) { if (_est && _est.run) await _cargarDias(); await _cargarConc(true); }
+        const l = _libro().filter(_enPeriodo);
+        if (!l.length) { _showModal('Sin transferencias', `No hay transferencias en el período: ${_txtPeriodo()}.`); return; }
+        await window.cargarLibreria('exceljs');
+        const wb = new window.ExcelJS.Workbook(), fino = { style: 'thin' }, borde = { top: fino, left: fino, bottom: fino, right: fino };
+        const F = { name: 'Calibri', size: 11, color: { argb: 'FF000000' } }, N = { ...F, bold: true }, cen = { horizontal: 'center', vertical: 'middle', wrapText: true }, izq = { horizontal: 'left', vertical: 'middle', wrapText: true };
+        const pinta = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } }), AM = pinta('FFFFFF00'), VE = pinta('FF92D050'), VT = pinta('FF66FF33'), GR = pinta('FFF2F2F2');
+        const BS = '_ [$Bs.S-200A]* #,##0.00_ ;_ [$Bs.S-200A]* \\-#,##0.00_ ;_ [$Bs.S-200A]* "-"??_ ;_ @_ ', FE = 'd/m/yyyy', US = '#,##0.00';
+        const pon = (ws, r, c, v, st) => { const x = ws.getCell(r, c); if (v !== undefined && v !== null && v !== '') x.value = v; x.style = st; };
+        const S = (font, alignment, numFmt, fill) => ({ font, alignment, border: borde, ...(numFmt ? { numFmt } : {}), ...(fill ? { fill } : {}) });
+        const titulo = (ws, cols, sub) => [['DISTRIBUIDORA CASTILLO YAÑEZ C.A', 16], ['J-40214875-5', 14], [sub, 14]].forEach(([t, z], i) => { ws.mergeCells(i + 1, 1, i + 1, cols); const c = ws.getCell(i + 1, 1); c.value = t; c.style = { font: { ...N, size: z }, alignment: cen }; });
+        const meses = [...new Set(l.map(x => x.iso.slice(0, 7)))].sort(), varios = new Set(meses.map(m => m.slice(0, 4))).size > 1;
+        meses.forEach(mes => {
+            const w = wb.addWorksheet((_MESES[+mes.slice(5) - 1] + (varios ? ' ' + mes.slice(0, 4) : '')).toUpperCase(), { views: [{ state: 'frozen', ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+            [12, 38, 15, 20, 13, 12, 17, 42, 34, 18, 26].forEach((n, i) => { w.getColumn(i + 1).width = n; });
+            titulo(w, 6, 'CONCILIACIÓN BANCARIA'); w.getRow(4).height = 39;
+            ['FECHA', 'CLIENTE', 'BANCO', 'MONTO TRANSFERENCIA', 'TASA BCV', 'DOLAR', 'REFERENCIA', 'NOTA', 'ESTADO', 'MONTADA POR', 'MONTADA EL'].forEach((t, i) => pon(w, 4, i + 1, t, S(N, cen, '', i === 5 ? VT : GR)));
+            const fs = l.filter(x => x.iso.startsWith(mes)), otras = [];
+            fs.forEach((x, i) => {
+                const r = 5 + i, f = x.noRep ? AM : null, esBs = x.moneda === 'Bs'; if (!esBs) otras.push(r);
+                pon(w, r, 1, _fEx(x.iso), S(F, cen, FE, f)); pon(w, r, 2, x.noRep ? 'NO REPORTADA' : x.cliente, S(F, cen, '', f)); pon(w, r, 3, x.banco, S(F, cen, '', f));
+                pon(w, r, 4, x.bs, S(F, cen, esBs ? BS : US, f)); pon(w, r, 5, x.tasa, S(F, cen, '#,##0.0000', f));
+                // DOLAR con fórmula, como el original; si no cuadra con Bs ÷ tasa (reparto o equivalente) va el monto
+                pon(w, r, 6, x.tasa > 0 && Math.abs(x.bs / x.tasa - x.usd) < 0.0051 ? { formula: `D${r}/E${r}`, result: x.bs / x.tasa } : x.usd, S(F, cen, '0.00', VE));
+                pon(w, r, 7, x.ref, S(F, cen, '@', f)); pon(w, r, 8, x.nota !== x.ref ? x.nota : '', S(F, izq, '', f)); pon(w, r, 9, x.estado, S(F, izq, '', f)); pon(w, r, 10, x.por, S(F, cen, '', f)); pon(w, r, 11, x.ms ? `${_f(_isoVE(x.ms))} ${_hora(x.ms)}` : '', S(F, cen, '', f));
+            });
+            const fin = 4 + fs.length, t = fin + 1, sumaBs = r2(fs.filter(x => x.moneda === 'Bs').reduce((s, x) => s + x.bs, 0));
+            w.autoFilter = `A4:K${fin}`;
+            pon(w, t, 3, 'TOTAL', S(N, cen, '', GR));
+            pon(w, t, 4, { formula: otras.length ? `SUM(D5:D${fin})${otras.map(r => `-D${r}`).join('')}` : `SUBTOTAL(9,D5:D${fin})`, result: sumaBs }, S(N, cen, BS, GR));
+            pon(w, t, 5, '', S(N, cen, '', GR));
+            pon(w, t, 6, { formula: `SUBTOTAL(9,F5:F${fin})`, result: r2(fs.reduce((s, x) => s + x.usd, 0)) }, S(N, cen, US, VT));
+        });
+        // ── Resumen por día y por banco ──
+        const v = wb.addWorksheet('RESUMEN', { pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0 } }); [16, 17, 22, 15, 15, 15, 18, 18].forEach((n, i) => { v.getColumn(i + 1).width = n; });
+        titulo(v, 8, `RESUMEN · ${_txtPeriodo().toUpperCase()}`);
+        const tabla = (r0, nombre, claves, de, fmt) => {
+            [nombre, 'TRANSFERENCIAS', 'BOLIVARES', 'DOLARES', 'CON CLIENTE', 'DOLARES CON CLIENTE', 'NO REPORTADAS', 'DOLARES NO REPORTADAS'].forEach((t, i) => pon(v, r0, i + 1, t, S(N, cen, '', i > 5 ? AM : GR))); v.getRow(r0).height = 32;
+            claves.forEach((k, i) => {
+                const q = l.filter(x => de(x) === k), nr = q.filter(x => x.noRep), con = q.filter(x => !x.noRep), u = (a) => r2(a.reduce((s, x) => s + x.usd, 0));
+                [fmt ? _fEx(k) : k, q.length, r2(q.filter(x => x.moneda === 'Bs').reduce((s, x) => s + x.bs, 0)), u(q), con.length, u(con), nr.length, u(nr)].forEach((n, j) => pon(v, r0 + 1 + i, j + 1, n, S(F, cen, j === 0 ? (fmt ? FE : '') : (j === 2 ? BS : (j === 1 || j === 4 || j === 6 ? '0' : US)))));
+            });
+            const a = r0 + 1, b = r0 + claves.length, r = b + 1;
+            pon(v, r, 1, 'TOTAL', S(N, cen, '', GR));
+            for (let j = 2; j <= 8; j++) { const col = String.fromCharCode(64 + j); let res = 0; for (let k = a; k <= b; k++) res += Number(v.getCell(k, j).value) || 0; pon(v, r, j, { formula: `SUM(${col}${a}:${col}${b})`, result: r2(res) }, S(N, cen, j === 3 ? BS : (j === 2 || j === 5 || j === 7 ? '0' : US), GR)); }
+            return r + 3;
+        };
+        const sig = tabla(5, 'FECHA', [...new Set(l.map(x => x.iso))].sort(), x => x.iso, true);
+        tabla(sig, 'BANCO', [...new Set(l.map(x => x.banco || 'SIN BANCO'))].sort(), x => x.banco || 'SIN BANCO', false);
+        const rango = _per.modo === 'todo' ? 'COMPLETA' : (_per.modo === 'mes' ? _nomMes(_per.d.slice(0, 7)).toUpperCase() : (_per.d === _per.h ? _fArch(_per.d) : `${_fArch(_per.d)} al ${_fArch(_per.h)}`));
+        await _bajarLibro(wb, `CONCILIACION BANCARIA ${rango}`);
+        const nr = l.filter(x => x.noRep);
+        _showModal('Excel descargado', `${_txtPeriodo()}: <b>${l.length}</b> transferencia(s) por <b>${_usd(l.reduce((s, x) => s + x.usd, 0))}</b>, de ellas <b>${nr.length}</b> no reportada(s) por ${_usd(nr.reduce((s, x) => s + x.usd, 0))}.`);
+    }
+
+    async function _descargarExcel() {
+        const hasta = _val('caExcelHasta');
+        _showModal('Un momento', 'Preparando el Excel... En el teléfono puede tardar un poco.', null, '', null, false);
+        await new Promise(r => setTimeout(r, 60));
+        const { wb, cuentas, deuda, fecha } = await _armarExcel(hasta);
+        await _bajarLibro(wb, `CXC AUTOMATICO ${_fArch(fecha)}`);
+        const sin = _todosMovs().filter(m => m.est === 'revisar').length;
+        _showModal('Excel descargado', `${cuentas} clientes · deuda total <b>${_usd(deuda)}</b>.${sin ? `<br><br>No incluye ${sin} venta(s) que están por confirmar en Resumen.` : ''}`);
+    }
+
     // ═══════════════════════════ ACCIONES ═══════════════════════════
     const _mov = (dia, id) => ({ id, dia, ...((_dias.get(dia) || {}).movs || {})[id] });
     async function _cambiarMov(dia, id, cambios) { await _guardarEnDia(dia, { movs: { [id]: cambios } }); }
@@ -1315,7 +2278,8 @@
     const _siYNo = (titulo, html, fn, si) => _showModal(titulo, html, async () => { try { await fn(); } catch (e) { console.error('CXC Automático:', e); setTimeout(() => _showModal('Error', 'No se pudo guardar. Intente de nuevo.'), 100); } }, si, null, true);
 
     const ACCIONES = {
-        tab: (d) => { _tab = d.k; _diaAbierto = null; _pintar(); },
+        seccion: (d) => { _irA(d.k); if (d.k === 'conc') _leerConcFresca(); },
+        tab: (d) => { if (_seccion !== 'cuentas') { _seccion = 'cuentas'; _pintarCab(); } _tab = d.k; _diaAbierto = null; _pintar(); },
         actualizar: () => _actualizar(),
         cerrarPanel: () => _cerrarPanel(),
         cancelarBase: () => { _nuevaBase = null; _pintar(); },
@@ -1324,12 +2288,28 @@
         verVenta: (d) => _panelVenta(d.dia, d.id),
         abrirDia: (d) => { _diaAbierto = d.dia; _pintar(); window.scrollTo(0, 0); },
         cerrarDia: () => { _diaAbierto = null; _pintar(); },
+        mesCal: (d) => { _mesCal = d.m; _pintar(); },
+        corteYa: () => _pedirCorteManual(),
+        excel: () => _descargarExcel(),
+        // Conciliación
+        traerConc: () => _traerConc(),
+        concAplicar: (d) => { _concSel = { key: d.key, k: '' }; _panelConc(); },
+        concCliente: (d) => { _concSel.k = d.k; _panelConc(); },
+        concGuardar: () => _guardarConcAplicada(),
+        nrNueva: () => _panelNR(''),
+        nrEditar: (d) => _panelNR(d.id),
+        nrGuardar: (d) => _guardarNR(d.id),
+        nrBorrar: (d) => _borrarNR(d.id),
+        perCal: () => { _per.abierto = !_per.abierto; _pintar(); },
+        perMes: (d) => { _per.vista = d.m; if (_per.modo === 'mes') _fijarPeriodo('mes', `${d.m}-01`); _pintar(); },
+        perDia: (d) => { _tocarDia(d.d); _pintar(); },
+        concExcel: () => _excelConc(),
         comparar: () => { _comparacion = null; _pintar(); },
         // Pagos
         clientePago: (d) => { _pagoCliente = d.k; _refrescarPago(false); document.getElementById('caPagoMonto')?.focus(); },
         quitarClientePago: () => { _pagoCliente = null; _refrescarPago(false); document.getElementById('caPagoBuscar')?.focus(); },
-        pagarA: (d) => { _cerrarPanel(); _pagoCliente = d.k; _tab = 'pagos'; _pintar(); window.scrollTo(0, 0); },
-        guardarPago: (d, b) => _guardarPago(b),
+        pagarA: (d) => { _cerrarPanel(); _pagoCliente = d.k; _seccion = 'cuentas'; _tab = 'pagos'; _pintarCab(); _pintar(); window.scrollTo(0, 0); },
+        guardarPago: () => _guardarPago(),
         // Notas y otros movimientos
         nuevaNota: (d) => _panelNota(d.dia, d.k),
         guardarNota: async (d) => {
@@ -1356,8 +2336,11 @@
                 await _cambiarMov(d.dia, d.id, { est: 'anulado', estAntes: m.est, anulPor: _yo(), anulMs: Date.now(), motivo: _val('caMotivo') }); _pintar(); if (k) _panelCuenta(k);
             }, 'Sí, anular');
         },
-        restaurar: (d) => {
+        restaurar: async (d) => {
             const m = _mov(d.dia, d.id), k = document.getElementById('caPanel') ? m.clave : null;
+            if (m.conc) await _cargarConc();
+            const cr = m.conc && _cruzarConc().porClave.get(m.conc), otra = cr && cr.movs.length && _resta(cr) - (m.concU || -m.monto) < -0.02 ? cr.movs[0] : null;
+            if (otra) { _showModal('No se puede restaurar', `Esa transferencia de la conciliación ya se aplicó a <b>${_esc(otra.cliente)}</b>. Anule primero ese pago.`); return; }
             _siYNo('Restaurar movimiento', `¿Volver a sumar este movimiento en la cuenta de <b>${_esc(m.cliente)}</b>?`, async () => { await _cambiarMov(d.dia, d.id, { est: 'ok', motivo: '', anulPor: '' }); _pintar(); if (k) _panelCuenta(k); }, 'Sí, restaurar');
         },
         // Casos por atender
@@ -1401,7 +2384,11 @@
         const id = e.target.id, v = e.target.value;
         if (id === 'caBuscar') { _busca = v; clearTimeout(_espera); _espera = setTimeout(() => { const l = document.getElementById('caLista'); if (l) l.innerHTML = _filasClientes(); }, 150); }
         else if (id === 'caPagoBuscar') document.getElementById('caPagoLista').innerHTML = _opciones(v, 'clientePago');
-        else if (id === 'caPagoMonto' || id === 'caPagoTasa') _calcularPago();
+        else if (['caPagoMonto', 'caPagoTasa', 'caPagoEquiv', 'caPagoRef'].includes(id)) { clearTimeout(_espera); _espera = setTimeout(_calcularPago, 200); }
+        else if (['caNrMonto', 'caNrTasa', 'caNrRef'].includes(id)) { clearTimeout(_espera); _espera = setTimeout(_calcularNR, 200); }
+        else if (id === 'caConcMonto') _calcularConc();
+        else if (id === 'caConcCliente') document.getElementById('caConcOpc').innerHTML = _opciones(v, 'concCliente');
+        else if (id === 'caConcBuscar') { _concBusca = v; clearTimeout(_espera); _espera = setTimeout(() => { const l = document.getElementById('caConcLista'); if (l) l.innerHTML = _filasConc(); }, 200); }
         else if (id === 'caElegir') document.getElementById('caElegirLista').innerHTML = _opciones(v, 'vincular', `data-dia="${_esc(e.target.dataset.dia)}" data-id="${_esc(e.target.dataset.id)}"`);
     }
     async function _alCambiar(e) {
@@ -1418,6 +2405,12 @@
         } else if (id === 'caPagoMedio') { _formPago.medio = e.target.value; _refrescarPago(); }
         else if (id === 'caPagoFecha') { _formPago.fecha = e.target.value; _refrescarPago(); }
         else if (id === 'caSoloDeuda') { _soloDeuda = e.target.checked; document.getElementById('caLista').innerHTML = _filasClientes(); }
-        else if (id === 'caFiltroComp') { _filtroComp = e.target.value; _pintar(); }
+        else if (id === 'caConcFiltro') { _concFiltro = e.target.value; document.getElementById('caConcLista').innerHTML = _filasConc(); }
+        else if (id === 'caPerModo') { _fijarPeriodo(e.target.value, _per.d || _hoy()); _per.abierto = e.target.value !== 'todo'; _pintar(); }
+        else if (id === 'caNrFecha') _tasaNR();
+        else if (id === 'caConcArchivo') {
+            const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+            try { await _subirConc(files); } catch (err) { console.error('CXC Automático: no se pudo leer la conciliación.', err); _showModal('Error', `No se pudo leer la conciliación: ${_esc(err.message || err)}`); }
+        } else if (id === 'caFiltroComp') { _filtroComp = e.target.value; _pintar(); }
     }
 })();
