@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v241'; // v241: Seguridad etapa 1: textos protegidos en todos los módulos; Supervisión muestra a todos los vendedores; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v242'; // v242: CXC Automático: clientes omitidos y corrección de movimientos viejos; incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
