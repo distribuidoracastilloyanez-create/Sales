@@ -16,6 +16,14 @@
 //     cxc_auto_base/{run}_{n}       CXC cargado al iniciar (por bloques, en JSON)
 //     cxc_auto_base/conc_{AAAA-MM}  conciliación bancaria de cada mes (archivo subido)
 //     cxc_auto_base/nr_{AAAA-MM}    transferencias no reportadas montadas a mano
+//     cxc_auto_base/{run}_corr      correcciones a movimientos viejos del CXC cargado
+//
+// CLIENTES OMITIDOS (cxc_auto_config/estado → omitidos): cuentas que no son deudas, como
+// un gasto de la empresa o la recarga de un camión a otro. Sus ventas se registran igual,
+// pero no suman en la deuda, ni en la comparación, ni en el Excel, y queda el aviso.
+//
+// CORREGIR LO VIEJO: el archivo cargado nunca se modifica. Cada fila editada o eliminada
+// se guarda aparte, con el motivo y quién lo hizo, y se puede dejar como estaba.
 //
 // Al entrar hay dos opciones: CONTROL DE CUENTAS (saldos, pagos, cortes) y CONCILIACIÓN
 // BANCARIA (todas las transferencias: las montadas a clientes y las no reportadas).
@@ -797,7 +805,9 @@
 
     // ═══════════════════════════ DATOS ═══════════════════════════
     let _est = null;               // prueba en curso (cxc_auto_config/estado)
-    let _base = [];                // clientes del archivo cargado
+    let _baseOrig = [];            // clientes del archivo cargado, tal como vinieron
+    let _corr = {};                // correcciones: clave del cliente → { fila: { est, d, t, a, r, v, ... } }
+    let _base = [];                // los mismos clientes, ya con las correcciones
     let _dias = new Map();         // 'AAAA-MM-DD' → { corte, movs, notas, comp }
     let _cuentas = new Map();      // clave → cuenta del cliente con saldo al momento
     let _usuarios = [];            // [{ id, nombre, prueba }]
@@ -827,25 +837,58 @@
         if (_baseRun !== _est.run) {
             const partes = await Promise.all(Array.from({ length: _est.bloques }, (_, i) => _getDoc(_doc(_db, `${RUTA()}/cxc_auto_base`, `${_est.run}_${i}`))));
             if (partes.some(p => !p.exists())) throw new Error('Falta una parte del CXC de prueba. Vuelva a cargar el archivo en Ajustes.');
-            _base = partes.flatMap(p => JSON.parse(p.data().json));
+            _baseOrig = partes.flatMap(p => JSON.parse(p.data().json));
             _baseRun = _est.run;
         }
         await _cargarDias();
     }
 
     async function _cargarDias() {
-        const snap = await _getDocs(_query(_collection(_db, `${RUTA()}/cxc_auto_dias`), _where('run', '==', _est.run)));
+        const [snap, co] = await Promise.all([_getDocs(_query(_collection(_db, `${RUTA()}/cxc_auto_dias`), _where('run', '==', _est.run))), _getDoc(_refCorr())]);
         _dias = new Map(snap.docs.map(d => [d.data().dia, d.data()]));
+        _corr = co.exists() ? co.data().filas || {} : {};
+        _corregirBase();
         _recalcular();
     }
+
+    // ── Correcciones a los movimientos viejos ──
+    const _refCorr = () => _doc(_db, `${RUTA()}/cxc_auto_base`, `${_est.run}_corr`);
+    const _corregida = (z) => !!z && (z.est === 'editado' || z.est === 'eliminado');
+    const _enDeuda = (t) => t && t.t !== 'R' ? t.a : 0;       // el comprobante de retención no baja la deuda
+    // Cambia solo la diferencia: el saldo del archivo puede no ser la suma exacta de sus filas
+    function _corregirBase() {
+        _base = _baseOrig.map(c => {
+            const q = _corr[c.k]; if (!q || !Object.values(q).some(_corregida)) return c;
+            let a = c.a; const v = [...c.v], x = [];
+            c.x.forEach((t, i) => {
+                if (!_corregida(q[i])) { x.push(t); return; }
+                const z = q[i], n = z.est === 'editado' ? { d: z.d || '', t: z.t, a: r2(z.a), r: r2(z.r), v: (z.v || []).some(Boolean) ? z.v : 0, i } : null;
+                a += _enDeuda(n) - _enDeuda(t);
+                v.forEach((_, j) => { v[j] += ((n && n.v && n.v[j]) || 0) - ((t.v && t.v[j]) || 0); });
+                if (n) x.push(n);
+            });
+            return { ...c, a: r2(a), a0: c.a, v, x };
+        });
+    }
+    // Filas del archivo de un cliente: o = como vino, t = como queda (null si se eliminó), z = corrección
+    function _filasViejas(k) {
+        const o = _baseOrig.find(c => c.k === k), e = _base.find(c => c.k === k); if (!o) return [];
+        return o.x.map((t, i) => { const z = (_corr[k] || {})[i]; return _corregida(z) ? { i, o: t, z, t: e.x.find(y => y.i === i) || null } : { i, o: t, z: null, t }; });
+    }
+
+    // ── Clientes omitidos ──
+    const _omit = (k) => { const o = ((_est && _est.omitidos) || {})[k]; return o && o.ms ? o : null; };
+    const _vivas = (m) => [...(m || _cuentas).values()].filter(c => !c.omit);
+    const _listaOmit = () => Object.keys((_est && _est.omitidos) || {}).filter(_omit).map(k => ({ k, ..._omit(k), c: _cuentas.get(k) })).sort((a, b) => a.n.localeCompare(b.n));
+    const _porQue = (o) => [o.motivo, o.detalle].filter(Boolean).join(': ');
 
     // Arma el saldo de cada cliente: CXC cargado + movimientos vigentes
     function _calcular(hastaDia) {
         const m = new Map();
-        _base.forEach(c => m.set(c.k, { k: c.k, nombre: c.n, persona: c.p, base: c, saldo: c.a, vac: [...c.v], ret: r2(c.x.reduce((s, t) => s + (t.r || 0), 0)), movs: [], nuevo: false }));
+        _base.forEach(c => m.set(c.k, { k: c.k, nombre: c.n, persona: c.p, base: c, saldo: c.a, vac: [...c.v], ret: r2(c.x.reduce((s, t) => s + (t.r || 0), 0)), movs: [], nuevo: false, omit: _omit(c.k) }));
         _todosMovs().sort((a, b) => a.dia.localeCompare(b.dia) || (a.ms || 0) - (b.ms || 0)).forEach(x => {
             if (x.est !== 'ok' || (hastaDia && x.dia > hastaDia)) return;
-            if (!m.has(x.clave)) m.set(x.clave, { k: x.clave, nombre: x.cliente, persona: x.persona || '', base: null, saldo: 0, vac: [0, 0, 0], ret: 0, movs: [], nuevo: true });
+            if (!m.has(x.clave)) m.set(x.clave, { k: x.clave, nombre: x.cliente, persona: x.persona || '', base: null, saldo: 0, vac: [0, 0, 0], ret: 0, movs: [], nuevo: true, omit: _omit(x.clave) });
             const c = m.get(x.clave);
             c.movs.push(x);
             c.saldo = r2(c.saldo + (x.monto || 0));
@@ -874,6 +917,7 @@
         if (v && conocidas.has(v)) return { clave: v, cliente: conocidas.get(v).nombre };
         const k = _clave(nombre);
         if (conocidas.has(k)) return { clave: k, cliente: conocidas.get(k).nombre };
+        if (_omit(k)) return { clave: k, cliente: nombre };       // omitido: no se pregunta si se parece a otro
         let mejor = null, pm = 0;
         conocidas.forEach(c => {
             let p = _puntaje(nombre, c.nombre);
@@ -1141,7 +1185,7 @@
     function _vistaEntrada() {
         const op = (k, titulo, texto, dato) => `<button data-a="seccion" data-k="${k}" class="w-full text-left bg-white border border-gray-200 rounded-xl p-4 shadow-sm active:bg-gray-50"><span class="flex justify-between items-center gap-3"><span class="min-w-0"><span class="block text-lg font-extrabold" style="color:${AZUL}">${titulo}</span><span class="block text-xs text-gray-600 mt-0.5">${texto}</span></span><span class="text-2xl text-gray-400 shrink-0">›</span></span><span class="block mt-3 pt-3 border-t border-gray-100 text-sm text-gray-800">${dato}</span></button>`;
         const activa = _est && _est.run, casos = activa ? _porAtender().length : 0;
-        const cuentas = activa ? `Deuda total: <b>${_usd([..._cuentas.values()].reduce((s, c) => s + c.saldo, 0))}</b>${casos ? ` · <b class="text-amber-700">${casos} caso(s) por atender</b>` : ''}` : 'Cargue el archivo del CXC para empezar.';
+        const cuentas = activa ? `Deuda total: <b>${_usd(_vivas().reduce((s, c) => s + c.saldo, 0))}</b>${casos ? ` · <b class="text-amber-700">${casos} caso(s) por atender</b>` : ''}` : 'Cargue el archivo del CXC para empezar.';
         let conc = '<span class="text-gray-500">Leyendo...</span>';
         if (_concLista) { const mes = _hoy().slice(0, 7), l = _libro().filter(x => x.iso.startsWith(mes)), nr = l.filter(x => x.noRep); conc = `${_nomMes(mes).replace(/^./, x => x.toUpperCase())}: <b>${l.length}</b> transferencia(s) · <b class="${nr.length ? 'text-amber-700' : ''}">${nr.length} no reportada(s)</b> por ${_usd(nr.reduce((s, x) => s + x.usd, 0))}`; }
         return `${_avisoCorte ? _tarj(`<p class="text-xs text-red-700 font-semibold">${_esc(_avisoCorte)}</p>`, '!border-red-300 !bg-red-50') : ''}
@@ -1199,7 +1243,7 @@
             // El estado va de último: si algo falla antes, la prueba anterior sigue intacta
             const est = {
                 run, fechaBase: fecha, corteHasta: fecha, bloques: bloques.length, archivo: b.archivo, fechaArchivo: b.fecha || '',
-                nClientes: b.clientes.length, deudaBase: r2(b.clientes.reduce((s, c) => s + c.a, 0)), excluidos, vinculos: (_est && _est.vinculos) || {}, creadoMs: Date.now(), creadoPor: _yo()
+                nClientes: b.clientes.length, deudaBase: r2(b.clientes.reduce((s, c) => s + c.a, 0)), excluidos, vinculos: (_est && _est.vinculos) || {}, omitidos: (_est && _est.omitidos) || {}, creadoMs: Date.now(), creadoPor: _yo()
             };
             await _setDoc(_refEstado(), est);
             _nuevaBase = null; _tab = 'resumen';
@@ -1211,22 +1255,22 @@
     // ─────────── Resumen ───────────
     const _FLAGS = { similar: 'Nombre parecido', nuevo: 'Cliente nuevo', duplicado: 'Posible duplicado', retencion: 'Aplica retención', tardio: 'Cierre llegó tarde' };
     // Casos del día que piden una decisión del administrador
-    const _porAtender = () => _todosMovs().filter(m => m.est !== 'anulado' && !m.rev && (m.flags || []).some(f => f !== 'tardio'));
+    const _porAtender = () => _todosMovs().filter(m => m.est !== 'anulado' && !m.rev && !_omit(m.clave) && (m.flags || []).some(f => f !== 'tardio'));
 
     function _tarjetaCaso(m) {
         const d = { dia: m.dia, id: m.id }, cab = `<div class="flex justify-between gap-2"><p class="font-bold text-sm text-gray-800">${_esc(m.nombreApp || m.cliente)}</p><p class="font-bold text-sm shrink-0">${_usd(m.monto)}</p></div><p class="text-[11px] text-gray-500">${NOMBRE_TIPO[m.tipo]} del ${_f(m.fecha)} · ${_esc(m.vend || '')}</p>`;
-        const fl = m.flags || [];
+        const fl = m.flags || [], noDeuda = _btn('omitir', 'No es una deuda: omitirlo', { ...d, k: _clave(m.nombreApp || m.cliente), n: m.nombreApp || m.cliente }, BL);
         let txt, bts;
         if (fl.includes('similar')) {
             const s = _cuentas.get(m.sug);
             txt = `<b>¿Es el mismo cliente?</b> En el CXC hay uno parecido: <b>${_esc(s ? s.nombre : '')}</b>. La venta no se suma hasta que lo confirme; la respuesta queda guardada para las próximas ventas.`;
-            bts = _btn('vincular', 'Sí, es el mismo', { ...d, k: m.sug }) + _btn('elegirCuenta', 'Es otro del CXC', d, BL) + _btn('esNuevo', 'Es cliente nuevo', d, BL);
+            bts = _btn('vincular', 'Sí, es el mismo', { ...d, k: m.sug }) + _btn('elegirCuenta', 'Es otro del CXC', d, BL) + _btn('esNuevo', 'Es cliente nuevo', d, BL) + noDeuda;
         } else if (fl.includes('duplicado')) {
             txt = 'El CXC que se cargó al iniciar <b>ya tiene una factura con este monto y fecha</b>. No se suma hasta que lo confirme.';
             bts = _btn('descartar', 'Ya estaba: no sumarla', d) + _btn('incluir', 'Es otra venta: sumarla', d, BL);
         } else if (fl.includes('nuevo')) {
             txt = '<b>Cliente nuevo:</b> no aparece en el CXC cargado. Ya se le abrió su cuenta. Revise que no exista con otro nombre.';
-            bts = _btn('visto', 'Es nuevo, está bien', d) + _btn('elegirCuenta', 'Existe con otro nombre', d, BL);
+            bts = _btn('visto', 'Es nuevo, está bien', d) + _btn('elegirCuenta', 'Existe con otro nombre', d, BL) + noDeuda;
         } else {
             txt = `Este cliente <b>aplica retención</b>. La factura se sumó completa. Si va a entregar comprobante, se puede separar la retención${m.retSug ? ` (calculada: <b>${_usd(m.retSug)}</b>)` : ''}.`;
             bts = _btn('separarRet', 'Separar retención', d) + _btn('visto', 'Dejar completa', d, BL);
@@ -1254,7 +1298,7 @@
     function _vistaResumen() {
         const uc = _dias.get(_est.corteHasta), sinCierres = _est.corteHasta > _est.fechaBase && uc && uc.corte && !uc.corte.cierres.length;
         const parcial = (_dias.get(_masDias(_est.corteHasta, 1)) || {}).corte;
-        const cs = [..._cuentas.values()], deuda = r2(cs.reduce((s, c) => s + c.saldo, 0)), v = [0, 1, 2].map(i => cs.reduce((s, c) => s + c.vac[i], 0));
+        const cs = _vivas(), omit = _listaOmit(), corr = _listaCorr(), deuda = r2(cs.reduce((s, c) => s + c.saldo, 0)), v = [0, 1, 2].map(i => cs.reduce((s, c) => s + c.vac[i], 0));
         const casos = _porAtender(), hoy = _masDias(_est.corteHasta, 1), espera = _cierresEnEspera;
         const pagosHoy = _movs(_diaDeTrabajo(Date.now())).filter(m => m.est === 'ok' && m.org === 'pago');
         return `
@@ -1267,8 +1311,10 @@
                 <p class="text-[11px] text-blue-100/80 mt-1">Vacíos: ${v.map((n, i) => `${VACIOS[i]}: ${n}`).join(' · ')}</p>
                 <p class="text-[11px] text-blue-100/80">Último corte: <b class="text-white">${_est.corteHasta === _est.fechaBase ? 'todavía ninguno' : _f(_est.corteHasta)}</b> · Próximo: <b class="text-white">${_f(hoy)}, ${TXT_CORTE}</b></p>
                 <p class="text-[11px] text-blue-100/80">Empezó con el CXC del ${_f(_est.fechaBase)} (${_est.nClientes} clientes, ${_usd(_est.deudaBase)})</p>
+                ${corr.length ? `<p class="text-[11px] text-blue-100/80">Correcciones a movimientos viejos: <b class="text-white">${corr.length}</b> (${_signo(corr.reduce((s, x) => s + x.efecto, 0))} en la deuda)</p>` : ''}
             </div>
             ${sinCierres ? _tarj(`<p class="text-xs text-blue-900"><b>No hubo cierres</b> el ${_nomDia(_est.corteHasta)} ${_f(_est.corteHasta)}. El corte de las ${TXT_CORTE} se hizo sin ventas.</p>`, '!bg-blue-50 !border-blue-200') : ''}
+            ${omit.length ? _tarj(`<div class="flex justify-between items-start gap-2"><div>${_tit(`Clientes omitidos (${omit.length})`, 'No son deudas: no suman en la deuda total, en la comparación ni en el Excel')}</div>${_btn('tab', 'Administrar', { k: 'ajustes' }, BL + ' shrink-0')}</div><div class="mt-2">${omit.map(o => _filaOmit(o)).join('')}</div>`, '!bg-slate-50') : ''}
             ${_tarjetaPago(_ultimoPago(true), 'Última transferencia montada')}
             ${casos.length ? _tarj(`${_tit(`Casos por atender (${casos.length})`)}<div class="space-y-2 mt-2">${casos.map(_tarjetaCaso).join('')}</div>`) : ''}
             ${_tarj(`${_tit(`Día en curso · ${_nomDia(hoy)} ${_f(hoy)}`, `Entra al corte de las ${TXT_CORTE}`)}
@@ -1277,6 +1323,15 @@
                 <p class="text-xs text-gray-600 mt-2 pt-2 border-t border-gray-100">Pagos montados: <b>${pagosHoy.length}</b> por <b>${_usd(-pagosHoy.reduce((s, m) => s + m.monto, 0))}</b></p>
                 <div class="flex flex-wrap gap-2 mt-3">${_btn('tab', 'Montar un pago', { k: 'pagos' })}${_btn('nuevaNota', 'Agregar nota del día', { dia: hoy }, BL)}</div>
                 ${_listaNotas(hoy)}`)}`;
+    }
+
+    // Aviso de un cliente omitido: por qué, cuánto lleva y su último movimiento
+    const _signo = (n) => (r2(n) > 0 ? '+' : '') + _usd(n);
+    function _filaOmit(o, quitar) {
+        const c = o.c, u = c && c.movs[c.movs.length - 1];
+        return `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-200"><div class="min-w-0"><button ${c ? `data-a="cuenta" data-k="${_esc(o.k)}"` : ''} class="text-sm font-bold text-gray-800 text-left ${c ? 'underline decoration-dotted' : ''}">${_esc(o.n)}</button>
+            <p class="text-[11px] text-gray-600">${_esc(_porQue(o))} · omitido por ${_esc(o.por)} el ${_f(_isoVE(o.ms))}</p>${u ? `<p class="text-[11px] text-gray-500">Último movimiento: ${NOMBRE_TIPO[u.tipo] || _esc(u.tipo)} del ${_f(u.fecha)} por ${_usd(u.monto || u.ret)}${u.vend ? ', ' + _esc(u.vend) : ''}</p>` : ''}</div>
+            <div class="text-right shrink-0"><b class="text-sm text-gray-500">${_usd(c ? c.saldo : 0)}</b>${quitar ? `<br><button data-a="incluirCliente" data-k="${_esc(o.k)}" class="text-[11px] font-bold text-[#16305C] underline">Volver a incluir</button>` : ''}</div></div>`;
     }
 
     function _listaNotas(dia) {
@@ -1295,10 +1350,10 @@
         return [..._cuentas.values()].filter(c => { const t = _norm(c.nombre + ' ' + c.persona); return pal.every(p => t.includes(p)); }).sort((a, b) => a.nombre.localeCompare(b.nombre));
     }
     function _filasClientes() {
-        const l = _buscarCuentas(_busca).filter(c => _busca || !_soloDeuda || Math.abs(c.saldo) > 0.009);
-        return `<p class="text-[11px] text-gray-500">${l.length} cliente(s) · ${_usd(l.reduce((s, c) => s + c.saldo, 0))}</p>` + l.slice(0, 80).map(c => `
+        const t = _buscarCuentas(_busca).filter(c => _busca || !_soloDeuda || Math.abs(c.saldo) > 0.009), vivos = t.filter(c => !c.omit), om = t.filter(c => c.omit), l = [...vivos, ...(_busca ? om : [])];
+        return `<p class="text-[11px] text-gray-500">${vivos.length} cliente(s) · ${_usd(vivos.reduce((s, c) => s + c.saldo, 0))}${om.length ? ` · ${om.length} omitido(s) que no suman` : ''}</p>` + l.slice(0, 80).map(c => `
             <button data-a="cuenta" data-k="${_esc(c.k)}" class="w-full text-left bg-white border border-gray-200 rounded-lg px-3 py-2 flex justify-between items-center gap-2">
-                <span class="min-w-0"><span class="block text-sm font-semibold text-gray-800 truncate">${_esc(c.nombre)}</span><span class="block text-[11px] text-gray-500 truncate">${_esc(c.persona)}${c.nuevo ? ' <b class="text-amber-700">· nuevo</b>' : ''}${c.movs.length ? ` · ${c.movs.length} mov. en la prueba` : ''}</span></span>
+                <span class="min-w-0"><span class="block text-sm font-semibold text-gray-800 truncate">${_esc(c.nombre)}</span><span class="block text-[11px] text-gray-500 truncate">${_esc(c.persona)}${c.omit ? ' <b class="text-slate-600">· omitido, no suma</b>' : (c.nuevo ? ' <b class="text-amber-700">· nuevo</b>' : '')}${c.movs.length ? ` · ${c.movs.length} mov. en la prueba` : ''}</span></span>
                 <span class="font-bold text-sm shrink-0 ${_color(c.saldo)}">${_usd(c.saldo)}</span></button>`).join('') + (l.length > 80 ? '<p class="text-center text-xs text-gray-500 py-2">Hay más: use el buscador.</p>' : '');
     }
 
@@ -1346,20 +1401,78 @@
 
     function _panelCuenta(k, completa) {
         const c = _cuentas.get(k); if (!c) return;
-        const nuevos = _todosMovs().filter(m => m.clave === k).reverse(), viejos = c.base ? [...c.base.x].reverse() : [];
+        const nuevos = _todosMovs().filter(m => m.clave === k).reverse(), viejas = _filasViejas(k).reverse(), tope = _verViejos.k === k ? _verViejos.n : 40;
+        const desc = (t) => `${_f(t.d)} · ${NOMBRE_TIPO[t.t] || _esc(t.t)}${t.v ? ` <span class="text-gray-400">vacíos ${_vacTxt(t.v)}</span>` : ''}${t.r && t.t !== 'R' ? ` <span class="text-gray-400">ret. ${_usd(t.r)}</span>` : ''}`;
+        const fila = ({ i, o, t, z }) => `<div class="flex justify-between gap-3 text-xs py-1.5 border-b border-gray-100"><div class="min-w-0"><span class="${t ? '' : 'line-through text-gray-400'}">${desc(t || o)}</span>
+            ${z ? `<p class="text-[10px] text-amber-700 leading-tight">${t ? `Corregido (antes: ${_txMov(o)})` : 'Eliminado'} por ${_esc(z.por)} el ${_f(_isoVE(z.ms))}: ${_esc(z.motivo)}</p>` : ''}
+            <button data-a="corregir" data-k="${_esc(k)}" data-i="${i}" class="text-[11px] font-bold text-[#16305C] underline">Corregir</button></div>
+            <div class="text-right shrink-0 max-w-[62%]"><b class="${t ? _color(t.a) : 'line-through text-gray-400'}">${_usd((t || o).a)}</b>${t ? _bancoHTML(t.t, t.d, t.a, t) : ''}</div></div>`;
         _panel(c.nombre, c.persona, `
             <div class="grid grid-cols-3 gap-2 text-center mb-3">
                 <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">DEUDA</p><p class="font-extrabold ${_color(c.saldo)}">${_usd(c.saldo)}</p></div>
                 <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">VACÍOS</p><p class="font-bold text-xs">${_vacTxt(c.vac) || '0'}</p></div>
                 <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">RETENCIÓN PEND.</p><p class="font-bold">${_usd(c.ret)}</p></div>
             </div>
-            <div class="flex flex-wrap gap-2 mb-3">${_btn('pagarA', 'Montar pago', { k })}${_btn('otroMov', 'Otro movimiento', { k }, BL)}${_btn('nuevaNota', 'Nota', { dia: _diaDeTrabajo(Date.now()), k }, BL)}</div>
+            ${c.omit ? `<div class="mb-3 border border-slate-300 bg-slate-50 rounded-lg p-2.5 text-xs text-gray-700"><b>Cliente omitido.</b> ${_esc(_porQue(c.omit))}. No suma en la deuda total, en la comparación ni en el Excel. Omitido por ${_esc(c.omit.por)} el ${_f(_isoVE(c.omit.ms))}.</div>` : ''}
+            <div class="flex flex-wrap gap-2 mb-3">${_btn('pagarA', 'Montar pago', { k })}${_btn('otroMov', 'Otro movimiento', { k }, BL)}${_btn('nuevaNota', 'Nota', { dia: _diaDeTrabajo(Date.now()), k }, BL)}${c.omit ? _btn('incluirCliente', 'Volver a incluir', { k }, BL) : _btn('omitir', 'Omitir cliente', { k }, BL)}</div>
             ${_tit('Desde que empezó la prueba')}
             <div class="mb-3">${nuevos.map(m => _filaMov(m, false, m.org === 'pago' && m.est === 'ok' ? _bancoHTML(m.tipo, m.fecha, m.monto, m.id, true) : '')).join('') || '<p class="text-xs text-gray-500 py-2">Sin movimientos.</p>'}</div>
-            ${c.base ? `${_tit('Del CXC cargado', `Saldo con el que empezó: ${_usd(c.base.a)}`)}
-            <div>${viejos.slice(0, 40).map(t => `<div class="flex justify-between gap-3 text-xs py-1 border-b border-gray-100"><span>${_f(t.d)} · ${NOMBRE_TIPO[t.t] || _esc(t.t)}${t.v ? ` <span class="text-gray-400">vacíos ${_vacTxt(t.v)}</span>` : ''}${t.r && t.t !== 'R' ? ` <span class="text-gray-400">ret. ${_usd(t.r)}</span>` : ''}</span><div class="text-right shrink-0 max-w-[62%]"><b class="${_color(t.a)}">${_usd(t.a)}</b>${_bancoHTML(t.t, t.d, t.a, t)}</div></div>`).join('')}${viejos.length > 40 ? `<p class="text-[11px] text-gray-500 py-1">Se muestran los últimos 40 de ${viejos.length}.</p>` : ''}</div>` : ''}`);
+            ${c.base ? `${_tit('Del CXC cargado', `Saldo con el que empezó: ${_usd(c.base.a)}${c.base.a0 !== undefined && Math.abs(c.base.a0 - c.base.a) > 0.004 ? ` (el archivo decía ${_usd(c.base.a0)})` : ''}`)}
+            <div>${viejas.slice(0, tope).map(fila).join('')}</div>${viejas.length > tope ? `<div class="py-2 text-center"><p class="text-[11px] text-gray-500 mb-1">Se muestran los últimos ${tope} de ${viejas.length}.</p>${_btn('masViejos', 'Ver más antiguos', { k }, BL)}</div>` : ''}` : ''}`);
         document.getElementById('caPanel').dataset.cuenta = k;
-        if (!completa) _completarCuenta(k, viejos.slice(0, 40));
+        if (!completa) _completarCuenta(k, viejas.slice(0, tope).map(y => y.t).filter(Boolean));
+    }
+    let _verViejos = { k: '', n: 40 };
+    const _txMov = (t) => `${NOMBRE_TIPO[t.t] || _esc(t.t)} del ${_f(t.d) || 'sin fecha'} por ${_usd(t.a || t.r)}`;
+
+    // ─────────── Corregir un movimiento viejo del CXC cargado ───────────
+    const _listaCorr = () => Object.entries(_corr).flatMap(([k, q]) => Object.keys(q).some(i => _corregida(q[i])) ? _filasViejas(k).filter(y => y.z).map(y => ({ k, ...y, cliente: (_cuentas.get(k) || {}).nombre || k, efecto: r2(_enDeuda(y.t) - _enDeuda(y.o)) })) : []).sort((a, b) => b.z.ms - a.z.ms);
+    const _SUBE = { F: 1, C: 1, P: 1, T: -1, E: -1, D: -1, R: -1 };
+    function _panelCorregir(k, i) {
+        const y = _filasViejas(k)[i], c = _cuentas.get(k); if (!y || !c) return;
+        const t = y.t || y.o, esR = t.t === 'R', m = esR ? t.r : t.a, n = (v) => v ? String(v).replace('.', ',') : '', tipos = NOMBRE_TIPO[t.t] ? NOMBRE_TIPO : { [t.t]: t.t, ...NOMBRE_TIPO };
+        _panel('Corregir movimiento viejo', c.nombre, `
+            <p class="text-xs text-gray-600 mb-3">Viene del CXC con el que empezó la prueba: <b>${_txMov(y.o)}</b>. El archivo cargado no se toca: la corrección se guarda aparte y se puede deshacer.</p>
+            ${y.z ? `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2 mb-3">${y.t ? `Ya está corregido: ${_txMov(y.t)}` : 'Está eliminado: no suma en la cuenta'}. ${_esc(y.z.por)}, ${_f(_isoVE(y.z.ms))}: ${_esc(y.z.motivo)}</p>` : ''}
+            <div class="space-y-3"><div class="grid grid-cols-2 gap-2">
+                <label class="block text-xs font-bold text-gray-700">Tipo<select id="caVjTipo" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white">${Object.entries(tipos).map(([q, x]) => `<option value="${_esc(q)}" ${q === t.t ? 'selected' : ''}>${_esc(x)}</option>`).join('')}</select></label>
+                <label class="block text-xs font-bold text-gray-700">Efecto<select id="caVjEfecto" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white"><option value="1" ${m >= 0 ? 'selected' : ''}>Sube la deuda</option><option value="-1" ${m < 0 ? 'selected' : ''}>Baja la deuda</option></select></label>
+                ${_campo('caVjFecha', 'Fecha', `value="${_esc(t.d)}" max="${_hoy()}"`, 'date')}${_campo('caVjMonto', 'Monto en dólares', `inputmode="decimal" autocomplete="off" value="${n(Math.abs(m))}"`)}
+            </div>
+            <div id="caVjRetCaja" class="${esR ? 'hidden' : ''}">${_campo('caVjRet', 'Retención en dólares (si tiene)', `inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esR ? '' : n(t.r)}"`)}</div>
+            <div class="grid grid-cols-3 gap-2">${VACIOS.map((v, j) => _campo(`caVjVac${j}`, `Vacíos ${v}`, `placeholder="0" value="${(t.v && Number(t.v[j])) || ''}"`, 'number')).join('')}</div>
+            ${_campo('caVjMotivo', 'Motivo de la corrección', 'maxlength="200" autocomplete="off" placeholder="Obligatorio"')}
+            <div class="flex flex-wrap gap-2">${_btn('guardarViejo', y.t ? 'Guardar cambios' : 'Restaurar con estos datos', { k, i }, 'flex-1 bg-[#16305C] text-white !py-3')}${y.t ? _btn('eliminarViejo', 'Eliminar', { k, i }, RJ + ' !py-3') : ''}${y.z ? _btn('originalViejo', 'Dejar como vino', { k, i }, BL + ' !py-3') : ''}</div></div>
+            ${y.z && (y.z.hist || []).length ? `<div class="mt-4">${_tit('Historial')}${[...y.z.hist].reverse().map(h => `<p class="text-[11px] text-gray-600 py-1 border-b border-gray-100">${_f(_isoVE(h.ms))} ${_hora(h.ms)}, ${_esc(h.por)}: ${h.de ? _txMov(h.de) : 'Eliminado'} → ${h.a ? _txMov(h.a) : 'Eliminado'}. ${_esc(h.motivo)}</p>`).join('')}</div>` : ''}`);
+    }
+    function _leerCorreccion() {
+        const t = _val('caVjTipo'), m = r2(Math.abs(_num(_val('caVjMonto')))) * (_val('caVjEfecto') === '-1' ? -1 : 1), esR = t === 'R';
+        return { d: _val('caVjFecha'), t, a: m || 0, r: esR ? (m || 0) : r2(_num(_val('caVjRet'))), v: [0, 1, 2].map(j => parseInt(_val(`caVjVac${j}`), 10) || 0) };
+    }
+    async function _guardarCorreccion(k, i, est, datos, motivo) {
+        await _cargarDias();          // trae lo que otro administrador haya corregido mientras tanto
+        const y = _filasViejas(k)[i]; if (!y) throw new Error('No se encontró el movimiento.');
+        const corto = (t) => t ? { d: t.d, t: t.t, a: t.a, r: t.r } : null, final = est === 'eliminado' ? null : (est === 'editado' ? datos : y.o);
+        const quien = { motivo, por: _yo(), ms: Date.now() }, antes = ((_corr[k] || {})[i] || {}).hist || [];
+        const reg = _limpio({ est, ...(est === 'editado' ? datos : {}), ...quien, hist: [...antes, { de: corto(y.t), a: corto(final), ...quien }].slice(-20) });
+        await _setDoc(_refCorr(), { run: _est.run, filas: { [k]: { [i]: reg } } }, { merge: true });
+        _corr = { ..._corr, [k]: { ...(_corr[k] || {}), [i]: reg } };
+        _corregirBase(); _recalcular(); _comparacion = null;
+        _pintar(); _panelCuenta(k);
+    }
+
+    // ─────────── Omitir un cliente ───────────
+    const MOTIVOS_OMITIR = ['Gasto de la empresa', 'Recarga de un camión a otro', 'Uso interno', 'Otro'];
+    function _panelOmitir(k, nombre, dia, id) {
+        const c = _cuentas.get(k), n = c ? c.nombre : nombre;
+        _panel('Omitir cliente', n, `
+            <p class="text-xs text-gray-600 mb-3">Para cuentas que no son una deuda. Deja de sumar en la deuda total, en la comparación y en el Excel. Sus ventas se siguen registrando y queda el aviso en Resumen y en Comparar.${c && Math.abs(c.saldo) > 0.009 ? `<br><br>Hoy tiene un saldo de <b>${_usd(c.saldo)}</b>, que saldrá de la deuda total.` : ''}</p>
+            <div class="space-y-3"><label class="block text-xs font-bold text-gray-700">Motivo<select id="caOmMotivo" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white">${MOTIVOS_OMITIR.map(t => `<option>${t}</option>`).join('')}</select></label>
+            ${_campo('caOmDetalle', 'Detalle (obligatorio si es "Otro")', 'maxlength="200" autocomplete="off"')}
+            ${_btn('guardarOmitir', 'Omitir este cliente', { k, n, dia: dia || '', id: id || '' }, 'w-full bg-[#16305C] text-white !py-3')}</div>`);
+    }
+    async function _notaOmitir(nombre, texto) {
+        await _guardarEnDia(_diaDeTrabajo(Date.now()), { notas: { [_id('n')]: { tipo: 'Cliente omitido', cliente: nombre, texto, ms: Date.now(), por: _yo() } } });
     }
 
     let _concMeses = {};           // '2026-12' → filas del mes
@@ -1878,7 +1991,7 @@
             ? `<div class="flex justify-between items-center gap-2 border border-blue-300 bg-blue-50 rounded-lg px-3 py-2"><div class="min-w-0"><p class="text-sm font-bold text-gray-800 truncate">${_esc(c.nombre)}</p><p class="text-[11px] text-gray-600">Debe <b>${_usd(c.saldo)}</b>${Math.abs(c.ret) > 0.009 ? ` · retención pendiente ${_usd(c.ret)}` : ''}</p></div><button data-a="quitarClientePago" class="text-xs font-bold text-[#16305C] underline shrink-0">Cambiar</button></div>`
             : `<label class="block text-xs font-bold text-gray-700">Cliente<input id="caPagoBuscar" type="search" autocomplete="off" placeholder="Escriba el nombre" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal outline-none focus:border-[#16305C]"></label><div id="caPagoLista" class="space-y-1 mt-1"></div>`;
     }
-    const _opciones = (q, accion, extra) => _norm(q).length < 2 ? '' : (_buscarCuentas(q).slice(0, 8).map(c => `<button data-a="${accion}" data-k="${_esc(c.k)}" ${extra || ''} class="w-full flex justify-between gap-2 text-left border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"><span class="truncate">${_esc(c.nombre)}</span><b class="shrink-0 ${_color(c.saldo)}">${_usd(c.saldo)}</b></button>`).join('') || '<p class="text-xs text-gray-500">No hay clientes con ese nombre.</p>');
+    const _opciones = (q, accion, extra) => _norm(q).length < 2 ? '' : (_buscarCuentas(q).slice(0, 8).map(c => `<button data-a="${accion}" data-k="${_esc(c.k)}" ${extra || ''} class="w-full flex justify-between gap-2 text-left border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white"><span class="truncate">${_esc(c.nombre)}${c.omit ? ' <span class="text-[11px] text-gray-500">(omitido)</span>' : ''}</span><b class="shrink-0 ${_color(c.saldo)}">${_usd(c.saldo)}</b></button>`).join('') || '<p class="text-xs text-gray-500">No hay clientes con ese nombre.</p>');
 
     async function _refrescarPago(cambioTasa) {
         _pintarClientePago();
@@ -1998,24 +2111,25 @@
                 <div class="grid grid-cols-7 gap-1 text-center">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="text-[10px] font-bold text-gray-500">${x}</span>`).join('')}${'<span></span>'.repeat(hueco)}${celdas}</div>
                 <p class="text-[11px] text-gray-500 mt-2">Toque un día para ver su corte.</p>`)}
             ${delMes.map(d => {
-        const x = _dias.get(d), mv = _movs(d).filter(y => y.est === 'ok'), suma = (f) => r2(mv.filter(f).reduce((s, y) => s + y.monto, 0)), cc = x.corte;
-        const notas = Object.values(x.notas || {}).filter(q => !q.borrada).length, saldo = r2([..._calcular(d).values()].reduce((s, y) => s + y.saldo, 0));
+        const x = _dias.get(d), mv = _movs(d).filter(y => y.est === 'ok'), suma = (f) => r2(mv.filter(f).reduce((s, y) => s + y.monto, 0)), cc = x.corte, sOm = suma(y => y.org === 'cierre' && _omit(y.clave));
+        const notas = Object.values(x.notas || {}).filter(q => !q.borrada).length, saldo = r2(_vivas(_calcular(d)).reduce((s, y) => s + y.saldo, 0));
         return `<button data-a="abrirDia" data-dia="${d}" class="w-full text-left bg-white border border-gray-200 rounded-xl p-3">
                 <div class="flex justify-between"><p class="font-bold text-sm text-[#16305C] capitalize">${_nomDia(d)} ${_f(d)}</p><p class="font-bold text-sm">${_usd(saldo)}</p></div>
-                <p class="text-xs text-gray-600 mt-0.5">${cc && cc.cierres.length ? `${cc.cierres.length} cierre(s) · Ventas ${_usd(suma(y => y.org === 'cierre'))}` : '<b class="text-amber-700">No hubo cierres ese día</b>'} · Pagos ${_usd(-suma(y => y.org === 'pago'))}${notas ? ` · ${notas} nota(s)` : ''}${cc && cc.parcial ? ' · <b class="text-amber-700">hecho a mano, falta el automático</b>' : ''}</p></button>`;
+                <p class="text-xs text-gray-600 mt-0.5">${cc && cc.cierres.length ? `${cc.cierres.length} cierre(s) · Ventas ${_usd(suma(y => y.org === 'cierre' && !_omit(y.clave)))}${sOm ? ` (aparte, omitidos ${_usd(sOm)})` : ''}` : '<b class="text-amber-700">No hubo cierres ese día</b>'} · Pagos ${_usd(-suma(y => y.org === 'pago'))}${notas ? ` · ${notas} nota(s)` : ''}${cc && cc.parcial ? ' · <b class="text-amber-700">hecho a mano, falta el automático</b>' : ''}</p></button>`;
     }).join('') || _tarj('<p class="text-sm text-gray-600 text-center">No hay cortes en este mes.</p>')}`;
     }
     function _detalleDia(dia) {
         const x = _dias.get(dia), c = x.corte || { cierres: [] }, ms = _movs(dia).sort((a, b) => (a.cliente || '').localeCompare(b.cliente || ''));
         const ventas = ms.filter(m => m.org === 'cierre'), otros = ms.filter(m => m.org !== 'cierre');
-        const nov = ventas.filter(m => (m.flags || []).length || m.rev);
+        const nov = ventas.filter(m => (m.flags || []).length || m.rev), omi = ms.filter(m => m.est === 'ok' && _omit(m.clave)), sOm = r2(omi.filter(m => m.org === 'cierre' && m.tipo === 'F').reduce((s, m) => s + m.monto, 0));
         return `<div class="flex justify-between items-center"><p class="font-bold text-[#16305C] capitalize">${_nomDia(dia)} ${_f(dia)}</p>${_btn('cerrarDia', '← Todos los cortes', {}, BL)}</div>
             ${_tarj(`${_tit('Cierres de vendedores', c.parcial ? `Corte hecho a mano. El automático de las ${TXT_CORTE} agregará los que falten` : `Pasados hasta las ${TXT_CORTE}`)}${(c.manuales || []).map(q => `<p class="text-[11px] text-gray-500">A mano: ${_esc(q.por)}, ${_f(_isoVE(q.ms))}, ${_hora(q.ms)} (${q.n} cierre(s))</p>`).join('')}<div class="mt-2">${c.cierres.map(v => `<div class="flex justify-between text-sm py-1 border-b border-gray-100"><span>${_esc(v.vend)} <span class="text-[11px] text-gray-500">${v.tarde ? `<b class="text-amber-700">llegó tarde (${_f(_isoVE(v.ms))})</b>` : _hora(v.ms)} · ${v.n} factura(s)${v.consig ? ` · consignación ${_usd(v.consig)}` : ''}</span></span><b>${_usd(v.ventas)}</b></div>`).join('') || '<p class="text-sm text-amber-700 font-bold">No hubo cierres ese día.</p>'}
-                ${c.cierres.length ? `<div class="flex justify-between text-sm font-bold pt-1.5"><span>Total ventas</span><span>${_usd(c.cierres.reduce((s, v) => s + v.ventas, 0))}</span></div>` : ''}</div>
+                ${c.cierres.length ? `<div class="flex justify-between text-sm font-bold pt-1.5"><span>Total ventas</span><span>${_usd(c.cierres.reduce((s, v) => s + v.ventas, 0))}</span></div>${sOm ? `<p class="text-[11px] text-gray-500 text-right">Incluye ${_usd(sOm)} de clientes omitidos</p>` : ''}` : ''}</div>
                 ${(c.sinCierre || []).length ? `<p class="text-xs text-gray-600 mt-2"><b>Sin cierre ese día:</b> ${c.sinCierre.map(_esc).join(', ')}</p>` : ''}
                 ${(c.omitidos || []).length ? `<p class="text-xs text-gray-500 mt-1">No incluidos (vendedor excluido): ${c.omitidos.map(o => _esc(o.vend)).join(', ')}</p>` : ''}`)}
             ${_tarj(`<div class="flex justify-between items-center">${_tit('Notas y casos del día')}${_btn('nuevaNota', 'Agregar nota', { dia }, BL)}</div>
-                ${nov.length ? `<div class="mt-2 space-y-0.5">${nov.map(m => `<p class="text-xs text-gray-700">• ${(m.flags || []).length ? `<b>${m.flags.map(f => _FLAGS[f]).join(', ')}:</b> ` : ''}${_esc(m.nombreApp || m.cliente)} (${_usd(m.monto)})${m.rev ? ` <span class="text-green-700">✓ ${_esc(m.rev)}</span>` : ''}</p>`).join('')}</div>` : ''}${_listaNotas(dia)}${!nov.length && !Object.keys(x.notas || {}).length ? '<p class="text-xs text-gray-500 mt-1">Sin novedades.</p>' : ''}`)}
+                ${omi.map(m => `<p class="text-xs text-gray-700 mt-1">• <b>Cliente omitido, no suma en la deuda:</b> ${_esc(m.cliente)}, ${NOMBRE_TIPO[m.tipo] || _esc(m.tipo)} por ${_usd(m.monto || m.ret)} (${_esc(_porQue(_omit(m.clave)))})</p>`).join('')}
+                ${nov.length ? `<div class="mt-2 space-y-0.5">${nov.map(m => `<p class="text-xs text-gray-700">• ${(m.flags || []).length ? `<b>${m.flags.map(f => _FLAGS[f]).join(', ')}:</b> ` : ''}${_esc(m.nombreApp || m.cliente)} (${_usd(m.monto)})${m.rev ? ` <span class="text-green-700">✓ ${_esc(m.rev)}</span>` : ''}</p>`).join('')}</div>` : ''}${_listaNotas(dia)}${!nov.length && !omi.length && !Object.keys(x.notas || {}).length ? '<p class="text-xs text-gray-500 mt-1">Sin novedades.</p>' : ''}`)}
             ${_tarj(`${_tit(`Pagos y otros movimientos (${otros.length})`)}${otros.map(m => _filaMov(m, true)).join('') || '<p class="text-xs text-gray-500 mt-1">Ninguno.</p>'}`)}
             ${_tarj(`${_tit(`Ventas (${ventas.length})`)}${ventas.map(m => _filaMov(m, true)).join('') || '<p class="text-xs text-gray-500 mt-1">Ninguna.</p>'}`)}`;
     }
@@ -2040,7 +2154,7 @@
         if (_tab === 'comparar') _pintar();
     }
     function _cruzar(actuales, dia) {
-        const prueba = _calcular(dia), usados = new Set(), filas = [], vistos = {};
+        const prueba = _calcular(dia), usados = new Set(), filas = [], omitidos = [], vistos = {};
         const huella = (t) => `${t.d}|${t.t}|${Math.round(t.a * 100)}|${Math.round((t.r || 0) * 100)}`;
         const enRevision = new Set(_todosMovs().filter(m => m.est === 'revisar' && m.dia <= dia).map(m => m.sug || m.clave));
         actuales.forEach(a => {
@@ -2053,44 +2167,54 @@
             const tx = (a.transactions || []).map(t => ({ d: _isoDeTexto(t.date), t: t.type, a: r2(t.amount), r: r2(t.retencion) }));
             if (c) usados.add(c.k);
             const saldoA = r2(a.amount), saldoP = c ? c.saldo : 0;
+            const om = (c && c.omit) || _omit(k);
+            if (om) { omitidos.push({ ...om, k: c && c.omit ? c.k : k, a: saldoA, p: saldoP, enActual: true }); return; }
             // Lo que se agregó en el CXC actual desde la base, y lo que se le quitó
             const cuenta = {}; (c && c.base ? c.base.x : []).forEach(t => { const h = huella(t); (cuenta[h] = cuenta[h] || []).push(t); });
             const nuevos = tx.filter(t => { const l = cuenta[huella(t)]; if (l && l.length) { l.pop(); return false; } return true; });
-            const quitados = Object.values(cuenta).flat();
+            const quitados = Object.values(cuenta).flat(), det = [];
+            // Lo que se corrigió aquí y en el CXC actual sigue como estaba
+            if (c && c.base) _filasViejas(c.k).filter(y => y.z).forEach(y => {
+                const j = nuevos.findIndex(t => huella(t) === huella(y.o)), e = y.t ? quitados.indexOf(y.t) : -1;
+                if (j < 0 || (y.t && e < 0)) return;
+                nuevos.splice(j, 1); if (y.t) quitados.splice(e, 1);
+                det.push({ q: 'corr', a: y.o, p: y.t, i: y.i });
+            });
             const mios = (c ? c.movs : []).filter(m => m.monto || m.ret).map(m => ({ d: m.fecha, t: m.tipo, a: m.monto, r: m.ret, id: m.id, dia: m.dia }));
-            const det = [], pareja = (cond) => { for (let i = nuevos.length - 1; i >= 0; i--) { const j = mios.findIndex(m => cond(nuevos[i], m)); if (j >= 0) { const par = [nuevos[i], mios[j]]; nuevos.splice(i, 1); mios.splice(j, 1); if (Math.abs(par[0].a - par[1].a) > 0.05) det.push({ q: 'monto', a: par[0], p: par[1] }); } } };
+            const pareja = (cond) => { for (let i = nuevos.length - 1; i >= 0; i--) { const j = mios.findIndex(m => cond(nuevos[i], m)); if (j >= 0) { const par = [nuevos[i], mios[j]]; nuevos.splice(i, 1); mios.splice(j, 1); if (Math.abs(par[0].a - par[1].a) > 0.05) det.push({ q: 'monto', a: par[0], p: par[1] }); } } };
             const val = (t) => t.a || t.r;
             pareja((n, m) => Math.abs(val(n) - val(m)) <= 0.05 && Math.abs(_difDias(n.d || dia, m.d)) <= 5);
             pareja((n, m) => n.t === m.t && n.d === m.d && Math.sign(n.a) === Math.sign(m.a));
-            nuevos.forEach(t => det.push({ q: 'actual', a: t })); mios.forEach(t => det.push({ q: 'prueba', p: t })); quitados.forEach(t => det.push({ q: 'quitado', a: t }));
-            filas.push({ k: c ? c.k : '', nombre: a.name, a: saldoA, p: saldoP, dif: r2(saldoP - saldoA), det, sin: c ? '' : 'prueba', rev: c ? enRevision.has(c.k) : false });
+            nuevos.forEach(t => det.push({ q: 'actual', a: t })); mios.forEach(t => det.push({ q: 'prueba', p: t })); quitados.forEach(t => det.push({ q: 'quitado', a: t, i: t.i !== undefined ? t.i : (_baseOrig.find(z => z.k === c.k) || { x: [] }).x.indexOf(t) }));
+            filas.push({ k: c ? c.k : '', ko: c ? c.k : k, nombre: a.name, a: saldoA, p: saldoP, dif: r2(saldoP - saldoA), det, sin: c ? '' : 'prueba', rev: c ? enRevision.has(c.k) : false });
         });
-        prueba.forEach(c => { if (!usados.has(c.k)) filas.push({ k: c.k, nombre: c.nombre, a: 0, p: c.saldo, dif: c.saldo, det: c.movs.map(m => ({ q: 'prueba', p: { d: m.fecha, t: m.tipo, a: m.monto, r: m.ret } })), sin: 'actual', rev: enRevision.has(c.k) }); });
+        prueba.forEach(c => { if (usados.has(c.k)) return; if (c.omit) { omitidos.push({ ...c.omit, k: c.k, a: 0, p: c.saldo }); return; } filas.push({ k: c.k, ko: c.k, nombre: c.nombre, a: 0, p: c.saldo, dif: c.saldo, det: c.movs.map(m => ({ q: 'prueba', p: { d: m.fecha, t: m.tipo, a: m.monto, r: m.ret } })), sin: 'actual', rev: enRevision.has(c.k) }); });
         const igual = (f) => Math.abs(f.dif) <= 0.05, dif = filas.filter(f => !igual(f));
         const s = (k) => r2(filas.reduce((t, f) => t + f[k], 0));
-        return { dia, filas, resumen: { total: filas.length, iguales: filas.length - dif.length, dif: dif.length, actual: s('a'), prueba: s('p') } };
+        return { dia, filas, omitidos: omitidos.sort((a, b) => a.n.localeCompare(b.n)), resumen: { total: filas.length, iguales: filas.length - dif.length, dif: dif.length, actual: s('a'), prueba: s('p') } };
     }
     function _vistaComparar() {
         const c = _comparacion;
         if (!c || c.cargando) return '<p class="text-center text-gray-500 py-16 text-sm">Comparando con el CXC actual...</p>';
         if (c.error) return _tarj(`<p class="text-sm text-red-700">${_esc(c.error)}</p><div class="mt-2">${_btn('comparar', 'Intentar de nuevo')}</div>`);
         const r = c.resumen, TX = (t) => `${NOMBRE_TIPO[t.t] || _esc(t.t)} del ${_f(t.d)} por ${_usd(t.a || t.r)}`;
-        const linea = (d) => d.q === 'monto' ? `<span class="text-amber-700 font-bold">Monto distinto:</span> ${TX(d.a)} en el actual; ${_usd(d.p.a)} en la prueba`
+        const linea = (d, k) => d.q === 'corr' ? `<span class="text-slate-600 font-bold">Corregido aquí; en el actual sigue:</span> ${TX(d.a)}${d.p ? ` → aquí ${TX(d.p)}` : ' → aquí eliminado'}` : d.q === 'monto' ? `<span class="text-amber-700 font-bold">Monto distinto:</span> ${TX(d.a)} en el actual; ${_usd(d.p.a)} en la prueba`
             : d.q === 'actual' ? `<span class="text-red-600 font-bold">Falta en la prueba:</span> ${TX(d.a)}`
                 : d.q === 'prueba' ? `<span class="text-blue-700 font-bold">Falta en el actual:</span> ${TX(d.p)}`
-                    : `<span class="text-gray-600 font-bold">Se cambió o borró en el actual:</span> ${TX(d.a)}`;
+                    : `<span class="text-gray-600 font-bold">Se cambió o borró en el actual:</span> ${TX(d.a)}${d.i >= 0 ? ` <button data-a="corregir" data-k="${_esc(k)}" data-i="${d.i}" class="font-bold text-[#16305C] underline">Corregir aquí</button>` : ''}`;
         const lista = c.filas.filter(f => _filtroComp === 'todos' || Math.abs(f.dif) > 0.05 || (_filtroComp === 'mov' && f.det.length)).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif) || a.nombre.localeCompare(b.nombre));
         const hist = [..._dias.keys()].filter(d => _dias.get(d).comp).sort().reverse();
         return `
             ${c.dia > _est.corteHasta ? _tarj(`<p class="text-xs text-amber-800">El CXC actual es del <b>${_f(c.dia)}</b> y la prueba tiene cortes completos hasta el <b>${_f(_est.corteHasta)}</b>. Las ventas que falten por cortar saldrán como diferencia hasta las ${TXT_CORTE}</p>`, '!bg-amber-50 !border-amber-300') : ''}
             ${c.dia <= _est.fechaBase ? _tarj(`<p class="text-xs text-amber-800">El CXC actual es del <b>${_f(c.dia)}</b>, igual o anterior al que se cargó aquí. La comparación útil empieza cuando se cargue uno más nuevo en el módulo CXC.</p>`, '!bg-amber-50 !border-amber-300') : ''}
-            ${_tarj(`<div class="flex justify-between items-start gap-2">${_tit(`Al ${_f(c.dia)}`, `CXC actual cargado ${c.cargado ? `el ${_f(_isoVE(c.cargado))}, ${_hora(c.cargado)}` : ''}`)}${_btn('comparar', 'Volver a comparar', {}, BL)}</div>
+            ${_tarj(`<div class="flex justify-between items-start gap-2"><div>${_tit(`Al ${_f(c.dia)}`, `CXC actual cargado ${c.cargado ? `el ${_f(_isoVE(c.cargado))}, ${_hora(c.cargado)}` : ''}`)}</div>${_btn('comparar', 'Volver a comparar', {}, BL)}</div>
                 <div class="grid grid-cols-3 gap-2 text-center mt-3">
                     <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">CXC ACTUAL</p><p class="font-bold text-sm">${_usd(r.actual)}</p></div>
                     <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">PRUEBA</p><p class="font-bold text-sm">${_usd(r.prueba)}</p></div>
                     <div class="bg-gray-50 rounded-lg p-2"><p class="text-[10px] text-gray-500">DIFERENCIA</p><p class="font-bold text-sm">${_usd(r.prueba - r.actual)}</p></div>
                 </div>
                 <p class="text-sm mt-2 text-center"><b class="text-green-700">${r.iguales}</b> de ${r.total} clientes cuadran · <b class="text-red-600">${r.dif}</b> con diferencia</p>`)}
+            ${c.omitidos.length ? _tarj(`${_tit(`Clientes omitidos (${c.omitidos.length})`, 'No entran en los totales ni en las diferencias')}<div class="mt-2">${c.omitidos.map(o => `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-200 text-xs"><div class="min-w-0"><p class="font-bold text-gray-800">${_esc(o.n)}</p><p class="text-[11px] text-gray-600">${_esc(_porQue(o))} · ${_esc(o.por)}, ${_f(_isoVE(o.ms))}</p></div><div class="text-right shrink-0"><p class="text-gray-600">${o.enActual ? `Actual ${_usd(o.a)}` : 'No está en el actual'}<br>Prueba ${_usd(o.p)}</p><button data-a="incluirCliente" data-k="${_esc(o.k)}" class="text-[11px] font-bold text-[#16305C] underline">Volver a incluir</button></div></div>`).join('')}</div>`, '!bg-slate-50') : ''}
             <select id="caFiltroComp" class="w-full border border-gray-300 rounded-lg p-2 text-sm bg-white">
                 <option value="dif" ${_filtroComp === 'dif' ? 'selected' : ''}>Clientes con diferencia en el saldo</option>
                 <option value="mov" ${_filtroComp === 'mov' ? 'selected' : ''}>También los que cuadran pero con movimientos distintos</option>
@@ -2099,14 +2223,20 @@
                 <div class="flex justify-between gap-2"><button ${f.k ? `data-a="cuenta" data-k="${_esc(f.k)}"` : ''} class="text-sm font-bold text-gray-800 text-left ${f.k ? 'underline decoration-dotted' : ''}">${_esc(f.nombre)}</button><b class="text-sm shrink-0 ${Math.abs(f.dif) > 0.05 ? 'text-red-600' : 'text-green-700'}">${Math.abs(f.dif) > 0.05 ? _usd(f.dif) : 'Cuadra'}</b></div>
                 <p class="text-[11px] text-gray-500">Actual ${_usd(f.a)} · Prueba ${_usd(f.p)}${f.sin ? ` · <b class="text-amber-700">no está en ${f.sin === 'actual' ? 'el CXC actual' : 'la prueba'}</b>` : ''}</p>
                 ${f.rev ? '<p class="text-[11px] text-amber-700 font-bold">Tiene una venta por confirmar en Resumen.</p>' : ''}
-                <div class="mt-1 space-y-0.5">${f.det.slice(0, 10).map(d => `<p class="text-xs text-gray-700">${linea(d)}</p>`).join('')}${f.det.length > 10 ? `<p class="text-[11px] text-gray-500">y ${f.det.length - 10} más</p>` : ''}</div></div>`).join('') || _tarj('<p class="text-sm text-green-700 font-bold text-center">Todos los clientes cuadran.</p>')}
+                <div class="mt-1 space-y-0.5">${f.det.slice(0, 10).map(d => `<p class="text-xs text-gray-700">${linea(d, f.k)}</p>`).join('')}${f.det.length > 10 ? `<p class="text-[11px] text-gray-500">y ${f.det.length - 10} más</p>` : ''}</div>
+                ${Math.abs(f.dif) > 0.05 ? `<div class="text-right"><button data-a="omitir" data-k="${_esc(f.ko)}" data-n="${_esc(f.nombre)}" class="text-[11px] font-bold text-gray-600 underline">No es una deuda: omitir</button></div>` : ''}</div>`).join('') || _tarj('<p class="text-sm text-green-700 font-bold text-center">Todos los clientes cuadran.</p>')}
             ${hist.length ? _tarj(`${_tit('Resultado de cada día')}<div class="mt-2">${hist.map(d => { const x = _dias.get(d).comp; return `<div class="flex justify-between text-xs py-1 border-b border-gray-100"><span>${_f(d)}</span><span>${x.iguales} de ${x.total} cuadran</span><b>${_usd(x.prueba - x.actual)}</b></div>`; }).join('')}</div>`) : ''}`;
     }
 
     // ─────────── Ajustes ───────────
     function _vistaAjustes() {
-        const v = Object.entries(_est.vinculos || {}).filter(([, k]) => k);
-        return `${_tarj(`${_tit('Vendedores que entran al corte', 'El cambio vale para los próximos cortes')}${_listaVendedores(new Set(_est.excluidos || []))}<div class="mt-2">${_btn('guardarVend', 'Guardar')}</div>`)}
+        const v = Object.entries(_est.vinculos || {}).filter(([, k]) => k), om = _listaOmit(), corr = _listaCorr();
+        return `${_tarj(`${_tit('Clientes omitidos', 'Cuentas que no son deudas: no suman en la deuda total, en la comparación ni en el Excel')}
+                <div class="mt-2">${om.map(o => _filaOmit(o, true)).join('') || '<p class="text-xs text-gray-500">Ninguno todavía.</p>'}</div>
+                <div class="mt-3">${_campo('caOmBuscar', 'Agregar un cliente', 'placeholder="Escriba el nombre" autocomplete="off"', 'search')}<div id="caOmLista" class="space-y-1 mt-1"></div></div>`)}
+            ${_tarj(`${_tit(`Correcciones a movimientos viejos (${corr.length})`, 'Del CXC con el que empezó la prueba. Para corregir otro, abra la cuenta del cliente y toque Corregir')}
+                <div class="mt-2">${corr.map(x => `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-100 text-xs"><div class="min-w-0"><p class="font-bold text-gray-800">${_esc(x.cliente)}</p><p class="text-gray-700">${_txMov(x.o)} → ${x.t ? _txMov(x.t) : 'eliminado'}</p><p class="text-[11px] text-gray-500">${_esc(x.z.motivo)} · ${_esc(x.z.por)}, ${_f(_isoVE(x.z.ms))}</p></div><div class="text-right shrink-0"><b class="${_color(x.efecto)}">${_signo(x.efecto)}</b><br><button data-a="corregir" data-k="${_esc(x.k)}" data-i="${x.i}" class="text-[11px] font-bold text-[#16305C] underline">Abrir</button></div></div>`).join('') || '<p class="text-xs text-gray-500">Ninguna todavía.</p>'}</div>`)}
+            ${_tarj(`${_tit('Vendedores que entran al corte', 'El cambio vale para los próximos cortes')}${_listaVendedores(new Set(_est.excluidos || []))}<div class="mt-2">${_btn('guardarVend', 'Guardar')}</div>`)}
             ${_tarj(`${_tit('Clientes vinculados', 'Clientes de la app que en el CXC tienen otro nombre')}<div class="mt-2">${v.map(([id, k]) => { const a = _clientesApp.find(x => x.id === id), c = _cuentas.get(k); return `<div class="flex justify-between items-center gap-2 text-xs py-1.5 border-b border-gray-100"><span><b>${_esc(a ? a.nombre : id)}</b> → ${_esc(c ? c.nombre : k)}</span><button data-a="desvincular" data-id="${_esc(id)}" class="text-red-600 font-bold underline shrink-0">Quitar</button></div>`; }).join('') || '<p class="text-xs text-gray-500">Ninguno todavía.</p>'}</div>`)}
             ${_tarj(`${_tit('Empezar de nuevo')}<p class="text-xs text-gray-600 mt-1">Carga otro archivo del CXC y reinicia la prueba desde esa fecha. Lo llevado hasta ahora deja de mostrarse, pero no se borra de la base de datos.</p><p class="text-[11px] text-gray-500 mt-1">Prueba actual: ${_esc(_est.archivo)} · iniciada por ${_esc(_est.creadoPor)} el ${_f(_isoVE(_est.creadoMs))}</p>
                 <label class="mt-3 inline-block px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${RJ}">Cargar otro CXC y reiniciar<input id="caArchivo" type="file" accept=".pdf,.xlsx,.xls" class="hidden"></label>`)}`;
@@ -2168,7 +2298,7 @@
     }
     async function _armarExcel(hasta) {
         await window.cargarLibreria('exceljs');
-        const cuentas = [..._calcular(hasta || undefined).values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        const cuentas = _vivas(_calcular(hasta || undefined)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
         const fecha = hasta || _hoy(), tasa = await _tasaDe(fecha);
         const wb = new window.ExcelJS.Workbook(); wb.created = new Date();
         const fino = { style: 'thin' }, borde = { top: fino, left: fino, bottom: fino, right: fino };
@@ -2325,7 +2455,8 @@
         const { wb, cuentas, deuda, fecha } = await _armarExcel(hasta);
         await _bajarLibro(wb, `CXC AUTOMATICO ${_fArch(fecha)}`);
         const sin = _todosMovs().filter(m => m.est === 'revisar').length;
-        _showModal('Excel descargado', `${cuentas} clientes · deuda total <b>${_usd(deuda)}</b>.${sin ? `<br><br>No incluye ${sin} venta(s) que están por confirmar en Resumen.` : ''}`);
+        const om = _listaOmit();
+        _showModal('Excel descargado', `${cuentas} clientes · deuda total <b>${_usd(deuda)}</b>.${om.length ? `<br><br>No incluye ${om.length} cliente(s) omitido(s): ${om.map(o => _esc(o.n)).join(', ')}.` : ''}${sin ? `<br><br>No incluye ${sin} venta(s) que están por confirmar en Resumen.` : ''}`);
     }
 
     // ═══════════════════════════ ACCIONES ═══════════════════════════
@@ -2353,7 +2484,53 @@
         cerrarPanel: () => _cerrarPanel(),
         cancelarBase: () => { _nuevaBase = null; _pintar(); },
         iniciar: () => (_est && _est.run) ? _showModal('Reiniciar la prueba', 'La prueba actual dejará de mostrarse y empezará otra con el archivo nuevo. ¿Continuar?', () => setTimeout(_iniciarPrueba, 50), 'Sí, reiniciar') : _iniciarPrueba(),
-        cuenta: (d) => _panelCuenta(d.k),
+        cuenta: (d) => { _verViejos = { k: d.k, n: 40 }; _panelCuenta(d.k); },
+        masViejos: (d) => { const y = document.getElementById('caPanelCuerpo').scrollTop; _verViejos = { k: d.k, n: (_verViejos.k === d.k ? _verViejos.n : 40) + 100 }; _panelCuenta(d.k); document.getElementById('caPanelCuerpo').scrollTop = y; },
+        // Movimientos viejos
+        corregir: (d) => _panelCorregir(d.k, +d.i),
+        guardarViejo: async (d) => {
+            const x = _leerCorreccion(), motivo = _val('caVjMotivo'), y = _filasViejas(d.k)[+d.i];
+            if (!x.d || x.d > _hoy()) { _showModal('Fecha no válida', 'Indique la fecha del movimiento. No puede ser futura.'); return; }
+            if (!x.a && !x.r && !x.v.some(Boolean)) { _showModal('Falta el monto', 'Indique el monto. Si el movimiento no debe estar, use Eliminar.'); return; }
+            const v = (t) => [0, 1, 2].map(j => (t.v && Number(t.v[j])) || 0).join();
+            if (y.t && x.d === y.t.d && x.t === y.t.t && x.a === y.t.a && x.r === r2(y.t.r) && v(x) === v(y.t)) { _showModal('Sin cambios', 'No cambió ningún dato del movimiento.'); return; }
+            if (!motivo) { _showModal('Falta el motivo', 'Escriba el motivo, para saber después por qué se corrigió.'); return; }
+            if (!_exigeRed()) return;
+            await _guardarCorreccion(d.k, +d.i, 'editado', x, motivo);
+        },
+        eliminarViejo: (d) => {
+            const y = _filasViejas(d.k)[+d.i], motivo = _val('caVjMotivo');
+            if (!motivo) { _showModal('Falta el motivo', 'Escriba el motivo, para saber después por qué se eliminó.'); return; }
+            if (!_exigeRed()) return;
+            const c = _cuentas.get(d.k), queda = r2(c.saldo - _enDeuda(y.t));
+            _siYNo('Eliminar movimiento viejo', `<div class="text-left text-sm">${_txMov(y.t)}, de <b>${_esc(c.nombre)}</b>.<br><br>Deuda: ${_usd(c.saldo)} → <b>${_usd(queda)}</b>. Queda tachado en la cuenta y se puede restaurar.</div>`, () => _guardarCorreccion(d.k, +d.i, 'eliminado', null, motivo), 'Sí, eliminar');
+        },
+        originalViejo: (d) => { if (!_exigeRed()) return; _siYNo('Dejar como vino', `El movimiento vuelve a quedar como estaba en el CXC cargado: ${_txMov(_filasViejas(d.k)[+d.i].o)}.`, () => _guardarCorreccion(d.k, +d.i, 'original', null, 'Se dejó como vino en el archivo'), 'Sí, dejarlo'); },
+        // Clientes omitidos
+        omitir: (d) => _panelOmitir(d.k, d.n || d.k, d.dia, d.id),
+        guardarOmitir: async (d) => {
+            const motivo = _val('caOmMotivo'), detalle = _val('caOmDetalle');
+            if (motivo === 'Otro' && !detalle) { _showModal('Falta el detalle', 'Escriba por qué se omite este cliente.'); return; }
+            if (!_exigeRed()) return;
+            // Si venía de un caso sin responder, la venta queda en su propia cuenta
+            if (d.id) { const m = _mov(d.dia, d.id); if (m.clave !== d.k || m.est === 'revisar') await _asignarCuenta(m, d.k, d.n); }
+            const o = { n: d.n, motivo, detalle, por: _yo(), ms: Date.now() };
+            await _setDoc(_refEstado(), { omitidos: { [d.k]: o } }, { merge: true });
+            _est.omitidos = { ...(_est.omitidos || {}), [d.k]: o };
+            await _notaOmitir(d.n, `No se toma en cuenta en la deuda total ni en la comparación. Motivo: ${_porQue(o)}.`);
+            _recalcular(); _comparacion = null; _cerrarPanel(); _pintar();
+        },
+        incluirCliente: (d) => {
+            const o = _omit(d.k); if (!o) return;
+            if (!_exigeRed()) return;
+            const abierto = !!document.getElementById('caPanel');
+            _siYNo('Volver a incluir', `<b>${_esc(o.n)}</b> volverá a sumar en la deuda total, en la comparación y en el Excel.`, async () => {
+                await _setDoc(_refEstado(), { omitidos: { [d.k]: null } }, { merge: true });
+                _est.omitidos = { ..._est.omitidos, [d.k]: null };
+                await _notaOmitir(o.n, 'Se vuelve a tomar en cuenta en la deuda total y en la comparación.');
+                _recalcular(); _comparacion = null; _pintar(); if (abierto) _panelCuenta(d.k);
+            }, 'Sí, incluirlo');
+        },
         verVenta: (d) => _panelVenta(d.dia, d.id),
         abrirDia: (d) => { _diaAbierto = d.dia; _pintar(); window.scrollTo(0, 0); },
         cerrarDia: () => { _diaAbierto = null; _pintar(); },
@@ -2459,6 +2636,7 @@
         else if (id === 'caConcRef') { _concSel.ref = v; clearTimeout(_espera); _espera = setTimeout(_calcularConc, 200); }
         else if (id === 'caConcCliente') document.getElementById('caConcOpc').innerHTML = _opciones(v, 'concCliente');
         else if (id === 'caConcBuscar') { _concBusca = v; clearTimeout(_espera); _espera = setTimeout(() => { const l = document.getElementById('caConcLista'); if (l) l.innerHTML = _filasConc(); }, 200); }
+        else if (id === 'caOmBuscar') document.getElementById('caOmLista').innerHTML = _opciones(v, 'omitir');
         else if (id === 'caElegir') document.getElementById('caElegirLista').innerHTML = _opciones(v, 'vincular', `data-dia="${_esc(e.target.dataset.dia)}" data-id="${_esc(e.target.dataset.id)}"`);
     }
     async function _alCambiar(e) {
@@ -2472,6 +2650,9 @@
                 document.getElementById('modalContainer')?.classList.add('hidden');
                 _pintar();
             } catch (err) { console.error('CXC Automático: no se pudo leer el archivo.', err); _showModal('Error', `No se pudo leer el archivo: ${_esc(err.message || err)}`); }
+        } else if (id === 'caVjTipo') {
+            const q = _SUBE[e.target.value]; if (q) document.getElementById('caVjEfecto').value = String(q);
+            document.getElementById('caVjRetCaja').classList.toggle('hidden', e.target.value === 'R');
         } else if (id === 'caPagoMedio') { _formPago.medio = e.target.value; _refrescarPago(); }
         else if (id === 'caPagoFecha') { _formPago.fecha = e.target.value; _refrescarPago(); }
         else if (id === 'caSoloDeuda') { _soloDeuda = e.target.checked; document.getElementById('caLista').innerHTML = _filasClientes(); }
