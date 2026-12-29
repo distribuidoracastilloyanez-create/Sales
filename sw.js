@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ventas-app-cache-v242'; // v242: CXC Automático: clientes omitidos y corrección de movimientos viejos; incluye versiones anteriores
+const CACHE_NAME = 'ventas-app-cache-v243'; // v243: CXC Automático: el banco es donde cayó la transferencia (Mercantil o Venezuela); incluye versiones anteriores
 
 // Archivos críticos que componen la aplicación ("App Shell")
 const urlsToCache = [
