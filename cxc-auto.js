@@ -71,7 +71,8 @@
         efectivo_cop: { txt: 'Efectivo en pesos', tipo: 'E', moneda: 'COP' },
         retencion: { txt: 'Comprobante de retención', tipo: 'R', moneda: '$' }
     };
-    const BANCOS = ['MERCANTIL', 'VENEZUELA', 'BANESCO', 'PROVINCIAL', 'BNC', 'BICENTENARIO', 'TESORO', 'EXTERIOR', 'BANCAMIGA', 'SOFITASA', 'PLAZA', 'CARONI', 'ACTIVO'];
+    // Bancos de la empresa donde CAEN las transferencias (no el banco del cliente). Para agregar otro, basta sumarlo aquí.
+    const BANCOS = ['MERCANTIL', 'VENEZUELA'];
     const TIPOS_NOTA = ['Cliente nuevo', 'Pago por confirmar', 'Diferencia o reclamo', 'Devolución', 'Vacíos', 'Consignación', 'Otro'];
 
     const _esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1803,7 +1804,7 @@
         const r = id ? _nrDe(id) : null, num = (n) => n ? String(n).replace('.', ',') : '';
         _panel(id ? 'Editar no reportada' : 'Transferencia no reportada', 'Dinero que llegó al banco y no se sabe de quién es', `
             <div class="space-y-3">
-                <div class="grid grid-cols-2 gap-2">${_campo('caNrFecha', 'Fecha', `value="${r ? r.iso : (_formNR.fecha || _hoy())}" max="${_hoy()}"`, 'date')}${_campo('caNrBanco', 'Banco', `list="caNrBancos" value="${_esc(r ? r.b : _formNR.banco)}" autocomplete="off"`)}<datalist id="caNrBancos">${BANCOS.map(b => `<option value="${b}">`).join('')}</datalist></div>
+                <div class="grid grid-cols-2 gap-2">${_campo('caNrFecha', 'Fecha', `value="${r ? r.iso : (_formNR.fecha || _hoy())}" max="${_hoy()}"`, 'date')}${_selBanco('caNrBanco', r ? r.b : _formNR.banco, !!r)}</div>
                 <div class="grid grid-cols-2 gap-2">${_campo('caNrMonto', 'Monto en bolívares', `inputmode="decimal" autocomplete="off" placeholder="0,00" value="${r ? num(r.bs) : ''}"`)}${_campo('caNrTasa', 'Tasa BCV', `inputmode="decimal" autocomplete="off" value="${r ? num(r.t) : ''}"`)}</div>
                 ${_campo('caNrRef', 'Referencia', `autocomplete="off" value="${_esc(r ? r.ref : '')}"`)}
                 ${_campo('caNrNota', 'Nota (opcional)', `maxlength="300" autocomplete="off" placeholder="Teléfono, quién transfirió, concepto..." value="${_esc(r ? r.nota : '')}"`)}
@@ -1941,6 +1942,8 @@
     function _cerrarPanel() { document.getElementById('caPanel')?.remove(); }
     const _val = (id) => (document.getElementById(id)?.value || '').trim();
     const _campo = (id, et, extra, tipo) => `<label class="block text-xs font-bold text-gray-700">${et}<input id="${id}" type="${tipo || 'text'}" ${extra || ''} class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal outline-none focus:border-[#16305C]"></label>`;
+    // conserva = al editar algo ya guardado con un banco que hoy no está en la lista
+    const _selBanco = (id, actual, conserva) => { const l = conserva && actual && !BANCOS.includes(actual) ? [...BANCOS, actual] : BANCOS; return `<label class="block text-xs font-bold text-gray-700">Banco donde cayó<select id="${id}" class="mt-1 w-full border border-gray-300 rounded-lg p-2 text-base font-normal bg-white"><option value="">Escoja el banco</option>${l.map(b => `<option value="${_esc(b)}" ${b === actual ? 'selected' : ''}>${_esc(b.charAt(0) + b.slice(1).toLowerCase())}</option>`).join('')}</select></label>`; };
     const _num = (t) => { const n = _numeroVE(t); return isNaN(n) ? 0 : n; };
 
     // ─────────── Pagos ───────────
@@ -1970,9 +1973,8 @@
                 </div>
                 <p id="caPagoEquivTxt" class="text-[11px] text-gray-500 !mt-1"></p>
                 <div class="grid grid-cols-2 gap-2" id="caPagoBancoCaja">
-                    ${_campo('caPagoBanco', 'Banco', `list="caBancos" value="${_esc(f.banco)}" autocomplete="off"`)}
+                    ${_selBanco('caPagoBanco', f.banco)}
                     ${_campo('caPagoRef', 'Referencia', 'autocomplete="off"')}
-                    <datalist id="caBancos">${BANCOS.map(b => `<option value="${b}">`).join('')}</datalist>
                 </div>
                 ${_campo('caPagoNota', 'Nota (opcional)', 'maxlength="200" autocomplete="off"')}
                 <div id="caPagoCalculo" class="text-sm bg-gray-50 rounded-lg p-2.5"></div>
@@ -2073,6 +2075,7 @@
         if (!c) { _showModal('Falta el cliente', 'Escoja el cliente que hizo el pago.'); return; }
         if (!usd) { _showModal('Falta el monto', orig ? falta : 'Indique el monto del pago.'); return; }
         if (!fecha || fecha > _hoy()) { _showModal('Fecha no válida', 'La fecha del pago no puede ser futura.'); return; }
+        if (med.tipo === 'T' && !p.banco) { _showModal('Falta el banco', 'Escoja el banco de la empresa donde cayó la transferencia, no el banco del cliente.'); return; }
         if (!_exigeRed()) return;
         const medio = _formPago.medio, esR = med.tipo === 'R';
         await _cargarDias();          // trae lo que otro administrador haya montado mientras tanto
