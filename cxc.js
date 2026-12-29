@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls, _showMainMenu, _showModal, _collection, _getDocs, _doc, _setDoc, _getDoc, _query, _where, _limit, _orderBy, _deleteDoc;
 
@@ -262,7 +264,7 @@
 
                     <!-- Cabecera de días -->
                     <div class="grid grid-cols-7 gap-1 mb-1">
-                        ${['D','L','M','M','J','V','S'].map(d => `<div class="text-center text-[10px] font-black text-gray-400 uppercase py-1">${d}</div>`).join('')}
+                        ${['D','L','M','M','J','V','S'].map(d => `<div class="text-center text-[10px] font-black text-gray-400 uppercase py-1">${escHTML(d)}</div>`).join('')}
                     </div>
 
                     <!-- Grilla del calendario -->
@@ -392,7 +394,7 @@
                 <div class="p-5">
                     <label class="block text-xs font-bold text-gray-600 mb-1 uppercase tracking-wider">Valor (Bs/USD):</label>
                     <input type="number" id="tasaEditorInput" step="0.0001" inputmode="decimal"
-                        value="${existente !== undefined ? existente : ''}"
+                        value="${existente !== undefined ? escHTML(existente) : ''}"
                         placeholder="0.0000"
                         class="w-full p-3 border-2 border-purple-200 rounded-lg text-lg font-bold text-purple-900 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none text-center">
                     <div class="flex gap-2 mt-4">
@@ -427,7 +429,7 @@
                 overlay.remove();
                 renderCalendario();
             } catch (err) {
-                _showModal('Error', err.message);
+                _showModal('Error', escHTML(err.message));
                 btn.textContent = 'Guardar'; btn.disabled = false;
             }
         });
@@ -442,7 +444,7 @@
                     overlay.remove();
                     renderCalendario();
                 } catch (err) {
-                    _showModal('Error', err.message);
+                    _showModal('Error', escHTML(err.message));
                     delBtn.textContent = 'Borrar'; delBtn.disabled = false;
                 }
             });
@@ -728,7 +730,7 @@
             const sinDatos = [];
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
-                _showModal('Procesando', `Leyendo la conciliación bancaria${files.length > 1 ? ` (${i + 1} de ${files.length})` : ''}...<br><span class="text-xs text-gray-500">${file.name}</span>`, null, '', null, false);
+                _showModal('Procesando', `Leyendo la conciliación bancaria${files.length > 1 ? ` (${i + 1} de ${files.length})` : ''}...<br><span class="text-xs text-gray-500">${escHTML(file.name)}</span>`, null, '', null, false);
                 const { filas, descartadas } = await _leerArchivoConciliacion(file);
                 descartadasTot += descartadas;
                 if (!filas.length) { sinDatos.push(file.name); continue; }
@@ -757,7 +759,7 @@
             if (masViejos.length) {
                 const ok = await _confirmar('Archivo más viejo',
                     `<div class="text-left text-sm">${masViejos.map(x =>
-                        `<p class="mb-1"><b class="capitalize">${_nombreMes(x.mes)}</b>: el archivo llega hasta el <b>${_fmtFecha(new Date(x.nuevo))}</b>, ` +
+                        `<p class="mb-1"><b class="capitalize">${escHTML(_nombreMes(x.mes))}</b>: el archivo llega hasta el <b>${_fmtFecha(new Date(x.nuevo))}</b>, ` +
                         `pero el sistema ya tiene hasta el <b class="text-green-700">${_fmtFecha(new Date(x.actual))}</b>.</p>`).join('')}` +
                     `<p class="mt-2">Si continúas, se pierden del sistema las transferencias posteriores hasta que vuelvas a cargar el archivo más reciente.</p></div>`,
                     'Reemplazar de todas formas');
@@ -818,21 +820,21 @@
             const noRep = meses.reduce((s, m) => s + porMes[m].rows.filter(_esNoReportada).length, 0);
             _showModal('Conciliación cargada', `
                 <div class="text-left text-sm">
-                    <p><b>${leidas}</b> transferencias leídas · mes(es): <b>${meses.map(_nombreMes).join(', ')}</b>.
-                    ${actualizaciones.filter(a => a.conservadas).map(a => `<br><span class="text-blue-800">${_nombreMes(a.mes).replace(/^./, c => c.toUpperCase())}: se actualizó del <b>${_fmtFecha(new Date(a.desde))}</b> al <b>${_fmtFecha(new Date(a.hasta))}</b>; se conservaron ${a.conservadas} transferencias anteriores.</span>`).join('')}
-                    ${descartadasTot ? `<br><span class="text-red-600">${descartadasTot} línea(s) no se pudieron leer y se omitieron.</span>` : ''}
-                    ${sinDatos.length ? `<br><span class="text-red-600">Sin transferencias: ${sinDatos.join(', ')}</span>` : ''}</p>
-                    <p class="mt-2">Cruzadas con una transferencia del CXC: <b class="text-green-700">${resumen.usadas}</b></p>
-                    <p>No reportadas (en amarillo): <b class="text-amber-700">${noRep}</b> — se consultan en <b>Conciliación Bancaria</b> → No reportadas.</p>
+                    <p><b>${leidas}</b> transferencias leídas · mes(es): <b>${escHTML(meses.map(_nombreMes).join(', '))}</b>.
+                    ${actualizaciones.filter(a => a.conservadas).map(a => `<br><span class="text-blue-800">${escHTML(_nombreMes(a.mes).replace(/^./, c => c.toUpperCase()))}: se actualizó del <b>${_fmtFecha(new Date(a.desde))}</b> al <b>${_fmtFecha(new Date(a.hasta))}</b>; se conservaron ${escHTML(a.conservadas)} transferencias anteriores.</span>`).join('')}
+                    ${descartadasTot ? `<br><span class="text-red-600">${escHTML(descartadasTot)} línea(s) no se pudieron leer y se omitieron.</span>` : ''}
+                    ${sinDatos.length ? `<br><span class="text-red-600">Sin transferencias: ${escHTML(sinDatos.join(', '))}</span>` : ''}</p>
+                    <p class="mt-2">Cruzadas con una transferencia del CXC: <b class="text-green-700">${escHTML(resumen.usadas)}</b></p>
+                    <p>No reportadas (en amarillo): <b class="text-amber-700">${escHTML(noRep)}</b> — se consultan en <b>Conciliación Bancaria</b> → No reportadas.</p>
                     <p>Transferencias del CXC del período sin pareja en la conciliación: <b class="${resumen.filasSin.length ? 'text-amber-700' : ''}">${resumen.filasSin.length}</b></p>
-                    ${resumen.filasSin.length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-amber-50">${resumen.filasSin.map(x => `${x.fecha} · ${x.cliente} · $${x.monto.toFixed(2)}`).join('<br>')}</div>` : ''}
+                    ${resumen.filasSin.length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-amber-50">${resumen.filasSin.map(x => `${escHTML(x.fecha)} · ${escHTML(x.cliente)} · $${x.monto.toFixed(2)}`).join('<br>')}</div>` : ''}
                     <p class="mt-2">Transferencias con cliente que no aparecen en el CXC: <b>${resumen.concSin.filter(r => !_esNoReportada(r)).length}</b></p>
-                    ${resumen.concSin.filter(r => !_esNoReportada(r)).length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-gray-50">${resumen.concSin.filter(r => !_esNoReportada(r)).map(r => `${r.f} · ${r.c} · Bs. ${_fmtBs(r.bs)} ($${r.u.toFixed(2)})`).join('<br>')}</div>` : ''}
+                    ${resumen.concSin.filter(r => !_esNoReportada(r)).length ? `<div class="mt-1 max-h-[20vh] overflow-y-auto border rounded p-2 text-xs bg-gray-50">${resumen.concSin.filter(r => !_esNoReportada(r)).map(r => `${escHTML(r.f)} · ${escHTML(r.c)} · Bs. ${_fmtBs(r.bs)} ($${r.u.toFixed(2)})`).join('<br>')}</div>` : ''}
                     <p class="mt-2 text-[11px] text-gray-500">Los pagos en efectivo, pesos o dólares no están en la conciliación: esos siguen mostrando el monto en Bs calculado con la tasa.</p>
                 </div>`, null, 'Cerrar');
         } catch (e) {
             console.error('CXC: error al cargar la conciliación bancaria.', e);
-            _showModal('Error', `No se pudo cargar la conciliación: ${e.message}`);
+            _showModal('Error', `No se pudo cargar la conciliación: ${escHTML(e.message)}`);
         }
     }
 
@@ -1094,13 +1096,13 @@
                     ? (medio.moneda === 'Bs' ? `Bs. ${_fmtBs(bsTotal)}` : (medio.moneda === '$' ? `$${_fmtUSD(bsTotal)}` : `${_fmtBs(bsTotal)}`))
                     : m.items.map(_montoConMoneda).join(' + ');
                 let extra = '';
-                if (m.modo === 'suma') extra = `<div class="${cls.nota}">${m.items.length} pagos: ${m.items.map(_montoConMoneda).join(' + ')}</div>`;
-                if (m.modo === 'fecha_cercana' || m.modo === 'fecha_distinta') extra += `<div class="${m.modo === 'fecha_distinta' ? cls.alerta : cls.nota}">En el banco: ${[...new Set(m.items.map(x => x.f))].join(', ')}</div>`;
-                if (m.modo === 'centavos') extra += `<div class="${cls.alerta}">En el banco: $${m.items[0].u.toFixed(2)} (CXC $${Math.abs(t.amount).toFixed(2)})</div>`;
-                if (m.modo === 'sin_nombre') extra += `<div class="${cls.nota}">En el banco: "${m.items[0].c || 'sin nombre'}"</div>`;
+                if (m.modo === 'suma') extra = `<div class="${escHTML(cls.nota)}">${m.items.length} pagos: ${m.items.map(_montoConMoneda).join(' + ')}</div>`;
+                if (m.modo === 'fecha_cercana' || m.modo === 'fecha_distinta') extra += `<div class="${m.modo === 'fecha_distinta' ? escHTML(cls.alerta) : escHTML(cls.nota)}">En el banco: ${escHTML([...new Set(m.items.map(x => x.f))].join(', '))}</div>`;
+                if (m.modo === 'centavos') extra += `<div class="${escHTML(cls.alerta)}">En el banco: $${m.items[0].u.toFixed(2)} (CXC $${Math.abs(t.amount).toFixed(2)})</div>`;
+                if (m.modo === 'sin_nombre') extra += `<div class="${escHTML(cls.nota)}">En el banco: "${escHTML(m.items[0].c || 'sin nombre')}"</div>`;
                 const tasa = (m.items.length === 1 && medio.moneda !== '$') ? ` · Tasa: ${_fmtTasa(m.items[0].t)}` : '';
-                return `<div class="${cls.nota}"><span class="text-emerald-700 font-semibold">✓ ${etiqueta}</span>${tasa}</div>`
-                    + `<div class="${cls.monto}">${montoTxt}</div>${extra}`;
+                return `<div class="${escHTML(cls.nota)}"><span class="text-emerald-700 font-semibold">✓ ${escHTML(etiqueta)}</span>${tasa}</div>`
+                    + `<div class="${escHTML(cls.monto)}">${montoTxt}</div>${extra}`;
             }
         }
 
@@ -1108,11 +1110,11 @@
         const f = _fechaTx(t);
         const iso = f ? `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}` : '';
         const rate = _tasasCache[iso];
-        if (!rate) return `<div class="${cls.nota} italic">Sin tasa registrada</div>`;
+        if (!rate) return `<div class="${escHTML(cls.nota)} italic">Sin tasa registrada</div>`;
         const bsVal = Math.abs(t.amount) * rate;
         const periodoCargado = t.type === 'T' && f && _conciliacionPorMes[_mesClave(f)];
         const nota = periodoCargado ? ' · no está en la conciliación' : '';
-        return `<div class="${cls.nota}">Tasa: ${_fmtTasa(rate)} · referencial${nota}</div>`
+        return `<div class="${escHTML(cls.nota)}">Tasa: ${_fmtTasa(rate)} · referencial${nota}</div>`
             + `<div class="${compacto ? 'text-xs text-gray-500 font-bold' : 'text-[11px] text-gray-500 font-bold leading-tight text-right'}">≈ Bs. ${_fmtBs(bsVal)}</div>`;
     }
 
@@ -1254,7 +1256,7 @@
         _showModal('Procesando', 'Leyendo el PDF del CXC... (puede tardar un poco)', null, '', null, false);
         const buffer = await file.arrayBuffer();
         const { allClients, hojasSinNombre, fechaArchivo } = await _clientesDesdePdf(buffer, (p, n) => {
-            _showModal('Procesando', `Leyendo el PDF del CXC... página ${p} de ${n}`, null, '', null, false);
+            _showModal('Procesando', `Leyendo el PDF del CXC... página ${escHTML(p)} de ${escHTML(n)}`, null, '', null, false);
         });
         if (!allClients.length) {
             _showModal('Error', 'No se encontraron clientes en el PDF. Verifique que sea el CXC original (con páginas CLIENTE / NOMBRE / TOTALES).');
@@ -1363,7 +1365,7 @@
             const amountClass = amount > 0 ? 'text-red-600' : 'text-green-600';
             const amountLabel = amount > 0 ? 'Deuda' : 'Saldo a Favor';
             const bgClass = amount > 0 ? 'bg-white' : 'bg-green-50';
-            const safeName = client.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            const safeName = client.name;   // escJS lo protege en cada botón
             
             let bsTotalHtml = '';
             if (currentRate > 0 && amount !== 0) {
@@ -1375,7 +1377,7 @@
                 <div class="${bgClass} p-3 rounded-lg shadow-sm border border-gray-200 flex flex-col gap-2">
                     <div class="flex justify-between items-start">
                         <div class="max-w-[65%]">
-                            <h3 class="font-bold text-gray-800 text-base leading-tight break-words">${client.name}</h3>
+                            <h3 class="font-bold text-gray-800 text-base leading-tight break-words">${escHTML(client.name)}</h3>
                         </div>
                         <div class="text-right">
                             <p class="text-[9px] text-gray-500 uppercase font-bold tracking-wider">${amountLabel}</p>
@@ -1385,12 +1387,12 @@
                     </div>
                     
                     <div class="flex gap-2 mt-0.5">
-                        <button onclick="window.cxcModule.showClientDetailsByName('${safeName}')" 
+                        <button onclick="window.cxcModule.showClientDetailsByName('${escJS(safeName)}')" 
                             class="flex-1 py-1.5 bg-[#16305C] text-white font-semibold rounded hover:bg-[#0F2346] active:bg-blue-800 transition flex justify-center items-center gap-1.5 text-xs">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                             Detalle
                         </button>
-                        <button onclick="window.cxcModule.handleShareClientHistory('${safeName}')" 
+                        <button onclick="window.cxcModule.handleShareClientHistory('${escJS(safeName)}')" 
                             class="flex-1 py-1.5 bg-[#16305C] text-white font-semibold rounded hover:bg-[#0F2346] active:bg-orange-700 transition flex justify-center items-center gap-1.5 text-xs">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
                             Compartir
@@ -1479,8 +1481,8 @@
         const client = _cxcDataCache.find(c => c.name === clientName);
         if (!client) return;
 
-        const safeClientName = client.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const safePersonName = (client.personName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeClientName = client.name;   // escJS lo protege en cada botón
+        const safePersonName = client.personName || '';
         const allTxs = client.transactions || [];
 
         // Matemática igual al Excel: la deuda total incluye la consignación.
@@ -1515,18 +1517,18 @@
             const colorMonto = t.type === 'C' ? 'text-orange-600' : (esCargo ? 'text-red-600' : 'text-emerald-700');
             const signo = esCargo ? '+' : '−';
             const lupa = t.type === 'F' ? `
-                <button onclick="window.cxcModule.searchSaleDetails('${safeClientName}', '${t.date}', ${facturado}, '${safePersonName}')"
+                <button onclick="window.cxcModule.searchSaleDetails('${escJS(safeClientName)}', '${escJS(t.date)}', ${Number(facturado) || 0}, '${escJS(safePersonName)}')"
                     class="ml-1.5 w-8 h-8 rounded-full bg-blue-50 text-blue-700 border border-blue-200 active:bg-blue-100 flex items-center justify-center shrink-0" title="Ver el recibo de esta venta">${_icono.lupa}</button>` : '';
             const detalleReten = (t.type === 'F' && reten > 0)
                 ? `<p class="text-[11px] text-slate-500 mt-0.5">Retención <b class="text-purple-700">−$${_fmtUSD(reten)}</b> · Neto <b class="text-slate-700">$${_fmtUSD(t.amount)}</b></p>` : '';
             const bs = (t.type === 'T' || t.type === 'E') ? _htmlBsTransaccion(t, false) : '';
             const diaSemana = f ? _DIAS_ES[f.getDay()] : '';
             listaHTML += `
-                <div class="cxc-mov flex items-start gap-3 px-4 py-3 bg-white border-b border-slate-100" data-grupo="${tipo.grupo}">
-                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0" style="background:${tipo.fondo};color:${tipo.color}">${(t.type || '?').slice(0, 2)}</div>
+                <div class="cxc-mov flex items-start gap-3 px-4 py-3 bg-white border-b border-slate-100" data-grupo="${escHTML(tipo.grupo)}">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0" style="background:${escHTML(tipo.fondo)};color:${escHTML(tipo.color)}">${escHTML((t.type || '?').slice(0, 2))}</div>
                     <div class="flex-1 min-w-0">
-                        <p class="text-[15px] font-semibold text-slate-800 leading-tight">${tipo.etiqueta}</p>
-                        <p class="text-xs text-slate-500 mt-0.5">${diaSemana} ${f ? _fmtFecha(f) : t.date}</p>
+                        <p class="text-[15px] font-semibold text-slate-800 leading-tight">${escHTML(tipo.etiqueta)}</p>
+                        <p class="text-xs text-slate-500 mt-0.5">${diaSemana} ${f ? _fmtFecha(f) : escHTML(t.date)}</p>
                         ${detalleReten}
                     </div>
                     <div class="text-right shrink-0 max-w-[58%]">
@@ -1553,15 +1555,15 @@
         if (totalConsignado > 0) {
             tarjetas.push(tarjeta('Venta facturada', `$${_fmtUSD(totalFacturado)}`));
             tarjetas.push(tarjeta('Consignación', `<span class="text-orange-200">$${_fmtUSD(totalConsignado)}</span>`,
-                `<button onclick="window.cxcModule.searchConsolidatedConsignments('${safeClientName}')" class="w-7 h-7 rounded-full bg-orange-400/90 text-white flex items-center justify-center shrink-0" title="Ver detalle de consignaciones">${_icono.lupa}</button>`));
+                `<button onclick="window.cxcModule.searchConsolidatedConsignments('${escJS(safeClientName)}')" class="w-7 h-7 rounded-full bg-orange-400/90 text-white flex items-center justify-center shrink-0" title="Ver detalle de consignaciones">${_icono.lupa}</button>`));
         }
         if (tieneRetencion) tarjetas.push(tarjeta('Retención pendiente', `$${_fmtUSD(retencionPendiente)}`));
         // La última tarjeta ocupa las dos columnas si quedan en número impar
         tarjetas.push(tarjeta('Último pago', ultimoPago ? `${_fmtFecha(_fechaTx(ultimoPago))}` : '—', '', tarjetas.length % 2 === 0 ? 'col-span-2' : ''));
 
         const filtro = (clave, texto) => `
-            <button data-filtro="${clave}" onclick="window.cxcModule.filtrarMovimientos('${clave}')"
-                class="cxc-filtro flex-1 py-2 text-xs font-semibold rounded-lg transition ${clave === 'todos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">${texto} <span class="opacity-60">${conteo[clave]}</span></button>`;
+            <button data-filtro="${clave}" onclick="window.cxcModule.filtrarMovimientos('${escJS(clave)}')"
+                class="cxc-filtro flex-1 py-2 text-xs font-semibold rounded-lg transition ${clave === 'todos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">${texto} <span class="opacity-60">${escHTML(conteo[clave])}</span></button>`;
 
         _abrirPantalla(`
             <div class="shrink-0 text-white" style="background:${_AZUL};padding-top:env(safe-area-inset-top)">
@@ -1569,10 +1571,10 @@
                     <button onclick="window.cxcModule.cerrarPantalla()" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Volver">${_icono.atras}</button>
                     <div class="flex-1 min-w-0">
                         <p class="text-[10px] uppercase tracking-widest text-blue-100/80 font-semibold">Estado de cuenta</p>
-                        <h2 class="text-base font-bold leading-tight truncate">${client.name}</h2>
-                        ${client.personName && client.personName !== client.name ? `<p class="text-xs text-blue-100/80 truncate">${client.personName}</p>` : ''}
+                        <h2 class="text-base font-bold leading-tight truncate">${escHTML(client.name)}</h2>
+                        ${client.personName && client.personName !== client.name ? `<p class="text-xs text-blue-100/80 truncate">${escHTML(client.personName)}</p>` : ''}
                     </div>
-                    <button onclick="window.cxcModule.handleShareClientHistory('${safeClientName}')" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Compartir historial">${_icono.compartir}</button>
+                    <button onclick="window.cxcModule.handleShareClientHistory('${escJS(safeClientName)}')" class="w-10 h-10 rounded-full flex items-center justify-center active:bg-white/15" title="Compartir historial">${_icono.compartir}</button>
                 </div>
                 <div class="px-4 pt-2 pb-3">
                     <p class="text-[11px] font-semibold tracking-wider text-blue-100/80">${etiquetaDeuda}</p>
@@ -1593,9 +1595,9 @@
                     <div class="mt-2 pb-1">
                         <div class="flex gap-2">
                             <input type="number" id="simAbonoBs" inputmode="decimal" placeholder="Monto en Bs."
-                                oninput="window.cxcModule.simularAbono(${deudaTotal})"
+                                oninput="window.cxcModule.simularAbono(${Number(deudaTotal) || 0})"
                                 class="flex-1 text-base border border-emerald-300 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-emerald-400">
-                            <button onclick="document.getElementById('simAbonoBs').value='';window.cxcModule.simularAbono(${deudaTotal})"
+                            <button onclick="document.getElementById('simAbonoBs').value='';window.cxcModule.simularAbono(${Number(deudaTotal) || 0})"
                                 class="px-3 bg-slate-100 text-slate-500 rounded-lg text-xs font-bold">Limpiar</button>
                         </div>
                         <div id="simAbonoResultado" class="mt-2 text-xs text-slate-500">Ingresa el monto en bolívares del abono para ver cómo quedaría la deuda. Solo es un cálculo: no modifica el CXC.</div>
@@ -1694,7 +1696,7 @@
             : 'Aún no se ha cargado ninguna conciliación bancaria';
         const nPorMes = (m) => (_conciliacionPorMes[m] || []).length;
         const segmento = (clave, texto) => `
-            <button data-filtro="${clave}" onclick="window.cxcModule.cambiarFiltroConciliacion('${clave}')"
+            <button data-filtro="${clave}" onclick="window.cxcModule.cambiarFiltroConciliacion('${escJS(clave)}')"
                 class="conc-filtro flex-1 py-1.5 text-xs font-semibold rounded-lg transition">${texto} <span class="conc-cuenta opacity-60" data-cuenta="${clave}"></span></button>`;
 
         _abrirPantalla(`
@@ -1713,8 +1715,8 @@
                     <div class="flex items-center gap-2">
                         <label for="concMes" class="text-[10px] font-bold uppercase tracking-wider text-slate-500 shrink-0">Mes</label>
                         <select id="concMes" onchange="window.cxcModule.filtrarConciliacion()" class="flex-1 text-base font-semibold border border-slate-300 rounded-lg px-2 py-2 bg-white">
-                            <option value="todos">Todos los meses (${meses.reduce((s, m) => s + nPorMes(m), 0)})</option>
-                            ${meses.map((m, i) => `<option value="${m}" ${i === 0 ? 'selected' : ''}>${_nombreMes(m).replace(/^./, c => c.toUpperCase())} (${nPorMes(m)})</option>`).join('')}
+                            <option value="todos">Todos los meses (${escHTML(meses.reduce((s, m) => s + nPorMes(m), 0))})</option>
+                            ${meses.map((m, i) => `<option value="${escHTML(m)}" ${i === 0 ? 'selected' : ''}>${escHTML(_nombreMes(m).replace(/^./, c => c.toUpperCase()))} (${nPorMes(m)})</option>`).join('')}
                         </select>
                     </div>
                     <div class="flex gap-1 bg-slate-100 rounded-xl p-1">
@@ -1790,7 +1792,7 @@
         if (!lista.length) {
             cont.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">${buscar
                 ? 'Ninguna transferencia coincide con la búsqueda.'
-                : (_concFiltro === 'noreport' ? `No hay transferencias no reportadas en ${nombrePeriodo}.` : `No hay transferencias en ${nombrePeriodo}.`)}</div>`;
+                : (_concFiltro === 'noreport' ? `No hay transferencias no reportadas en ${escHTML(nombrePeriodo)}.` : `No hay transferencias en ${escHTML(nombrePeriodo)}.`)}</div>`;
             return;
         }
 
@@ -1807,22 +1809,22 @@
             const asig = asignadas.get(r);
             // Con "Todos los meses" el teléfono también muestra el año (hay meses de años distintos)
             const fecha = `<span class="hidden sm:inline text-slate-400">${_DIAS_ES[f.getDay()]} </span>${f.getDate()}/${f.getMonth() + 1}${todos ? `<span class="sm:hidden">/${String(f.getFullYear()).slice(-2)}</span>` : ''}<span class="hidden sm:inline">/${f.getFullYear()}</span>`;
-            const marca = asig && !noRep ? `<span class="text-emerald-600 font-bold" title="Cruzada con el CXC: ${asig.cliente} (${asig.fecha})">✓</span> ` : '';
-            const cliente = noRep ? '<span class="font-bold text-amber-800">NO REPORTADA</span>' : `${marca}${r.c}`;
+            const marca = asig && !noRep ? `<span class="text-emerald-600 font-bold" title="Cruzada con el CXC: ${escHTML(asig.cliente)} (${escHTML(asig.fecha)})">✓</span> ` : '';
+            const cliente = noRep ? '<span class="font-bold text-amber-800">NO REPORTADA</span>' : `${marca}${escHTML(r.c)}`;
             filasHTML += `
                 <tr class="${noRep ? 'bg-amber-100' : 'bg-white even:bg-slate-50'} border-b ${noRep ? 'border-amber-200' : 'border-slate-100'}">
                     <td class="${td} text-slate-600 hidden sm:table-cell">${fecha}</td>
                     <td class="px-1 sm:px-2 py-1.5 sm:py-2 text-[11px] sm:text-sm text-slate-800 max-w-[7.5rem] sm:max-w-[16rem]">
-                        <div class="truncate font-semibold" title="${(r.c || '').replace(/"/g, '&quot;')}">${cliente}</div>
+                        <div class="truncate font-semibold" title="${escHTML((r.c || '').replace(/"/g, '&quot;'))}">${cliente}</div>
                         <div class="sm:hidden text-[10px] text-slate-500 tabular-nums">${fecha}</div>
-                        ${verNotas && _notaDe(r) ? `<div class="text-[10px] sm:text-[11px] text-slate-500 italic leading-snug whitespace-normal break-words">📝 ${_notaDe(r).replace(/</g, '&lt;')}</div>` : ''}
+                        ${verNotas && _notaDe(r) ? `<div class="text-[10px] sm:text-[11px] text-slate-500 italic leading-snug whitespace-normal break-words">📝 ${escHTML(_notaDe(r).replace(/</g, '&lt;'))}</div>` : ''}
                     </td>
-                    <td class="${td} text-slate-700 font-semibold"><span class="sm:hidden">${_bancoCorto(r.b)}</span><span class="hidden sm:inline">${r.b || '—'}</span></td>
-                    <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}${r.medio && r.medio.moneda !== 'Bs' ? `<div class="text-[9px] font-semibold text-amber-700">${r.medio.moneda === '$' ? 'USD efectivo' : r.medio.tipo}</div>` : ''}</td>
+                    <td class="${td} text-slate-700 font-semibold"><span class="sm:hidden">${escHTML(_bancoCorto(r.b))}</span><span class="hidden sm:inline">${escHTML(r.b || '—')}</span></td>
+                    <td class="${td} text-right font-bold text-slate-900">${_fmtBs(r.bs)}${r.medio && r.medio.moneda !== 'Bs' ? `<div class="text-[9px] font-semibold text-amber-700">${r.medio.moneda === '$' ? 'USD efectivo' : escHTML(r.medio.tipo)}</div>` : ''}</td>
                     <td class="${td} text-right text-slate-600">${_fmtTasa(r.t)}</td>
                     <td class="${td} text-right font-semibold text-slate-900">${_fmtUSD(r.u)}</td>
                 </tr>
-                ${asig && noRep ? `<tr class="bg-blue-50 border-b border-blue-100"><td colspan="6" class="px-2 py-1 text-[11px] text-blue-800">↳ Posiblemente de <b>${asig.cliente}</b>: cuadra con su transferencia del ${asig.fecha} en el CXC.</td></tr>` : ''}`;
+                ${asig && noRep ? `<tr class="bg-blue-50 border-b border-blue-100"><td colspan="6" class="px-2 py-1 text-[11px] text-blue-800">↳ Posiblemente de <b>${escHTML(asig.cliente)}</b>: cuadra con su transferencia del ${escHTML(asig.fecha)} en el CXC.</td></tr>` : ''}`;
         });
         cont.innerHTML = `
             <div class="max-w-4xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
@@ -2080,7 +2082,7 @@
             };
             const filasHTML = resultado.filas.map(f => {
                 const detalle = f.registros.length
-                    ? f.registros.map(r => `${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${nombreVendedor(r.uid)}`).join('<br>')
+                    ? f.registros.map(r => `${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${escHTML(nombreVendedor(r.uid))}`).join('<br>')
                     : '<span class="text-red-600 font-bold">✗ Ningún ticket del sistema cuadra con este monto</span>';
                 return `<tr class="border-b align-top">
                     <td class="py-1.5 px-2 whitespace-nowrap">${_fmtFecha(f.fecha)}<br><b>$${f.monto.toFixed(2)}</b></td>
@@ -2091,7 +2093,7 @@
                 <p class="mt-3 text-[11px] text-gray-600 font-bold uppercase">Otras consignaciones de este cliente en el sistema (no reflejadas como C en el CXC)</p>
                 <p class="text-[11px] text-gray-500 mb-1">Pueden ser consignaciones ya facturadas o devueltas, o una diferencia con el CXC.</p>
                 <ul class="text-xs text-gray-700 list-disc pl-5">
-                    ${resultado.sobrantes.sort((a, b) => (a.fecha || 0) - (b.fecha || 0)).map(r => `<li>${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${nombreVendedor(r.uid)}</li>`).join('')}
+                    ${resultado.sobrantes.sort((a, b) => (a.fecha || 0) - (b.fecha || 0)).map(r => `<li>${_fmtFecha(r.fecha)} · $${r.total.toFixed(2)} · ${escHTML(nombreVendedor(r.uid))}</li>`).join('')}
                 </ul>` : '';
             const avisoFallos = fuentesFallidas
                 ? `<p class="mt-2 text-xs text-red-700"><strong>Atención:</strong> no se pudieron revisar ${fuentesFallidas} fuente(s) de datos; puede faltar algún ticket. Revise la conexión y vuelva a intentarlo.</p>`
@@ -2118,7 +2120,7 @@
             // Sin ningún ticket que cuadre: se muestra el desglose (no un aviso genérico)
             if (!encontrados.length) {
                 _showModal(fuentesFallidas ? 'Búsqueda incompleta' : 'Consignación sin ticket que cuadre',
-                    `<p class="text-sm text-gray-600 text-left">No se encontró ningún ticket del sistema que cuadre con la consignación del CXC de <b>${clientName}</b>.</p>${resumenHTML}`,
+                    `<p class="text-sm text-gray-600 text-left">No se encontró ningún ticket del sistema que cuadre con la consignación del CXC de <b>${escHTML(clientName)}</b>.</p>${resumenHTML}`,
                     null, 'Cerrar');
                 return;
             }
@@ -2176,7 +2178,7 @@
                     const modalWrapper = `
                         ${avisoPendientes}
                         <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
-                            <img src="${dataUrl}" class="w-full max-h-[50vh] object-contain shadow-sm rounded" alt="Recibo Consignaciones" />
+                            <img src="${escURL(dataUrl)}" class="w-full max-h-[50vh] object-contain shadow-sm rounded" alt="Recibo Consignaciones" />
                         </div>
                         <button id="btnCompartirReciboConsignacion" class="w-full py-3 bg-[#16305C] hover:bg-[#0F2346] text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
@@ -2257,7 +2259,7 @@
             }
 
             if (isNaN(searchDate.getTime())) {
-                _showModal('Error', `Formato de fecha inválido para búsqueda: ${dateStr}`);
+                _showModal('Error', `Formato de fecha inválido para búsqueda: ${escHTML(dateStr)}`);
                 return;
             }
 
@@ -2419,7 +2421,7 @@
                                 
                                 const modalWrapper = `
                                     <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
-                                        <img src="${dataUrl}" class="w-full max-h-[60vh] object-contain shadow-sm rounded" alt="Recibo de Venta" />
+                                        <img src="${escURL(dataUrl)}" class="w-full max-h-[60vh] object-contain shadow-sm rounded" alt="Recibo de Venta" />
                                     </div>
                                     <button id="btnCompartirReciboEncontrado" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-lg transition-colors flex justify-center items-center gap-2">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
@@ -2496,8 +2498,8 @@
                 }
             } else {
                 const nombresBuscados = personName && personName !== clientName
-                    ? `<b>${(clientName || '').toUpperCase()}</b> (${personName.toUpperCase()})`
-                    : `<b>${(clientName || '').toUpperCase()}</b>`;
+                    ? `<b>${escHTML((clientName || '').toUpperCase())}</b> (${escHTML(personName.toUpperCase())})`
+                    : `<b>${escHTML((clientName || '').toUpperCase())}</b>`;
                 _showModal(fuentesFallidas ? 'Búsqueda incompleta' : 'Sin resultados',
                     `No se encontró el recibo de ${nombresBuscados} por <b>$${Number(amount).toFixed(2)}</b>.<br><br>`
                     + (fuentesFallidas
@@ -2584,8 +2586,8 @@
 
             rows += `
                 <tr class="border-b border-gray-200">
-                    <td class="py-2 px-2 text-sm text-gray-700">${t.date}</td>
-                    <td class="py-2 px-2 text-sm font-semibold text-gray-800 ${type === 'C' ? 'text-orange-700' : ''}">${typeLabel}</td>
+                    <td class="py-2 px-2 text-sm text-gray-700">${escHTML(t.date)}</td>
+                    <td class="py-2 px-2 text-sm font-semibold text-gray-800 ${type === 'C' ? 'text-orange-700' : ''}">${escHTML(typeLabel)}</td>
                     <td class="py-2 px-2 text-right">
                         <div class="text-sm font-bold ${rowColor}">$${t.amount.toFixed(2)}</div>
                         ${bsAmount}
@@ -2604,7 +2606,7 @@
                     </div>
                     <div class="text-right">
                         <span class="text-[9px] text-orange-500 font-bold uppercase tracking-wider block">Consignación</span>
-                        <span class="text-lg font-black text-orange-600">$${totalConsignado.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                        <span class="text-lg font-black text-orange-600">$${escHTML(totalConsignado.toLocaleString('en-US', {minimumFractionDigits: 2}))}</span>
                     </div>
                 </div>
             `;
@@ -2618,16 +2620,16 @@
                 </div>
                 <div class="mb-6">
                     <p class="text-xs text-gray-500 uppercase font-bold">CLIENTE</p>
-                    <h1 class="text-xl font-bold text-gray-800">${client.name}</h1>
+                    <h1 class="text-xl font-bold text-gray-800">${escHTML(client.name)}</h1>
                     <div class="flex flex-col mt-3 bg-gray-100 p-3 rounded border border-gray-200 shadow-sm">
                         <div class="flex justify-between items-end">
                             <span class="font-bold text-gray-800 text-sm">${tieneRetencion ? 'DEUDA NETA:' : 'DEUDA TOTAL:'}</span>
-                            <span class="text-2xl font-black ${deudaTotal > 0 ? 'text-red-600' : 'text-green-600'} leading-none">$${deudaTotal.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                            <span class="text-2xl font-black ${deudaTotal > 0 ? 'text-red-600' : 'text-green-600'} leading-none">$${escHTML(deudaTotal.toLocaleString('en-US', {minimumFractionDigits: 2}))}</span>
                         </div>
                         ${tieneRetencion ? `
                         <div class="flex justify-between items-center mt-2 pt-2 border-t border-gray-300">
                             <span class="font-bold text-purple-800 text-xs">RETENCIÓN PENDIENTE:</span>
-                            <span class="text-lg font-black ${retencionPendiente > 0 ? 'text-purple-700' : (retencionPendiente < 0 ? 'text-green-600' : 'text-gray-500')} leading-none">$${retencionPendiente.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                            <span class="text-lg font-black ${retencionPendiente > 0 ? 'text-purple-700' : (retencionPendiente < 0 ? 'text-green-600' : 'text-gray-500')} leading-none">$${escHTML(retencionPendiente.toLocaleString('en-US', {minimumFractionDigits: 2}))}</span>
                         </div>` : ''}
                         ${breakdownHTML}
                     </div>
@@ -2686,7 +2688,7 @@
                 const m = document.getElementById('modalContainer'); if(m) m.classList.add('hidden');
             } else {
                 console.error('CXC compartir historial:', e);
-                _showModal('Error', `No se pudo compartir el historial.<br><br><span class="text-xs text-gray-500">${(e && e.message) || e}</span>`);
+                _showModal('Error', `No se pudo compartir el historial.<br><br><span class="text-xs text-gray-500">${escHTML((e && e.message) || e)}</span>`);
             }
         } finally {
             document.body.removeChild(tempDiv);
@@ -2703,7 +2705,7 @@
             try { await _subirCxcDesdePdf(file); }
             catch (e) {
                 console.error('CXC: error al leer el PDF.', e);
-                _showModal('Error', `No se pudo leer el PDF del CXC: ${e.message}`);
+                _showModal('Error', `No se pudo leer el PDF del CXC: ${escHTML(e.message)}`);
             }
             return;
         }
@@ -2972,7 +2974,7 @@
                 if (allClients.length === 0) { _showModal('Error', 'No se encontraron clientes.'); return; }
                 await uploadCXCToFirebase(allClients, hojasSinNombre, _fechaArchivoExcel(workbook));
 
-            } catch (error) { console.error("Excel Error:", error); _showModal('Error', 'Error crítico al procesar Excel: ' + error.message); }
+            } catch (error) { console.error("Excel Error:", error); _showModal('Error', escHTML('Error crítico al procesar Excel: ' + error.message)); }
         };
         reader.readAsArrayBuffer(file);
         event.target.value = '';
@@ -3067,7 +3069,7 @@
                     `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px;text-align:left;">` +
                     `<strong style="color:#b45309;">${sinNombre.length} hoja(s) no se pudieron leer</strong><br>` +
                     `<span style="font-size:11px;color:#78350f;">Parecen de cliente pero no tienen un nombre legible en la fila 1 (columna B). No se cargaron:</span><br>` +
-                    `<span style="font-size:11px;color:#92400e;font-weight:700;">${sinNombre.join(', ')}</span><br>` +
+                    `<span style="font-size:11px;color:#92400e;font-weight:700;">${escHTML(sinNombre.join(', '))}</span><br>` +
                     `<span style="font-size:10px;color:#a16207;">Revisa esas hojas en el Excel y vuelve a subirlo.</span></div>`,
                     showCXCView);
             } else {
@@ -3075,7 +3077,7 @@
             }
         } catch (error) {
             console.error("Upload error:", error);
-            _showModal('Error', `Error al procesar: ${error.message}`);
+            _showModal('Error', `Error al procesar: ${escHTML(error.message)}`);
         }
     }
 
@@ -3123,16 +3125,16 @@
                 </div>
                 <div class="flex justify-between items-center text-[11px]">
                     <span class="text-gray-500">Equivale a (tasa Bs. ${Number(tasaHoy).toFixed(4)})</span>
-                    <span class="font-bold text-emerald-700">$${fUSD(abonoUSD)}</span>
+                    <span class="font-bold text-emerald-700">$${escHTML(fUSD(abonoUSD))}</span>
                 </div>
                 <div class="flex justify-between items-center text-[11px]">
                     <span class="text-gray-500">Deuda actual</span>
-                    <span class="font-semibold text-gray-600">$${fUSD(deudaTotal)}</span>
+                    <span class="font-semibold text-gray-600">$${escHTML(fUSD(deudaTotal))}</span>
                 </div>
                 <div class="border-t border-gray-100 pt-1.5 flex justify-between items-center">
                     <span class="text-xs font-bold text-gray-700">${saldada ? 'Deuda saldada' : (quedaAFavor ? 'Queda a favor del cliente' : 'Nueva deuda')}</span>
                     <span class="font-black text-base ${saldada ? 'text-gray-600' : (quedaAFavor ? 'text-green-600' : (nuevaDeuda > 0 ? 'text-red-600' : 'text-green-600'))}">
-                        ${quedaAFavor ? '$' + fUSD(Math.abs(nuevaDeuda)) : '$' + fUSD(nuevaDeuda)}
+                        ${quedaAFavor ? escHTML('$' + fUSD(Math.abs(nuevaDeuda))) : escHTML('$' + fUSD(nuevaDeuda))}
                     </span>
                 </div>
                 ${quedaAFavor ? '<p class="text-[10px] text-green-600">El abono supera la deuda; el excedente queda a favor.</p>' : ''}
@@ -3215,7 +3217,7 @@
         const yy = String(h.getFullYear()).slice(-2);
         const valor = (t.rate !== null && t.rate !== undefined) ? t.rate.toFixed(4) : '-----';
         const r = claseResto || '', v = claseValor || '';
-        return `<span class="${r}">BCV</span> <span class="${v}">${valor}</span> <span class="${r}">${dd}/${mm}/${yy}</span>`;
+        return `<span class="${escHTML(r)}">BCV</span> <span class="${escHTML(v)}">${valor}</span> <span class="${escHTML(r)}">${dd}/${mm}/${yy}</span>`;
     };
 
     window.abrirCXCCliente = async function(nombre) {

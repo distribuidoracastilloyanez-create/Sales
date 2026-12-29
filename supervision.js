@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls;
     let _showMainMenu, _showModal, _collection, _getDocs, _getDoc, _query, _where, _doc, _setDoc, _writeBatch, _runTransaction;
@@ -26,7 +28,7 @@
         });
     }
     function _avisoStockCambio(e) {
-        setTimeout(() => _showModal('Stock cambió', `El stock de <b>${e.producto}</b> cambió desde la auditoría (por ejemplo, una venta). No se aplicó ninguna corrección.<br><br>La auditoría se actualizó: revise y vuelva a aplicar.`), 400);
+        setTimeout(() => _showModal('Stock cambió', `El stock de <b>${escHTML(e.producto)}</b> cambió desde la auditoría (por ejemplo, una venta). No se aplicó ninguna corrección.<br><br>La auditoría se actualizó: revise y vuelva a aplicar.`), 400);
     }
 
     window.initSupervision = function(dependencies) {
@@ -60,7 +62,7 @@
 
     async function loadUsers() {
         if (_usersCache.length > 0) return _usersCache;
-        const snap = await _getDocs(_query(_collection(_db, 'users'), _where('role', '==', 'user')));
+        const snap = await _getDocs(_query(_collection(_db, 'users'), _where('role', 'in', ['user', 'vendedor'])));
         _usersCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         return _usersCache;
     }
@@ -131,7 +133,7 @@
                             <label class="block text-[11px] font-semibold text-gray-600 mb-1 uppercase tracking-wide">Seleccione el Vendedor a monitorear:</label>
                             <select id="supUserSelect" class="w-full border border-gray-300 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#16305C]/30 outline-none bg-white">
                                 <option value="">-- Seleccione un vendedor --</option>
-                                ${_usersCache.map(u => `<option value="${u.id}">${u.nombre || ''} ${u.apellido || ''} (${u.email})</option>`).join('')}
+                                ${_usersCache.map(u => `<option value="${escHTML(u.id)}">${escHTML(u.nombre || '')} ${escHTML(u.apellido || '')} (${escHTML(u.email)})</option>`).join('')}
                             </select>
                         </div>
 
@@ -285,11 +287,11 @@
                     : `<span class="font-black ${esConsig ? 'text-amber-700' : 'text-gray-900'}">$${op.total.toFixed(2)}</span>`;
 
                 html += `
-                    <tr class="sup-op-row hover:bg-indigo-50 transition-colors cursor-pointer" data-op="${op.id}" title="Toca para ver el detalle">
-                        <td class="py-3 px-3 font-bold text-gray-800 text-xs">${op.cliente}</td>
+                    <tr class="sup-op-row hover:bg-indigo-50 transition-colors cursor-pointer" data-op="${escHTML(op.id)}" title="Toca para ver el detalle">
+                        <td class="py-3 px-3 font-bold text-gray-800 text-xs">${escHTML(op.cliente)}</td>
                         <td class="py-3 px-3 text-center text-gray-500 text-xs">${horaStr}</td>
                         <td class="py-3 px-3 text-center">
-                            <span class="px-2 py-0.5 rounded text-[10px] font-black border ${badgeClass}">${op.tipo}</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-black border ${escHTML(badgeClass)}">${escHTML(op.tipo)}</span>
                         </td>
                         <td class="py-3 px-3 text-right">${totalHtml}</td>
                     </tr>
@@ -307,7 +309,7 @@
 
         } catch (error) {
             console.error("Error en Live Sales:", error);
-            emptyState.innerHTML = `<span class="text-red-500 font-bold">Error al consultar: ${error.message}</span>`;
+            emptyState.innerHTML = `<span class="text-red-500 font-bold">Error al consultar: ${escHTML(error.message)}</span>`;
         }
     }
 
@@ -339,9 +341,9 @@
             return `
                 <div class="flex items-start justify-between gap-2 py-1.5 border-b border-gray-100">
                     <div class="min-w-0">
-                        <div class="text-xs font-semibold text-gray-800 truncate">${p.presentacion || 'Producto'}${dsc}</div>
-                        <div class="text-[10px] text-gray-400 truncate">${[p.marca, p.segmento].filter(Boolean).join(' · ')}</div>
-                        <div class="text-[10px] text-indigo-600 font-bold">${cant}</div>
+                        <div class="text-xs font-semibold text-gray-800 truncate">${escHTML(p.presentacion || 'Producto')}${dsc}</div>
+                        <div class="text-[10px] text-gray-400 truncate">${escHTML([p.marca, p.segmento].filter(Boolean).join(' · '))}</div>
+                        <div class="text-[10px] text-indigo-600 font-bold">${escHTML(cant)}</div>
                     </div>
                     <div class="text-xs font-black text-gray-700 shrink-0">$${sub.toFixed(2)}</div>
                 </div>`;
@@ -356,10 +358,10 @@
                 <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
-                            <div class="font-bold text-sm truncate">${op.cliente}</div>
-                            <div class="text-[11px] text-slate-300">${fechaStr}</div>
+                            <div class="font-bold text-sm truncate">${escHTML(op.cliente)}</div>
+                            <div class="text-[11px] text-slate-300">${escHTML(fechaStr)}</div>
                         </div>
-                        <span class="text-[10px] bg-white/15 px-2 py-1 rounded font-black shrink-0">${op.tipo}</span>
+                        <span class="text-[10px] bg-white/15 px-2 py-1 rounded font-black shrink-0">${escHTML(op.tipo)}</span>
                     </div>
                 </div>
 
@@ -375,12 +377,12 @@
 
                     ${vaciosKeys.length ? `
                         <p class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mt-4 mb-1">Vacíos devueltos</p>
-                        ${vaciosKeys.map(k => `<div class="flex justify-between text-xs py-1 border-b border-gray-100"><span class="text-gray-600">${k}</span><span class="font-bold text-gray-800">${vacios[k]}</span></div>`).join('')}
+                        ${vaciosKeys.map(k => `<div class="flex justify-between text-xs py-1 border-b border-gray-100"><span class="text-gray-600">${escHTML(k)}</span><span class="font-bold text-gray-800">${escHTML(vacios[k])}</span></div>`).join('')}
                     ` : ''}
 
                     ${d.descuentoTotalAC ? `
                         <div class="mt-3 text-[11px] text-emerald-700 font-semibold">
-                            Descuento sobre el total: ${d.descuentoTotalAC.porcentaje}%
+                            Descuento sobre el total: ${escHTML(d.descuentoTotalAC.porcentaje)}%
                             ${d.totalSinDescuento ? `<span class="text-gray-400 font-normal">(antes $${Number(d.totalSinDescuento).toFixed(2)})</span>` : ''}
                         </div>` : ''}
 
@@ -419,7 +421,7 @@
                                     <label class="block text-[11px] font-semibold text-gray-600 mb-1 uppercase tracking-wide">Seleccione Vendedor para Auditar:</label>
                                     <select id="auditUserSelect" class="w-full border border-gray-300 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#16305C]/30 outline-none bg-white">
                                         <option value="">-- Seleccione un vendedor --</option>
-                                        ${_usersCache.map(u => `<option value="${u.id}">${u.nombre || ''} ${u.apellido || ''} (${u.email})</option>`).join('')}
+                                        ${_usersCache.map(u => `<option value="${escHTML(u.id)}">${escHTML(u.nombre || '')} ${escHTML(u.apellido || '')} (${escHTML(u.email)})</option>`).join('')}
                                     </select>
                                 </div>
                                 <button id="btnEjecutarAuditoria" class="bg-red-600 text-white px-6 py-2 rounded-md font-bold hover:bg-red-700 shadow transition h-[38px]">Auditar Ahora</button>
@@ -499,7 +501,7 @@
             if (resto > 0) res += ` <span class="text-[10px] text-gray-500 ml-1">+${resto}u</span>`;
             return res;
         }
-        return `<span class="font-bold">${baseUnits} Und</span>`;
+        return `<span class="font-bold">${escHTML(baseUnits)} Und</span>`;
     }
 
     // ── Snapshot: Fijar Punto de Partida ──────────────────────────────────────
@@ -540,7 +542,7 @@
                     }
                 } catch (err) {
                     console.error(err);
-                    _showModal('Error', 'Fallo al guardar el punto de partida: ' + err.message);
+                    _showModal('Error', escHTML('Fallo al guardar el punto de partida: ' + err.message));
                 }
             }, 'Sí, Fijar Inventario Base', null, true);
     }
@@ -597,11 +599,11 @@
                     const groupName = `${(p.rubro || 'SIN RUBRO').toUpperCase()} > ${(p.segmento || 'SIN SEGMENTO').toUpperCase()}`;
                     if (groupName !== currentGroup) {
                         currentGroup = groupName;
-                        html += `<tr class="bg-blue-50/90 border-t border-blue-200"><td colspan="2" class="py-1.5 px-3 font-extrabold text-blue-900 tracking-wide text-[10px] uppercase">📁 ${currentGroup}</td></tr>`;
+                        html += `<tr class="bg-blue-50/90 border-t border-blue-200"><td colspan="2" class="py-1.5 px-3 font-extrabold text-blue-900 tracking-wide text-[10px] uppercase">📁 ${escHTML(currentGroup)}</td></tr>`;
                     }
                     html += `
                         <tr class="hover:bg-gray-50 border-b border-gray-100">
-                            <td class="py-1.5 px-3"><div class="font-bold text-gray-800 text-xs">${p.presentacion}</div><div class="text-[10px] text-gray-500 uppercase">${p.marca}</div></td>
+                            <td class="py-1.5 px-3"><div class="font-bold text-gray-800 text-xs">${escHTML(p.presentacion)}</div><div class="text-[10px] text-gray-500 uppercase">${escHTML(p.marca)}</div></td>
                             <td class="py-1.5 px-3 text-right text-xs align-middle">${formatStockStrict(p.cantidadUnidades, p.pMaster)}</td>
                         </tr>
                     `;
@@ -610,13 +612,13 @@
             };
 
             let rubrosOptions = `<option value="">Todos los Rubros</option>`;
-            Array.from(rubrosDisponibles).sort().forEach(r => { rubrosOptions += `<option value="${r}">${r}</option>`; });
+            Array.from(rubrosDisponibles).sort().forEach(r => { rubrosOptions += `<option value="${escHTML(r)}">${escHTML(r)}</option>`; });
 
             const modalHtml = `
                 <div class="text-left flex flex-col h-full">
                     <div class="flex flex-col sm:flex-row justify-between gap-2 mb-4">
                         <div class="text-xs text-gray-600 bg-gray-100 p-2 rounded border border-gray-200 flex-grow">
-                            Fecha de Registro: <br><b class="text-blue-700">${fechaStr}</b>
+                            Fecha de Registro: <br><b class="text-blue-700">${escHTML(fechaStr)}</b>
                         </div>
                         <div class="flex-shrink-0 min-w-[150px]">
                             <label class="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">Filtrar Rubro:</label>
@@ -646,7 +648,7 @@
 
         } catch (err) {
             console.error(err);
-            _showModal('Error', 'Fallo al obtener el registro: ' + err.message);
+            _showModal('Error', escHTML('Fallo al obtener el registro: ' + err.message));
         }
     }
 
@@ -741,9 +743,9 @@
             if (!huerfanos.length) { _showModal('Sin huérfanos', 'El inventario de este vendedor ya está coherente con el catálogo actual. No se encontraron productos huérfanos.'); return; }
 
             const filas = huerfanos.map(h => `<tr class="border-b border-gray-100">
-                <td class="py-1.5 px-2 text-xs text-gray-700">${h.nombre} ${h.marca ? '· ' + h.marca : ''}<div class="text-[10px] text-gray-400 font-mono">${h.id}</div></td>
-                <td class="py-1.5 px-2 text-xs text-center text-gray-500">${h.teorico}</td>
-                <td class="py-1.5 px-2 text-xs text-center text-blue-700 font-semibold">${h.fisico}</td>
+                <td class="py-1.5 px-2 text-xs text-gray-700">${escHTML(h.nombre)} ${h.marca ? escHTML('· ' + h.marca) : ''}<div class="text-[10px] text-gray-400 font-mono">${escHTML(h.id)}</div></td>
+                <td class="py-1.5 px-2 text-xs text-center text-gray-500">${escHTML(h.teorico)}</td>
+                <td class="py-1.5 px-2 text-xs text-center text-blue-700 font-semibold">${escHTML(h.fisico)}</td>
             </tr>`).join('');
             const detalleHTML = `
                 <p class="text-sm text-gray-600 mb-3">Se encontraron <strong>${huerfanos.length}</strong> producto(s) huérfano(s) (ya no existen en el catálogo). Se eliminarán de su inventario y se neutralizará su stock teórico para que el cuadre quede limpio.</p>
@@ -774,13 +776,13 @@
                     setTimeout(() => _showModal('Limpieza completada', `Se limpiaron <strong>${huerfanos.length}</strong> producto(s) huérfano(s). El inventario quedó coherente con el catálogo actual.`, () => executeAudit()), 300);
                 } catch (e) {
                     console.error('Error limpiando huérfanos:', e);
-                    _showModal('Error', `No se pudo completar la limpieza: ${e.message}`);
+                    _showModal('Error', `No se pudo completar la limpieza: ${escHTML(e.message)}`);
                 }
             }, 'Sí, Limpiar', null, true);
 
         } catch (e) {
             console.error('Error buscando huérfanos:', e);
-            _showModal('Error', `No se pudo analizar: ${e.message}`);
+            _showModal('Error', `No se pudo analizar: ${escHTML(e.message)}`);
         }
     }
 
@@ -958,9 +960,9 @@
             });
 
             document.getElementById('auditRubroFilter').innerHTML =
-                '<option value="">Todos los Rubros</option>' + [...rubrosSet].sort().map(r => `<option value="${r}">${r}</option>`).join('');
+                '<option value="">Todos los Rubros</option>' + [...rubrosSet].sort().map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('');
             document.getElementById('auditMarcaFilter').innerHTML =
-                '<option value="">Todas las Marcas</option>' + [...marcasSet].sort().map(m => `<option value="${m}">${m}</option>`).join('');
+                '<option value="">Todas las Marcas</option>' + [...marcasSet].sort().map(m => `<option value="${escHTML(m)}">${escHTML(m)}</option>`).join('');
 
             if (discrepanciasCount === 0) {
                 summary.className = 'mb-4 p-4 rounded-lg border border-green-300 bg-green-50 text-green-800 flex items-center justify-between shadow-sm';
@@ -986,7 +988,7 @@
 
         } catch (error) {
             console.error("Error ejecutando auditoría:", error);
-            emptyState.innerHTML = `<span class="text-red-500 font-bold">Error de Auditoría: ${error.message}</span>`;
+            emptyState.innerHTML = `<span class="text-red-500 font-bold">Error de Auditoría: ${escHTML(error.message)}</span>`;
         }
     }
 
@@ -1012,7 +1014,7 @@
             const groupName = `${(r.rubro || 'SIN RUBRO').toUpperCase()} > ${(r.pMaster?.segmento || 'SIN SEGMENTO').toUpperCase()}`;
             if (groupName !== currentGroup) {
                 currentGroup = groupName;
-                html += `<tr class="bg-blue-50/90 border-t border-blue-200"><td colspan="4" class="py-1.5 px-3 font-extrabold text-blue-900 tracking-wide text-[10px] uppercase">📁 ${groupName}</td></tr>`;
+                html += `<tr class="bg-blue-50/90 border-t border-blue-200"><td colspan="4" class="py-1.5 px-3 font-extrabold text-blue-900 tracking-wide text-[10px] uppercase">📁 ${escHTML(groupName)}</td></tr>`;
             }
 
             let rowClass = 'hover:bg-gray-50';
@@ -1026,10 +1028,10 @@
                 const etiqueta  = isFaltante ? 'FALTANTE' : 'SOBRANTE';
                 diffHtml = `
                     <div class="${textColor} font-black">
-                        ${signo}${r.diff} Und
+                        ${signo}${escHTML(r.diff)} Und
                         <div class="text-[9px] uppercase">${etiqueta}</div>
                     </div>
-                    <button onclick="window.supervisionModule.showCorrectionModal('${r.id}')"
+                    <button onclick="window.supervisionModule.showCorrectionModal('${escJS(r.id)}')"
                         class="mt-1.5 text-[10px] bg-white text-indigo-700 border border-indigo-300 px-2 py-0.5 rounded hover:bg-indigo-50 transition font-bold shadow-sm block mx-auto w-full">
                         Corregir
                     </button>
@@ -1038,7 +1040,7 @@
 
             html += `
                 <tr class="${rowClass} border-b border-gray-100">
-                    <td class="py-2 px-3"><p class="font-bold text-gray-800 text-xs">${r.presentacion}</p><p class="text-[10px] text-gray-500 uppercase">${r.marca}</p></td>
+                    <td class="py-2 px-3"><p class="font-bold text-gray-800 text-xs">${escHTML(r.presentacion)}</p><p class="text-[10px] text-gray-500 uppercase">${escHTML(r.marca)}</p></td>
                     <td class="py-2 px-3 text-center bg-gray-50 text-xs border-l border-r border-gray-200">${formatStockStrict(r.teorico, r.pMaster)}</td>
                     <td class="py-2 px-3 text-center text-xs">${formatStockStrict(r.fisico, r.pMaster)}</td>
                     <td class="py-2 px-3 text-center align-middle border-l border-gray-200">${diffHtml}</td>
@@ -1064,27 +1066,27 @@
 
             _showModal('Resolución Individual', `
                 <div class="text-left">
-                    <p class="mb-4 text-sm text-gray-700">Existe una discrepancia en <b>${item.presentacion}</b>.</p>
+                    <p class="mb-4 text-sm text-gray-700">Existe una discrepancia en <b>${escHTML(item.presentacion)}</b>.</p>
                     <div class="flex justify-between bg-gray-100 p-3 rounded-lg border border-gray-300 mb-4 text-sm">
                         <div class="text-center w-1/2 border-r border-gray-300">
                             <span class="block text-[10px] font-bold text-gray-500 uppercase">Teórico (Matemática)</span>
-                            <span class="text-xl font-black text-gray-800">${item.teorico}</span>
+                            <span class="text-xl font-black text-gray-800">${escHTML(item.teorico)}</span>
                         </div>
                         <div class="text-center w-1/2">
                             <span class="block text-[10px] font-bold text-gray-500 uppercase">Físico (BD Vendedor)</span>
-                            <span class="text-xl font-black text-gray-800">${item.fisico}</span>
+                            <span class="text-xl font-black text-gray-800">${escHTML(item.fisico)}</span>
                         </div>
                     </div>
                     <p class="text-xs font-bold text-gray-600 mb-2 uppercase tracking-wide">Seleccione la solución:</p>
                     <div class="space-y-3">
-                        <button onclick="window.supervisionModule.applyCorrection('${pId}', 'TO_TEORICO', ${item.teorico}, ${item.fisico})"
+                        <button onclick="window.supervisionModule.applyCorrection('${escJS(pId)}', 'TO_TEORICO', ${Number(item.teorico) || 0}, ${Number(item.fisico) || 0})"
                             class="w-full text-left p-3 border border-gray-300 rounded-lg hover:bg-blue-50 hover:border-blue-400 transition group">
-                            <div class="font-bold text-blue-800">Mantener el Teórico (${item.teorico})</div>
+                            <div class="font-bold text-blue-800">Mantener el Teórico (${escHTML(item.teorico)})</div>
                             <div class="text-xs text-gray-500 mt-1">Sobrescribe la Base de Datos para igualarla a la matemática.</div>
                         </button>
-                        <button onclick="window.supervisionModule.applyCorrection('${pId}', 'TO_FISICO', ${item.teorico}, ${item.fisico})"
+                        <button onclick="window.supervisionModule.applyCorrection('${escJS(pId)}', 'TO_FISICO', ${Number(item.teorico) || 0}, ${Number(item.fisico) || 0})"
                             class="w-full text-left p-3 border border-gray-300 rounded-lg hover:bg-orange-50 hover:border-orange-400 transition group">
-                            <div class="font-bold text-orange-800">Mantener el Físico (${item.fisico})</div>
+                            <div class="font-bold text-orange-800">Mantener el Físico (${escHTML(item.fisico)})</div>
                             <div class="text-xs text-gray-500 mt-1">Crea un ajuste de <b>${diff > 0 ? '+'+diff : diff} Und</b> en el historial.</div>
                         </button>
                     </div>
@@ -1113,7 +1115,7 @@
             } catch (e) {
                 if (e && e.message === 'STOCK_CAMBIO') { _avisoStockCambio(e); await executeAudit(); return; }
                 console.error(e);
-                _showModal('Error', 'Fallo al corregir: ' + e.message);
+                _showModal('Error', escHTML('Fallo al corregir: ' + e.message));
             }
         },
 
@@ -1166,7 +1168,7 @@
             } catch (e) {
                 if (e && e.message === 'STOCK_CAMBIO') { _avisoStockCambio(e); await executeAudit(); return; }
                 console.error(e);
-                _showModal('Error', 'Fallo al corregir en lote: ' + e.message);
+                _showModal('Error', escHTML('Fallo al corregir en lote: ' + e.message));
             }
         }
     };

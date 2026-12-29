@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════
 // MÓDULO ACUERDO COMERCIAL (AC)
 // Permite al admin fijar un % de descuento por producto para un
@@ -305,7 +307,7 @@
 
                                 <label class="text-[10px] text-slate-500">Aplicar a</label>
                                 <select id="acTipoAlcance" class="w-full text-sm border border-slate-300 rounded-lg p-2 bg-white outline-none mb-2 mt-0.5 focus:ring-2 focus:ring-slate-400">
-                                    ${ALCANCES.map(a => `<option value="${a.k}">${a.t}</option>`).join('')}
+                                    ${ALCANCES.map(a => `<option value="${escHTML(a.k)}">${escHTML(a.t)}</option>`).join('')}
                                 </select>
 
                                 <div id="acSelectorWrap" class="mb-2"></div>
@@ -370,9 +372,9 @@
                     (c.nombreComercial || '').toLowerCase().includes(term) ||
                     (c.nombrePersonal || '').toLowerCase().includes(term)).slice(0, 30);
                 drop.innerHTML = res.length
-                    ? res.map(c => `<div class="ac-cli px-2.5 py-2 text-xs hover:bg-slate-50 cursor-pointer border-b border-slate-100" data-id="${c.id}">
-                        <div class="font-semibold text-slate-800">${c.nombreComercial || '(sin nombre)'}</div>
-                        <div class="text-[10px] text-slate-400">${c.nombrePersonal || ''}${c.sector ? ' · ' + c.sector : ''}</div></div>`).join('')
+                    ? res.map(c => `<div class="ac-cli px-2.5 py-2 text-xs hover:bg-slate-50 cursor-pointer border-b border-slate-100" data-id="${escHTML(c.id)}">
+                        <div class="font-semibold text-slate-800">${escHTML(c.nombreComercial || '(sin nombre)')}</div>
+                        <div class="text-[10px] text-slate-400">${escHTML(c.nombrePersonal || '')}${c.sector ? escHTML(' · ' + c.sector) : ''}</div></div>`).join('')
                     : '<div class="px-2 py-2 text-xs text-slate-400">Sin coincidencias</div>';
                 drop.classList.remove('hidden');
                 drop.querySelectorAll('.ac-cli').forEach(el =>
@@ -410,8 +412,8 @@
         const sel = document.getElementById('acClienteSel');
         sel.classList.remove('hidden');
         sel.innerHTML = `<div class="flex items-center justify-between">
-            <div><strong class="text-slate-800">${c.nombreComercial || '(sin nombre)'}</strong>
-            <span class="text-slate-500">${c.nombrePersonal ? '· ' + c.nombrePersonal : ''}${c.sector ? ' · ' + c.sector : ''}</span></div>
+            <div><strong class="text-slate-800">${escHTML(c.nombreComercial || '(sin nombre)')}</strong>
+            <span class="text-slate-500">${c.nombrePersonal ? escHTML('· ' + c.nombrePersonal) : ''}${c.sector ? escHTML(' · ' + c.sector) : ''}</span></div>
             <button id="acQuitarCli" class="text-[10px] text-slate-500 hover:text-slate-800 hover:underline">Cambiar</button></div>`;
         document.getElementById('acQuitarCli').addEventListener('click', () => {
             _acCliente = null; _acAcuerdo = null;
@@ -498,12 +500,12 @@
             const off = agotada(r);
             return `<div class="border ${off ? 'border-slate-200 bg-slate-50 opacity-60' : 'border-slate-300 bg-white'} rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                    <div class="text-xs font-semibold text-slate-800 truncate">${(r.alcance || {}).etiqueta || 'Descuento'}</div>
-                    <div class="text-[10px] text-slate-600 font-medium">${pctTexto(r)}</div>
-                    <div class="text-[10px] text-[#BBD2EE] mt-0.5 leading-tight">${detalleProductos(r)}</div>
-                    <div class="text-[10px] ${off ? 'text-slate-400' : 'text-emerald-700'} font-medium mt-0.5">${off ? 'Agotado' : _textoVigencia(r)}</div>
+                    <div class="text-xs font-semibold text-slate-800 truncate">${escHTML((r.alcance || {}).etiqueta || 'Descuento')}</div>
+                    <div class="text-[10px] text-slate-600 font-medium">${escHTML(pctTexto(r))}</div>
+                    <div class="text-[10px] text-[#BBD2EE] mt-0.5 leading-tight">${escHTML(detalleProductos(r))}</div>
+                    <div class="text-[10px] ${off ? 'text-slate-400' : 'text-emerald-700'} font-medium mt-0.5">${off ? 'Agotado' : escHTML(_textoVigencia(r))}</div>
                 </div>
-                <button class="ac-del-regla text-[10px] text-red-500 hover:underline shrink-0" data-id="${r.id}">Eliminar</button>
+                <button class="ac-del-regla text-[10px] text-red-500 hover:underline shrink-0" data-id="${escHTML(r.id)}">Eliminar</button>
             </div>`;
         }).join('');
 
@@ -516,11 +518,11 @@
             if (p.und) partes.push(`Und ${p.und}%`);
             return `<div class="border border-slate-300 bg-white rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                    <div class="text-xs font-semibold text-slate-800 truncate">${d.productoNombre || pid}</div>
-                    <div class="text-[10px] text-slate-600 font-medium">${partes.join(' · ') || 'sin porcentajes'}</div>
+                    <div class="text-xs font-semibold text-slate-800 truncate">${escHTML(d.productoNombre || pid)}</div>
+                    <div class="text-[10px] text-slate-600 font-medium">${escHTML(partes.join(' · ') || 'sin porcentajes')}</div>
                     <div class="text-[10px] text-emerald-700 font-medium mt-0.5">Indefinido</div>
                 </div>
-                <button class="ac-del text-[10px] text-red-500 hover:underline shrink-0" data-pid="${pid}">Eliminar</button>
+                <button class="ac-del text-[10px] text-red-500 hover:underline shrink-0" data-pid="${escHTML(pid)}">Eliminar</button>
             </div>`;
         }).join('');
 
@@ -543,8 +545,8 @@
             const campo = t;
             const lista = _uniq(_acProductos.map(p => p[campo]));
             wrap.innerHTML = `<select id="acValorUnico" class="w-full text-sm border border-slate-300 rounded-lg p-2 bg-white outline-none focus:ring-2 focus:ring-slate-400">
-                <option value="">— Elige ${t} —</option>
-                ${lista.map(v => `<option value="${v}" ${_nuevaRegla.valores[0] === v ? 'selected' : ''}>${v}</option>`).join('')}
+                <option value="">— Elige ${escHTML(t)} —</option>
+                ${lista.map(v => `<option value="${escHTML(v)}" ${_nuevaRegla.valores[0] === v ? 'selected' : ''}>${escHTML(v)}</option>`).join('')}
             </select>`;
             document.getElementById('acValorUnico').addEventListener('change', (e) => {
                 _nuevaRegla.valores = e.target.value ? [e.target.value] : [];
@@ -560,7 +562,7 @@
         const multiple = (t === 'productos');
         wrap.innerHTML = `
             <div class="grid grid-cols-3 gap-1.5 mb-1.5">
-                <select id="acFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro</option>${_uniq(_acProductos.map(p => p.rubro)).map(v => `<option>${v}</option>`).join('')}</select>
+                <select id="acFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro</option>${_uniq(_acProductos.map(p => p.rubro)).map(v => `<option>${escHTML(v)}</option>`).join('')}</select>
                 <select id="acFSegmento" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Segmento</option></select>
                 <select id="acFMarca" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Marca</option></select>
             </div>
@@ -577,16 +579,16 @@
             const segs = _uniq(_acProductos.filter(p => !rv || p.rubro === rv).map(p => p.segmento));
             const marcas = _uniq(_acProductos.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv)).map(p => p.marca));
             const sSeg = document.getElementById('acFSegmento'), sMar = document.getElementById('acFMarca');
-            sSeg.innerHTML = '<option value="">Segmento</option>' + segs.map(v => `<option ${v === sv ? 'selected' : ''}>${v}</option>`).join('');
-            sMar.innerHTML = '<option value="">Marca</option>' + marcas.map(v => `<option ${v === mv ? 'selected' : ''}>${v}</option>`).join('');
+            sSeg.innerHTML = '<option value="">Segmento</option>' + segs.map(v => `<option ${v === sv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
+            sMar.innerHTML = '<option value="">Marca</option>' + marcas.map(v => `<option ${v === mv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
 
             const res = lista.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv) && (!mv || p.marca === mv) &&
                 (!q || [p.presentacion, p.marca, p.segmento].filter(Boolean).join(' ').toLowerCase().includes(q)));
             const cont = document.getElementById('acProdLista');
             cont.innerHTML = res.slice(0, 200).map(p => {
                 const sel = _nuevaRegla.valores.includes(p.id);
-                return `<button type="button" data-id="${p.id}" class="ac-prod w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">
-                    ${p.presentacion || ''}${p.marca ? ' · ' + p.marca : ''}</button>`;
+                return `<button type="button" data-id="${escHTML(p.id)}" class="ac-prod w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">
+                    ${escHTML(p.presentacion || '')}${p.marca ? escHTML(' · ' + p.marca) : ''}</button>`;
             }).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados.</p>';
             cont.querySelectorAll('.ac-prod').forEach(b => b.addEventListener('click', () => {
                 const id = b.dataset.id;
@@ -639,7 +641,7 @@
             wrap.classList.remove('hidden');
             wrap.innerHTML = `<div class="flex items-center gap-2">
                 <span class="text-[11px] text-slate-600">Descuento sobre el total</span>
-                <input type="number" id="acPctTotal" min="0" max="100" step="0.5" value="${_nuevaRegla.pctTotal || 0}" class="w-20 p-1 text-center border border-slate-300 rounded-md text-sm font-semibold outline-none">
+                <input type="number" id="acPctTotal" min="0" max="100" step="0.5" value="${escHTML(_nuevaRegla.pctTotal || 0)}" class="w-20 p-1 text-center border border-slate-300 rounded-md text-sm font-semibold outline-none">
                 <span class="text-[11px] text-slate-500">%</span></div>`;
             document.getElementById('acPctTotal').addEventListener('input', e => { _nuevaRegla.pctTotal = parseFloat(e.target.value) || 0; });
             return;
@@ -667,7 +669,7 @@
             wrap.classList.remove('hidden');
             wrap.innerHTML = `<div class="flex items-center gap-2">
                 <span class="text-[11px] text-slate-600">Descuento por ${etiquetas[k].toLowerCase()}</span>
-                <input type="number" min="0" max="100" step="0.5" value="${_nuevaRegla.porcentajes[k] || 0}" data-tipo="${k}"
+                <input type="number" min="0" max="100" step="0.5" value="${escHTML(_nuevaRegla.porcentajes[k] || 0)}" data-tipo="${escHTML(k)}"
                        class="ac-pct w-20 p-1 text-center border border-slate-300 rounded-md text-sm font-semibold outline-none">
                 <span class="text-[11px] text-slate-500">%</span></div>`;
         } else {
@@ -677,7 +679,7 @@
                 ${tipos.map(k => `
                     <div class="flex items-center gap-2">
                         <span class="text-[11px] text-slate-600 w-16">${etiquetas[k]}</span>
-                        <input type="number" min="0" max="100" step="0.5" value="${_nuevaRegla.porcentajes[k] || 0}" data-tipo="${k}"
+                        <input type="number" min="0" max="100" step="0.5" value="${escHTML(_nuevaRegla.porcentajes[k] || 0)}" data-tipo="${escHTML(k)}"
                                class="ac-pct w-16 p-1 text-center border border-slate-300 rounded-md text-sm font-semibold outline-none">
                         <span class="text-[11px] text-slate-500">%</span>
                     </div>`).join('')}
@@ -777,7 +779,7 @@
         if (conf) {
             _showModal('Más de un descuento coincide',
                 `No se puede guardar porque este descuento se solaparía con otro ya existente.<br><br>` +
-                `<span class="text-xs text-slate-600">${conf.motivo}</span><br><br>` +
+                `<span class="text-xs text-slate-600">${escHTML(conf.motivo)}</span><br><br>` +
                 `Elimina primero el descuento que se solapa y vuelve a intentarlo.`);
             return;
         }
@@ -817,7 +819,7 @@
             renderListaDescuentos();
             _acToggleNuevo(false);
         _actualizarVisibilidadPaso2();
-            _showModal('Descuento guardado', `<strong>${regla.alcance.etiqueta}</strong> para <strong>${_acCliente.nombreComercial}</strong>.`);
+            _showModal('Descuento guardado', `<strong>${escHTML(regla.alcance.etiqueta)}</strong> para <strong>${escHTML(_acCliente.nombreComercial)}</strong>.`);
         } catch (e) {
             console.error('AC: error guardando', e);
             _showModal('Error', 'No se pudo guardar el descuento.');
@@ -830,7 +832,7 @@
         if (!_acCliente || !_acAcuerdo) return;
         const r = (_acAcuerdo.reglas || []).find(x => x.id === id);
         if (!r) return;
-        _showModal('Eliminar descuento', `¿Eliminar <strong>${(r.alcance || {}).etiqueta || 'este descuento'}</strong>?`, async () => {
+        _showModal('Eliminar descuento', `¿Eliminar <strong>${escHTML((r.alcance || {}).etiqueta || 'este descuento')}</strong>?`, async () => {
             try {
                 _acAcuerdo.reglas = _acAcuerdo.reglas.filter(x => x.id !== id);
                 await _setDoc(_doc(_db, pathAcuerdos(), _acCliente.id), {
@@ -846,7 +848,7 @@
         if (!_acCliente || !_acAcuerdo) return;
         const d = (_acAcuerdo.descuentos || {})[pid];
         if (!d) return;
-        _showModal('Eliminar descuento', `¿Eliminar el descuento de <strong>${d.productoNombre || pid}</strong>?`, async () => {
+        _showModal('Eliminar descuento', `¿Eliminar el descuento de <strong>${escHTML(d.productoNombre || pid)}</strong>?`, async () => {
             try {
                 delete _acAcuerdo.descuentos[pid];
                 // Se reescribe el documento completo (sin merge, para que el descuento borrado
@@ -927,8 +929,8 @@
                     const agotadas = reglas.length - activas;
                     const nLeg = Object.keys(a.descuentos || {}).length;
                     return `
-                    <button type="button" data-id="${a.id}" class="ac-todo-item w-full text-left border border-slate-200 rounded-lg p-2.5 mb-1.5 hover:bg-slate-50 hover:border-slate-400 transition">
-                        <div class="text-xs font-semibold text-slate-800 truncate">${a.clienteNombre || a.id}</div>
+                    <button type="button" data-id="${escHTML(a.id)}" class="ac-todo-item w-full text-left border border-slate-200 rounded-lg p-2.5 mb-1.5 hover:bg-slate-50 hover:border-slate-400 transition">
+                        <div class="text-xs font-semibold text-slate-800 truncate">${escHTML(a.clienteNombre || a.id)}</div>
                         <div class="text-[10px] mt-0.5">
                             <span class="text-emerald-700 font-bold">${activas + nLeg} activo(s)</span>
                             ${agotadas ? `<span class="text-slate-400"> · ${agotadas} agotado(s)</span>` : ''}
@@ -968,7 +970,7 @@
             if (sel) {
                 sel.classList.remove('hidden');
                 sel.innerHTML = `<div class="flex items-center justify-between">
-                    <div><strong class="text-slate-800">${_acCliente.nombreComercial}</strong>
+                    <div><strong class="text-slate-800">${escHTML(_acCliente.nombreComercial)}</strong>
                     <span class="text-amber-600 text-[10px]">(cliente no encontrado en el catálogo)</span></div></div>`;
             }
             document.getElementById('acListaWrap')?.classList.remove('hidden');

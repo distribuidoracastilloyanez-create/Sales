@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════════════
 // CLIENTES POR GESTIONAR
 //
@@ -153,17 +155,17 @@
             <div class="border rounded-lg p-2.5 ${hecho ? 'border-slate-200 bg-slate-50' : 'border-slate-300 bg-white'}">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <div class="text-xs font-bold ${hecho ? 'text-slate-500' : 'text-slate-800'} truncate">${i.nombreComercial || '(sin nombre)'}</div>
-                        <div class="text-[10px] text-slate-500">CEP ${i.cep || '—'}${i.rif ? ' · ' + i.rif : ''}</div>
-                        <div class="text-[10px] text-slate-400">${i.tipo || ''}${i.adc === 'Si' ? ' · tiene ADC' : ''}</div>
-                        ${hecho && r ? `<div class="text-[10px] font-bold text-${r.c}-700 mt-0.5">${r.t}${i.notas ? ' · ' + i.notas : ''}</div>` : ''}
+                        <div class="text-xs font-bold ${hecho ? 'text-slate-500' : 'text-slate-800'} truncate">${escHTML(i.nombreComercial || '(sin nombre)')}</div>
+                        <div class="text-[10px] text-slate-500">CEP ${escHTML(i.cep || '—')}${i.rif ? escHTML(' · ' + i.rif) : ''}</div>
+                        <div class="text-[10px] text-slate-400">${escHTML(i.tipo || '')}${i.adc === 'Si' ? ' · tiene ADC' : ''}</div>
+                        ${hecho && r ? `<div class="text-[10px] font-bold text-${escHTML(r.c)}-700 mt-0.5">${escHTML(r.t)}${i.notas ? escHTML(' · ' + i.notas) : ''}</div>` : ''}
                     </div>
                     ${!hecho ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0" style="background:${AZUL_CLARO};color:${AZUL}">PENDIENTE</span>` : ''}
                 </div>
                 <div class="grid grid-cols-3 gap-1.5 mt-2">
-                    <button data-nav="${i.id}" class="cg-nav py-1.5 text-white text-[10px] font-bold rounded" style="background:${AZUL}">Cómo llegar</button>
-                    <button data-ok="${i.id}" class="cg-ok py-1.5 text-[10px] font-bold rounded ${hecho ? 'bg-slate-200 text-slate-500' : 'bg-emerald-600 text-white'}">${hecho ? 'Reabrir' : 'Gestionado'}</button>
-                    <button data-del="${i.id}" class="cg-del py-1.5 bg-slate-100 text-red-600 text-[10px] font-bold rounded border border-slate-300">Eliminar</button>
+                    <button data-nav="${escHTML(i.id)}" class="cg-nav py-1.5 text-white text-[10px] font-bold rounded" style="background:${AZUL}">Cómo llegar</button>
+                    <button data-ok="${escHTML(i.id)}" class="cg-ok py-1.5 text-[10px] font-bold rounded ${hecho ? 'bg-slate-200 text-slate-500' : 'bg-emerald-600 text-white'}">${hecho ? 'Reabrir' : 'Gestionado'}</button>
+                    <button data-del="${escHTML(i.id)}" class="cg-del py-1.5 bg-slate-100 text-red-600 text-[10px] font-bold rounded border border-slate-300">Eliminar</button>
                 </div>
             </div>`;
         }).join('');
@@ -184,11 +186,11 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-xs rounded-xl overflow-hidden shadow-2xl">
                 <div class="px-4 py-3 text-white" style="background:${AZUL}">
-                    <div class="font-bold text-sm truncate">${i.nombreComercial || ''}</div>
-                    <div class="text-[10px]" style="color:${AZUL_CLARO}">${i.lat}, ${i.lon}</div>
+                    <div class="font-bold text-sm truncate">${escHTML(i.nombreComercial || '')}</div>
+                    <div class="text-[10px]" style="color:${AZUL_CLARO}">${escHTML(i.lat)}, ${escHTML(i.lon)}</div>
                 </div>
                 <div class="p-3 space-y-2">
-                    <a href="https://www.google.com/maps/dir/?api=1&destination=${i.lat},${i.lon}" target="_blank" rel="noopener"
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${escHTML(i.lat)},${escHTML(i.lon)}" target="_blank" rel="noopener"
                        class="block w-full py-2.5 text-white rounded-lg font-bold text-sm text-center" style="background:${AZUL}">Abrir en Google Maps</a>
                     <button id="cgNavCerrar" class="w-full py-2 text-slate-500 text-xs font-bold">Cerrar</button>
                 </div>
@@ -204,7 +206,7 @@
         if (!i) return;
 
         if ((i.estado || 'pendiente') === 'gestionado') {
-            _showModal('Reabrir', `¿Volver a marcar <strong>${i.nombreComercial}</strong> como pendiente?`, async () => {
+            _showModal('Reabrir', `¿Volver a marcar <strong>${escHTML(i.nombreComercial)}</strong> como pendiente?`, async () => {
                 await guardar(id, { estado: 'pendiente', resultado: '', notas: '' });
             }, 'Reabrir', null, true);
             return;
@@ -217,11 +219,11 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-sm rounded-xl overflow-hidden shadow-2xl">
                 <div class="px-4 py-3 text-white" style="background:${AZUL}">
-                    <div class="font-bold text-sm truncate">${i.nombreComercial || ''}</div>
+                    <div class="font-bold text-sm truncate">${escHTML(i.nombreComercial || '')}</div>
                     <div class="text-[10px]" style="color:${AZUL_CLARO}">¿Qué se hizo con este cliente?</div>
                 </div>
                 <div class="p-4 space-y-1.5">
-                    ${RESULTADOS.map(r => `<button data-r="${r.k}" class="cg-res w-full text-left px-3 py-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">${r.t}</button>`).join('')}
+                    ${RESULTADOS.map(r => `<button data-r="${escHTML(r.k)}" class="cg-res w-full text-left px-3 py-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">${escHTML(r.t)}</button>`).join('')}
                     <input type="text" id="cgNotas" placeholder="Nota (opcional)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs outline-none mt-1">
                 </div>
                 <button id="cgOkCerrar" class="w-full py-2.5 bg-slate-100 text-slate-600 font-bold text-sm">Cancelar</button>
@@ -252,7 +254,7 @@
         const i = _items.find(x => x.id === id);
         if (!i) return;
         _showModal('Eliminar de la lista',
-            `¿Quitar <strong>${i.nombreComercial}</strong> de la lista de gestión?<br><br>Solo se borra de esta lista de trabajo; no afecta a los clientes del sistema.`,
+            `¿Quitar <strong>${escHTML(i.nombreComercial)}</strong> de la lista de gestión?<br><br>Solo se borra de esta lista de trabajo; no afecta a los clientes del sistema.`,
             async () => {
                 try {
                     await _deleteDoc(_doc(_db, pGestion(), id));
@@ -332,7 +334,7 @@
                 (conservados ? `<br><span class="text-xs text-slate-500">${conservados} ya estaban gestionados y se dejaron como estaban.</span>` : ''));
         } catch (e) {
             console.error('Importar gestión:', e);
-            _showModal('Error', `No se pudo leer el archivo.<br><br><span class="text-xs text-slate-500">${e.message || ''}</span>`);
+            _showModal('Error', `No se pudo leer el archivo.<br><br><span class="text-xs text-slate-500">${escHTML(e.message || '')}</span>`);
         } finally {
             document.getElementById('cgArchivo').value = '';
         }
@@ -376,9 +378,9 @@
                 const m = L.marker([i.lat, i.lon], { icon: icono(hecho ? 'green' : 'red') }).addTo(_mapa);
                 m.bindPopup(`
                     <div style="min-width:160px">
-                        <div style="font-weight:800;font-size:12px">${i.nombreComercial || ''}</div>
-                        <div style="font-size:10px;color:#64748b">CEP ${i.cep || ''}${i.tipo ? ' · ' + i.tipo : ''}</div>
-                        <a href="https://www.google.com/maps/dir/?api=1&destination=${i.lat},${i.lon}" target="_blank"
+                        <div style="font-weight:800;font-size:12px">${escHTML(i.nombreComercial || '')}</div>
+                        <div style="font-size:10px;color:#64748b">CEP ${escHTML(i.cep || '')}${i.tipo ? escHTML(' · ' + i.tipo) : ''}</div>
+                        <a href="https://www.google.com/maps/dir/?api=1&destination=${escHTML(i.lat)},${escHTML(i.lon)}" target="_blank"
                            style="display:block;margin-top:6px;background:${AZUL};color:#fff;text-align:center;padding:5px;border-radius:4px;font-size:11px;font-weight:700;text-decoration:none">Cómo llegar</a>
                     </div>`);
                 _marcadores.push(m);

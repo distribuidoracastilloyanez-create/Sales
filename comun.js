@@ -39,6 +39,29 @@
         return rolActual() === 'despachador';
     }
 
+    // ───────────────────────────── SEGURIDAD ─────────────────────────────
+    // Todo dato que venga de la base (nombres, correos, notas, archivos...) se
+    // protege ANTES de ponerlo en una pantalla. Sin esto, un texto con etiquetas
+    // escrito en un nombre se ejecutaría como código en el equipo de quien lo mire.
+    //   escHTML(x)  texto o atributo:          <b>${escHTML(c.nombre)}</b>
+    //   escJS(x)    dentro de onclick='...':   onclick="abrir('${escJS(c.id)}')"
+    //   escURL(x)   en href= o src=:           <a href="${escURL(a.url)}">
+    // escHTML no repite lo que ya venía protegido, así que usarlo dos veces no daña el texto.
+    const _ENT = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    function escHTML(t) {
+        return t == null ? '' : String(t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => _ENT[c]);
+    }
+    function escJS(t) {
+        return (t == null ? '' : String(t))
+            .replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\r?\n|\u2028|\u2029/g, ' ')
+            .replace(/[&<>"']/g, c => _ENT[c]);
+    }
+    function escURL(t) {
+        const u = t == null ? '' : String(t).trim();
+        return /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(u) ? escHTML(u) : '#';
+    }
+    window.escHTML = escHTML; window.escJS = escJS; window.escURL = escURL;
+
     // ──────────────────────── ESTILO PROFESIONAL ────────────────────────
     // Azul corporativo de la empresa. Si algún día cambia la identidad
     // visual, se cambia aquí y la aplicación completa lo toma.
@@ -49,10 +72,10 @@
     function cabecera(titulo, subtitulo, idVolver) {
         return `<div class="px-4 py-3 flex items-center justify-between text-left" style="background:${AZUL}">
                     <div class="min-w-0">
-                        <h2 class="text-base font-semibold text-white tracking-tight truncate">${titulo}</h2>
-                        <p class="text-[10px] mt-0.5 truncate" style="color:${AZUL_CLARO}">${subtitulo}</p>
+                        <h2 class="text-base font-semibold text-white tracking-tight truncate">${escHTML(titulo)}</h2>
+                        <p class="text-[10px] mt-0.5 truncate" style="color:${AZUL_CLARO}">${escHTML(subtitulo)}</p>
                     </div>
-                    <button id="${idVolver}" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md hover:bg-white/20 font-medium transition shrink-0">Volver</button>
+                    <button id="${escHTML(idVolver)}" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md hover:bg-white/20 font-medium transition shrink-0">Volver</button>
                 </div>`;
     }
 
@@ -64,9 +87,9 @@
 
     // Botón de menú con título y descripción.
     function tarjetaMenu(id, titulo, descripcion) {
-        return `<button id="${id}" class="w-full text-left p-4 bg-white border border-gray-200 rounded-lg hover:border-[#16305C] hover:shadow-md transition group">
-                    <p class="font-semibold text-gray-900 group-hover:text-[#16305C] transition">${titulo}</p>
-                    <p class="text-xs text-gray-500 mt-0.5 leading-snug">${descripcion}</p>
+        return `<button id="${escHTML(id)}" class="w-full text-left p-4 bg-white border border-gray-200 rounded-lg hover:border-[#16305C] hover:shadow-md transition group">
+                    <p class="font-semibold text-gray-900 group-hover:text-[#16305C] transition">${escHTML(titulo)}</p>
+                    <p class="text-xs text-gray-500 mt-0.5 leading-snug">${escHTML(descripcion)}</p>
                 </button>`;
     }
 

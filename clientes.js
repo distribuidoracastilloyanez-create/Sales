@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // --- Lógica del módulo de Clientes ---
 
 (function() {
@@ -180,24 +182,24 @@
                 <th class="py-2 px-4 border-b text-left">Cliente</th>`;
         
         TIPOS_VACIO.forEach(tipo => {
-             tableHTML += `<th class="py-2 px-4 border-b text-center">${tipo}</th>`;
+             tableHTML += `<th class="py-2 px-4 border-b text-center">${escHTML(tipo)}</th>`;
         });
         tableHTML += `<th class="py-2 px-4 border-b text-center w-24">Acción</th></tr></thead><tbody>`;
 
         filteredClients.forEach(cliente => {
             const saldoVacios = cliente.saldoVacios || {};
             tableHTML += `<tr class="hover:bg-gray-50 transition">
-                <td class="py-2 px-4 border-b font-medium text-gray-800">${cliente.nombreComercial}</td>`;
+                <td class="py-2 px-4 border-b font-medium text-gray-800">${escHTML(cliente.nombreComercial)}</td>`;
             
             TIPOS_VACIO.forEach(tipo => {
                 const saldo = saldoVacios[tipo] || 0;
                 const saldoClass = saldo > 0 ? 'text-red-600 font-bold' : (saldo < 0 ? 'text-green-600 font-bold' : 'text-gray-400');
-                 tableHTML += `<td class="py-2 px-4 border-b text-center ${saldoClass}">${saldo}</td>`;
+                 tableHTML += `<td class="py-2 px-4 border-b text-center ${saldoClass}">${escHTML(saldo)}</td>`;
             });
 
             tableHTML += `
                 <td class="py-2 px-4 border-b text-center">
-                    <button onclick="window.clientesModule.showEditSaldoModal('${cliente.id}')" class="px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded hover:bg-[#0F2346] shadow-sm transition">Modificar</button>
+                    <button onclick="window.clientesModule.showEditSaldoModal('${escJS(cliente.id)}')" class="px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded hover:bg-[#0F2346] shadow-sm transition">Modificar</button>
                 </td>
             </tr>`;
         });
@@ -216,8 +218,8 @@
             const safeId = `override_vacio_${tipo.replace(/[\s\/-]/g, '')}`;
             inputsHTML += `
                 <div class="flex justify-between items-center bg-white p-3 rounded border border-gray-200 mb-2 shadow-sm">
-                    <label class="font-semibold text-gray-700 w-1/2">${tipo}:</label>
-                    <input type="number" id="${safeId}" data-tipo="${tipo}" value="${currentVal}" class="override-vacio-input w-24 px-3 py-1.5 border border-teal-300 rounded focus:ring-2 focus:ring-teal-500 text-center font-bold text-lg">
+                    <label class="font-semibold text-gray-700 w-1/2">${escHTML(tipo)}:</label>
+                    <input type="number" id="${escHTML(safeId)}" data-tipo="${escHTML(tipo)}" value="${escHTML(currentVal)}" class="override-vacio-input w-24 px-3 py-1.5 border border-teal-300 rounded focus:ring-2 focus:ring-teal-500 text-center font-bold text-lg">
                 </div>
             `;
         });
@@ -225,7 +227,7 @@
         const modalContent = `
             <div class="text-left">
                 <h3 class="text-xl font-bold text-gray-800 mb-1">Sobrescribir Saldos</h3>
-                <p class="text-sm text-gray-600 mb-4 border-b pb-2">Cliente: <span class="font-black text-teal-700">${cliente.nombreComercial}</span></p>
+                <p class="text-sm text-gray-600 mb-4 border-b pb-2">Cliente: <span class="font-black text-teal-700">${escHTML(cliente.nombreComercial)}</span></p>
                 
                 <div class="bg-yellow-50 p-3 border-l-4 border-yellow-400 rounded mb-4">
                     <p class="text-xs text-yellow-800 font-bold mb-1">⚠️ AJUSTE ABSOLUTO</p>
@@ -266,7 +268,7 @@
 
             } catch(e) {
                 console.error(e);
-                _showModal('Error', 'No se pudieron actualizar los saldos: ' + e.message);
+                _showModal('Error', escHTML('No se pudieron actualizar los saldos: ' + e.message));
             }
             return false;
             
@@ -395,7 +397,7 @@
                     throw new Error("Formato de archivo no reconocido.");
                 }
             } catch (readError) {
-                 _showModal('Error de Lectura', readError.message);
+                 _showModal('Error de Lectura', escHTML(readError.message));
                  renderPreviewTable([]); 
                  return;
             }
@@ -417,7 +419,7 @@
                 if (index !== -1) {
                     headerMap[rh] = index;
                 } else {
-                      _showModal('Error', `Falta la columna requerida: "${rh}" (sin espacios) en el archivo.`);
+                      _showModal('Error', `Falta la columna requerida: "${escHTML(rh)}" (sin espacios) en el archivo.`);
                       missingHeader = true;
                 }
             });
@@ -547,13 +549,13 @@
 
         clientes.forEach(c => {
             tableHTML += `<tr class="border-b">
-                <td class="py-1 px-2">${c.sector}</td>
-                <td class="py-1 px-2">${c.nombreComercial}</td>
-                <td class="py-1 px-2">${c.nombrePersonal}</td>
-                <td class="py-1 px-2">${c.telefono}</td>
-                <td class="py-1 px-2">${c.codigoCEP}</td>
+                <td class="py-1 px-2">${escHTML(c.sector)}</td>
+                <td class="py-1 px-2">${escHTML(c.nombreComercial)}</td>
+                <td class="py-1 px-2">${escHTML(c.nombrePersonal)}</td>
+                <td class="py-1 px-2">${escHTML(c.telefono)}</td>
+                <td class="py-1 px-2">${escHTML(c.codigoCEP)}</td>
                 <td class="py-1 px-2">${c.aplicaRetencion ? 'SI' : 'NO'}</td>
-                <td class="py-1 px-2">${c.coordenadas || 'N/A'}</td>
+                <td class="py-1 px-2">${escHTML(c.coordenadas || 'N/A')}</td>
             </tr>`;
         });
         tableHTML += '</tbody></table></div>';
@@ -633,7 +635,7 @@
 
         } catch (error) {
             console.error("Error during import:", error); 
-            _showModal('Error', `Ocurrió un error durante la importación: ${error.message}`);
+            _showModal('Error', `Ocurrió un error durante la importación: ${escHTML(error.message)}`);
         } finally {
             _clientesParaImportar = []; 
         }
@@ -655,7 +657,7 @@
                 coordsInput.placeholder = originalPlaceholder;
                 coordsInput.disabled = false;
             }, error => {
-                _showModal('Error de Geolocalización', `No se pudo obtener la ubicación: ${error.message}`);
+                _showModal('Error de Geolocalización', `No se pudo obtener la ubicación: ${escHTML(error.message)}`);
                 coordsInput.placeholder = originalPlaceholder;
                 coordsInput.disabled = false;
             }, {
@@ -686,7 +688,7 @@
                                     <label for="ruta" class="block text-gray-700 font-medium mb-1 text-sm">Ruta de reparto: <span class="text-red-500">*</span></label>
                                     <select id="ruta" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
                                         <option value="">— Seleccione la ruta —</option>
-                                        ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}">${r}</option>`).join('')}
+                                        ${(window.RUTAS_REPARTO || []).map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                                     </select>
                                 </div>
                             </div>
@@ -845,10 +847,10 @@
         const esc = (t) => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         cont.innerHTML = _docsAlta.map((d, i) => `
             <div class="flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-2">
-                ${d.url ? `<img src="${d.url}" alt="Documento" class="w-14 h-14 object-cover rounded border border-gray-200 shrink-0">` : '<div class="w-14 h-14 rounded border border-gray-200 bg-gray-50 flex items-center justify-center text-xl shrink-0">📄</div>'}
+                ${d.url ? `<img src="${escURL(d.url)}" alt="Documento" class="w-14 h-14 object-cover rounded border border-gray-200 shrink-0">` : '<div class="w-14 h-14 rounded border border-gray-200 bg-gray-50 flex items-center justify-center text-xl shrink-0">📄</div>'}
                 <div class="min-w-0 flex-1">
                     <select data-doc="${i}" class="doc-alta-tipo text-sm font-semibold border border-gray-300 rounded px-2 py-1 bg-white">
-                        ${TIPOS_DOC_ALTA.map(t => `<option ${d.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}
+                        ${TIPOS_DOC_ALTA.map(t => `<option ${d.tipo === t ? 'selected' : ''}>${escHTML(t)}</option>`).join('')}
                     </select>
                     <p class="text-[11px] text-gray-500 truncate mt-0.5">${esc(d.file.name)} · ${Math.round(d.file.size / 1024)} KB${d.file.size > 10 * 1024 * 1024 ? ' <b class="text-red-600">(más de 10 MB)</b>' : ''}</p>
                 </div>
@@ -933,7 +935,7 @@
         if (faltan.length) {
             _showModal('Faltan datos obligatorios',
                 `<div class="text-left"><p class="text-sm mb-2">Para crear el cliente complete:</p>
-                 <ul class="text-sm bg-red-50 border border-red-200 rounded p-3">${faltan.map(x => `<li class="py-0.5">• ${x}</li>`).join('')}</ul></div>`);
+                 <ul class="text-sm bg-red-50 border border-red-200 rounded p-3">${faltan.map(x => `<li class="py-0.5">• ${escHTML(x)}</li>`).join('')}</ul></div>`);
             return;
         }
         if (!navigator.onLine) {
@@ -1076,7 +1078,7 @@
         if (duplicado) {
             _showModal(
                 'Posible Duplicado',
-                `Ya existe un cliente con el mismo ${motivo}: "${duplicado.nombreComercial}". ¿Deseas agregarlo de todas formas?`,
+                `Ya existe un cliente con el mismo ${motivo}: "${escHTML(duplicado.nombreComercial)}". ¿Deseas agregarlo de todas formas?`,
                 guardar, 
                 'Sí, agregar',
                  null, 
@@ -1156,7 +1158,7 @@
                 const currentValue = selectElement.value;
                 selectElement.innerHTML = `<option value="">TODOS</option>`;
                 items.forEach(item => {
-                    selectElement.innerHTML += `<option value="${item}">${item}</option>`;
+                    selectElement.innerHTML += `<option value="${escHTML(item)}">${escHTML(item)}</option>`;
                 });
                 selectElement.value = currentValue;
              }).catch(error => {
@@ -1256,14 +1258,14 @@
             tableHTML += `
                 <tr class="${rowClass} transition-colors">
                     <td class="py-2 px-4 text-sm font-semibold text-gray-800 align-middle">
-                        ${cliente.nombreComercial} ${adcIcon} ${completenessIcon}
-                        <div class="sm:hidden text-xs text-gray-500 font-mono mt-0.5">${docFormat}</div>
+                        ${escHTML(cliente.nombreComercial)} ${adcIcon} ${completenessIcon}
+                        <div class="sm:hidden text-xs text-gray-500 font-mono mt-0.5">${escHTML(docFormat)}</div>
                     </td>
-                    <td class="py-2 px-4 text-sm text-gray-600 hidden sm:table-cell align-middle font-mono">${docFormat}</td>
+                    <td class="py-2 px-4 text-sm text-gray-600 hidden sm:table-cell align-middle font-mono">${escHTML(docFormat)}</td>
                     <td class="py-2 px-2 text-center align-middle">
                         <div class="flex gap-2 items-center justify-center">
-                            <button onclick="window.clientesModule.showClienteInfo('${cliente.id}')" class="w-full max-w-[110px] px-3 py-1.5 bg-[#16305C] text-white font-bold text-xs rounded hover:bg-[#0F2346] shadow-sm transition">INFO</button>
-                            <button onclick="window.clientesModule.editCliente('${cliente.id}')" class="w-full max-w-[110px] px-3 py-1.5 bg-gray-600 text-white font-bold text-xs rounded hover:bg-gray-700 shadow-sm transition">EDITAR</button>
+                            <button onclick="window.clientesModule.showClienteInfo('${escJS(cliente.id)}')" class="w-full max-w-[110px] px-3 py-1.5 bg-[#16305C] text-white font-bold text-xs rounded hover:bg-[#0F2346] shadow-sm transition">INFO</button>
+                            <button onclick="window.clientesModule.editCliente('${escJS(cliente.id)}')" class="w-full max-w-[110px] px-3 py-1.5 bg-gray-600 text-white font-bold text-xs rounded hover:bg-gray-700 shadow-sm transition">EDITAR</button>
                         </div>
                     </td>
                 </tr>
@@ -1354,9 +1356,9 @@
             flatDocs.forEach((d, i) => {
                 docLinksHTML += `
                     <li>
-                        <a href="${d.url}" target="_blank" class="text-sm font-semibold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-2">
+                        <a href="${escURL(d.url)}" target="_blank" class="text-sm font-semibold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-2">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg> 
-                            ${d.fileName || 'Documento ' + (i+1)}
+                            ${escHTML(d.fileName || 'Documento ' + (i+1))}
                         </a>
                     </li>`;
             });
@@ -1369,8 +1371,8 @@
             imgLinksHTML = '<div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3">';
             flatImgs.forEach((img) => {
                 imgLinksHTML += `
-                    <a href="${img.url}" target="_blank" class="block border border-gray-200 rounded overflow-hidden hover:border-indigo-400 transition-colors shadow-sm relative group" title="${img.fileName || 'Imagen'}">
-                        <img src="${img.url}" class="w-full h-20 object-cover group-hover:scale-105 transition-transform" alt="Imagen Cliente">
+                    <a href="${escURL(img.url)}" target="_blank" class="block border border-gray-200 rounded overflow-hidden hover:border-indigo-400 transition-colors shadow-sm relative group" title="${escHTML(img.fileName || 'Imagen')}">
+                        <img src="${escURL(img.url)}" class="w-full h-20 object-cover group-hover:scale-105 transition-transform" alt="Imagen Cliente">
                         <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                             <span class="text-white text-xs font-bold">VER</span>
                         </div>
@@ -1387,9 +1389,9 @@
                 adcListHTML += `
                     <div class="bg-white p-3 rounded border border-gray-200 shadow-sm flex flex-col relative overflow-hidden">
                         <div class="absolute right-0 top-0 w-1 h-full bg-blue-400"></div>
-                        <span class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">CÓDIGO: ${eq.codigo || 'S/C'}</span>
-                        <span class="text-sm font-bold text-gray-800">${eq.modelo}</span>
-                        <span class="text-xs text-gray-600">${[eq.division, eq.puertas ? eq.puertas + ' Ptas.' : '', eq.track ? 'Connect Track' : ''].filter(Boolean).join(' — ')}${eq.porRegularizar ? ' <b class="text-amber-700">· Por regularizar</b>' : ''}</span>
+                        <span class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">CÓDIGO: ${escHTML(eq.codigo || 'S/C')}</span>
+                        <span class="text-sm font-bold text-gray-800">${escHTML(eq.modelo)}</span>
+                        <span class="text-xs text-gray-600">${escHTML([eq.division, eq.puertas ? eq.puertas + ' Ptas.' : '', eq.track ? 'Connect Track' : ''].filter(Boolean).join(' — '))}${eq.porRegularizar ? ' <b class="text-amber-700">· Por regularizar</b>' : ''}</span>
                     </div>`;
             });
             adcListHTML += '</div>';
@@ -1413,8 +1415,8 @@
                     const colorClass = cant > 0 ? 'text-red-600 bg-red-50 border-red-200' : 'text-green-600 bg-green-50 border-green-200';
                     vaciosHTML += `
                         <li class="flex justify-between items-center border border-gray-200 bg-white p-2 rounded shadow-sm">
-                            <span class="font-semibold text-gray-700">${tipo}</span> 
-                            <span class="font-black px-2 py-1 rounded border ${colorClass}">${cant}</span>
+                            <span class="font-semibold text-gray-700">${escHTML(tipo)}</span> 
+                            <span class="font-black px-2 py-1 rounded border ${colorClass}">${escHTML(cant)}</span>
                         </li>`;
                 }
             });
@@ -1436,7 +1438,7 @@
         const retencionBadge = cliente.aplicaRetencion ? '<span class="inline-block ml-3 px-2.5 py-0.5 bg-gray-800 text-white text-[10px] font-black rounded uppercase tracking-wider align-middle">Agente Retención</span>' : '';
         const docFormat = cliente.numeroDocumento ? `${cliente.tipoDocumento}-${cliente.numeroDocumento}` : 'Sin Documento Registrado';
 
-        let telefonoHTML = `<span class="font-medium text-gray-800">${cliente.telefono || 'N/A'}</span>`;
+        let telefonoHTML = `<span class="font-medium text-gray-800">${escHTML(cliente.telefono || 'N/A')}</span>`;
         if (cliente.telefono) {
             let cleaned = cliente.telefono.replace(/\D/g, '');
             if (cleaned.startsWith('580')) cleaned = '58' + cleaned.substring(3);
@@ -1446,8 +1448,8 @@
             if (cleaned.length === 12 && cleaned.startsWith('58')) {
                 telefonoHTML = `
                     <div class="flex items-center gap-2">
-                        <span class="font-medium text-gray-800">${cliente.telefono}</span>
-                        <a href="https://wa.me/${cleaned}" target="_blank" rel="noopener noreferrer" class="text-green-500 hover:text-green-600 transition-transform hover:scale-110" title="Escribir por WhatsApp">
+                        <span class="font-medium text-gray-800">${escHTML(cliente.telefono)}</span>
+                        <a href="https://wa.me/${escHTML(cleaned)}" target="_blank" rel="noopener noreferrer" class="text-green-500 hover:text-green-600 transition-transform hover:scale-110" title="Escribir por WhatsApp">
                             <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor">
                                 <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51h-.57c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
                             </svg>
@@ -1462,8 +1464,8 @@
                 <div class="bg-white p-3 sm:p-4 rounded-xl shadow-lg overflow-hidden flex flex-col">
                     
                     ${window.Comun.cabeceraCard('Expediente de Cliente', 'Datos, documentos y equipos del cliente', 'btnVolverInfo')}<div class="mb-6 bg-gray-50 p-4 rounded border border-gray-200">
-                        <h3 class="text-2xl sm:text-3xl font-black text-blue-900 mb-1 leading-tight uppercase">${cliente.nombreComercial} ${retencionBadge}</h3>
-                        <p class="text-gray-600 text-sm mt-1">Representante Legal: <span class="text-gray-800 font-bold">${cliente.nombrePersonal || 'N/A'}</span></p>
+                        <h3 class="text-2xl sm:text-3xl font-black text-blue-900 mb-1 leading-tight uppercase">${escHTML(cliente.nombreComercial)} ${retencionBadge}</h3>
+                        <p class="text-gray-600 text-sm mt-1">Representante Legal: <span class="text-gray-800 font-bold">${escHTML(cliente.nombrePersonal || 'N/A')}</span></p>
                     </div>
 
                     <div class="grid ${gridColClass} gap-6 mb-6">
@@ -1473,19 +1475,19 @@
                             <div>
                                 <h4 class="font-bold text-gray-800 mb-4 border-b border-gray-200 pb-2 uppercase tracking-wider text-xs">Datos Generales</h4>
                                 <div class="space-y-2 text-sm">
-                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Doc/RIF:</strong> <span class="font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">${docFormat}</span></p>
+                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Doc/RIF:</strong> <span class="font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">${escHTML(docFormat)}</span></p>
                                     <p class="flex justify-between border-b border-gray-50 pb-1.5 items-center"><strong class="text-gray-600">Teléfono:</strong> ${telefonoHTML}</p>
-                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Correo:</strong> <span class="font-medium text-gray-800 break-all">${cliente.correo || 'N/A'}</span></p>
-                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Sector:</strong> <span class="font-medium text-gray-800">${cliente.sector || 'N/A'}</span></p>
-                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">CEP:</strong> <span class="font-medium text-gray-800">${cliente.codigoCEP || 'N/A'}</span></p>
+                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Correo:</strong> <span class="font-medium text-gray-800 break-all">${escHTML(cliente.correo || 'N/A')}</span></p>
+                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">Sector:</strong> <span class="font-medium text-gray-800">${escHTML(cliente.sector || 'N/A')}</span></p>
+                                    <p class="flex justify-between border-b border-gray-50 pb-1.5"><strong class="text-gray-600">CEP:</strong> <span class="font-medium text-gray-800">${escHTML(cliente.codigoCEP || 'N/A')}</span></p>
                                 </div>
                                 <div class="mt-4 pt-3">
                                     <strong class="text-gray-600 text-xs block mb-1 uppercase">Datos Adicionales:</strong>
-                                    <p class="text-sm text-gray-800 font-medium bg-gray-50 p-2 rounded border border-gray-100">${cliente.datosAdicionales || '<span class="text-gray-400 italic">Ningún dato adicional registrado.</span>'}</p>
+                                    <p class="text-sm text-gray-800 font-medium bg-gray-50 p-2 rounded border border-gray-100">${escHTML(cliente.datosAdicionales) || '<span class="text-gray-400 italic">Ningún dato adicional registrado.</span>'}</p>
                                 </div>
                                 <div class="mt-4 pt-3 border-t border-gray-100">
                                     <strong class="text-gray-600 text-xs block mb-1 uppercase">Coordenadas GPS:</strong>
-                                    ${cliente.coordenadas ? `<p class="text-xs text-gray-800 font-mono bg-gray-50 p-2 rounded break-all border border-gray-100">${cliente.coordenadas}</p>` : '<p class="text-xs text-red-500 font-bold uppercase">No registradas</p>'}
+                                    ${cliente.coordenadas ? `<p class="text-xs text-gray-800 font-mono bg-gray-50 p-2 rounded break-all border border-gray-100">${escHTML(cliente.coordenadas)}</p>` : '<p class="text-xs text-red-500 font-bold uppercase">No registradas</p>'}
                                 </div>
                             </div>
                             <div class="mt-4">
@@ -1547,7 +1549,7 @@
                                 <label for="editRuta" class="block text-gray-700 font-bold text-sm mb-1 mt-2 uppercase">Ruta de reparto</label>
                                 <select id="editRuta" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm">
                                     <option value="">— Sin ruta —</option>
-                                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${(cliente.ruta || '') === r ? 'selected' : ''}>${r}</option>`).join('')}
+                                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${escHTML(r)}" ${(cliente.ruta || '') === r ? 'selected' : ''}>${escHTML(r)}</option>`).join('')}
                                 </select>
                             </div>
                             
@@ -1563,7 +1565,7 @@
                                 </div>
                                 <div class="col-span-2">
                                     <label for="editNumDoc" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Número</label>
-                                    <input type="text" inputmode="numeric" id="editNumDoc" value="${numDoc}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-yellow-500 text-sm font-mono font-bold" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                                    <input type="text" inputmode="numeric" id="editNumDoc" value="${escHTML(numDoc)}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-yellow-500 text-sm font-mono font-bold" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
                                 </div>
                             </div>
                         </div>
@@ -1571,23 +1573,23 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                             <div>
                                 <label for="editNombreComercial" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Razón Social / Comercio <span class="text-red-500">*</span></label>
-                                <input type="text" id="editNombreComercial" value="${cliente.nombreComercial || ''}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" required>
+                                <input type="text" id="editNombreComercial" value="${escHTML(cliente.nombreComercial || '')}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" required>
                             </div>
                             <div>
                                 <label for="editNombrePersonal" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Representante Legal</label>
-                                <input type="text" id="editNombrePersonal" value="${cliente.nombrePersonal || ''}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm">
+                                <input type="text" id="editNombrePersonal" value="${escHTML(cliente.nombrePersonal || '')}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm">
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
                             <div>
                                 <label for="editTelefono" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Teléfono</label>
-                                <input type="tel" id="editTelefono" value="${cliente.telefono || ''}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm">
+                                <input type="tel" id="editTelefono" value="${escHTML(cliente.telefono || '')}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm">
                             </div>
                             <div>
                                 <label for="editCodigoCEP" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Código CEP</label>
                                 <div class="flex items-center bg-gray-50 border border-gray-300 rounded overflow-hidden focus-within:bg-white focus-within:ring-2 focus-within:ring-yellow-500 transition">
-                                    <input type="text" id="editCodigoCEP" value="${cliente.codigoCEP || ''}" class="w-full px-3 py-2 outline-none bg-transparent text-sm">
+                                    <input type="text" id="editCodigoCEP" value="${escHTML(cliente.codigoCEP || '')}" class="w-full px-3 py-2 outline-none bg-transparent text-sm">
                                     <div class="flex items-center pr-3 border-l border-gray-300 px-2 py-2">
                                         <input type="checkbox" id="editCepNA" class="h-4 w-4 cursor-pointer">
                                         <label for="editCepNA" class="ml-1 text-xs text-gray-600 font-bold cursor-pointer whitespace-nowrap">N/A</label>
@@ -1597,7 +1599,7 @@
                             <div>
                                 <label for="editCoordenadas" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Coordenadas</label>
                                 <div class="flex items-center space-x-2">
-                                    <input type="text" id="editCoordenadas" value="${cliente.coordenadas || ''}" class="w-full px-3 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white font-mono text-xs focus:ring-2 focus:ring-yellow-500 outline-none">
+                                    <input type="text" id="editCoordenadas" value="${escHTML(cliente.coordenadas || '')}" class="w-full px-3 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white font-mono text-xs focus:ring-2 focus:ring-yellow-500 outline-none">
                                     <button type="button" id="getEditCoordsBtn" class="px-3 py-2 bg-gray-600 text-white font-bold rounded hover:bg-gray-700 transition text-xs">GPS</button>
                                 </div>
                             </div>
@@ -1605,12 +1607,12 @@
 
                         <div class="mt-4">
                             <label for="editCorreo" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Correo Electrónico</label>
-                            <input type="email" id="editCorreo" value="${cliente.correo || ''}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" placeholder="Ej: cliente@correo.com">
+                            <input type="email" id="editCorreo" value="${escHTML(cliente.correo || '')}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" placeholder="Ej: cliente@correo.com">
                         </div>
 
                         <div class="mt-4">
                             <label for="editDatosAdicionales" class="block text-gray-700 font-bold text-sm mb-1 uppercase">Datos Adicionales (Opcional)</label>
-                            <input type="text" id="editDatosAdicionales" value="${cliente.datosAdicionales || ''}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" placeholder="Referencias de dirección, etc.">
+                            <input type="text" id="editDatosAdicionales" value="${escHTML(cliente.datosAdicionales || '')}" class="w-full px-4 py-2 border border-gray-300 rounded bg-gray-50 focus:bg-white focus:ring-2 focus:ring-yellow-500 outline-none text-sm" placeholder="Referencias de dirección, etc.">
                         </div>
 
                         <div class="mt-4 bg-gray-100 p-3 rounded border border-gray-300">
@@ -1629,7 +1631,7 @@
                     ${window.esAdmin() ? `
                         <div class="mt-8 pt-6 border-t border-red-200 bg-red-50 p-4 rounded text-left">
                             <p class="text-[10px] text-red-500 mb-1 font-black uppercase tracking-wider text-center">Precaución: Acción Destructiva</p>
-                            <button type="button" onclick="window.clientesModule.deleteCliente('${cliente.id}')" class="w-full px-4 py-2 bg-white text-red-600 border border-red-400 hover:bg-red-600 hover:text-white font-bold rounded shadow-sm transition text-xs uppercase">
+                            <button type="button" onclick="window.clientesModule.deleteCliente('${escJS(cliente.id)}')" class="w-full px-4 py-2 bg-white text-red-600 border border-red-400 hover:bg-red-600 hover:text-white font-bold rounded shadow-sm transition text-xs uppercase">
                                 Eliminar Cliente Permanentemente
                             </button>
                         </div>
@@ -1712,7 +1714,7 @@
                 _showModal('Éxito', 'Cliente modificado exitosamente.', showVerClientesView, 'Continuar');
             } catch (error) {
                 console.error("Error al modificar el cliente:", error);
-                _showModal('Error', `Hubo un error al modificar el cliente: ${error.message}`);
+                _showModal('Error', `Hubo un error al modificar el cliente: ${escHTML(error.message)}`);
             }
         });
         document.getElementById('backToVerClientesBtn').addEventListener('click', showVerClientesView);
@@ -1797,7 +1799,7 @@
                 const q = _query(_collection(_db, SECTORES_COLLECTION_PATH), _where("name", "==", nuevoNombreMayus));
                 const querySnapshot = await _getDocs(q); 
                 if (!querySnapshot.empty && querySnapshot.docs[0].id !== sectorId) { 
-                    _showModal('Error', `El sector "${nuevoNombreMayus}" ya existe.`);
+                    _showModal('Error', `El sector "${escHTML(nuevoNombreMayus)}" ya existe.`);
                     return;
                 }
 
@@ -1819,10 +1821,10 @@
                     window.invalidarClientes?.();
                 }
 
-                _showModal('Éxito', `Sector renombrado a "${nuevoNombreMayus}" y actualizado en ${updatedClientsCount} cliente(s).`);
+                _showModal('Éxito', `Sector renombrado a "${escHTML(nuevoNombreMayus)}" y actualizado en ${updatedClientsCount} cliente(s).`);
             } catch (error) {
                  console.error("Error al renombrar sector:", error);
-                _showModal('Error', `Ocurrió un error al renombrar el sector: ${error.message}`);
+                _showModal('Error', `Ocurrió un error al renombrar el sector: ${escHTML(error.message)}`);
             }
         } else if (newName !== null) { 
             _showModal('Aviso', 'El nombre no cambió o está vacío.');
@@ -1830,31 +1832,31 @@
     }
 
     async function deleteSector(sectorId, sectorName) {
-         _showModal('Progreso', `Verificando uso del sector "${sectorName}"...`);
+         _showModal('Progreso', `Verificando uso del sector "${escHTML(sectorName)}"...`);
         const clientesRef = _collection(_db, CLIENTES_COLLECTION_PATH);
         const q = _query(clientesRef, _where("sector", "==", sectorName), _limit(1)); 
 
         try {
             const usageSnapshot = await _getDocs(q); 
             if (!usageSnapshot.empty) {
-                _showModal('Error al Eliminar', `No se puede eliminar el sector "${sectorName}" porque está siendo utilizado por al menos un cliente.`);
+                _showModal('Error al Eliminar', `No se puede eliminar el sector "${escHTML(sectorName)}" porque está siendo utilizado por al menos un cliente.`);
                 return;
             }
 
-            _showModal('Confirmar Eliminación', `¿Estás seguro de que deseas eliminar el sector "${sectorName}"? Esta acción no se puede deshacer.`, async () => {
-                 _showModal('Progreso', `Eliminando sector "${sectorName}"...`);
+            _showModal('Confirmar Eliminación', `¿Estás seguro de que deseas eliminar el sector "${escHTML(sectorName)}"? Esta acción no se puede deshacer.`, async () => {
+                 _showModal('Progreso', `Eliminando sector "${escHTML(sectorName)}"...`);
                  try {
                      await _deleteDoc(_doc(_db, SECTORES_COLLECTION_PATH, sectorId)); 
-                     _showModal('Éxito', `El sector "${sectorName}" ha sido eliminado.`);
+                     _showModal('Éxito', `El sector "${escHTML(sectorName)}" ha sido eliminado.`);
                  } catch (deleteError) {
                       console.error("Error al eliminar sector:", deleteError);
-                      _showModal('Error', `Ocurrió un error al eliminar el sector: ${deleteError.message}`);
+                      _showModal('Error', `Ocurrió un error al eliminar el sector: ${escHTML(deleteError.message)}`);
                  }
             }, 'Sí, Eliminar', null, true); 
 
         } catch (error) {
             console.error("Error verificando uso de sector:", error);
-            _showModal('Error', `Ocurrió un error al intentar verificar el uso del sector: ${error.message}`);
+            _showModal('Error', `Ocurrió un error al intentar verificar el uso del sector: ${escHTML(error.message)}`);
         }
     }
 
@@ -1897,7 +1899,7 @@
 
             } catch (error) {
                 console.error("Error al eliminar todos los clientes:", error);
-                _showModal('Error', `Hubo un error al eliminar los clientes: ${error.message}`);
+                _showModal('Error', `Hubo un error al eliminar los clientes: ${escHTML(error.message)}`);
             }
         }, 'Sí, Eliminar Todos', null, true); 
     }
@@ -1968,22 +1970,22 @@
             <thead class="bg-gray-200 sticky top-0 z-10"><tr>
                 <th class="py-2 px-4 border-b text-left">Cliente</th>`;
         TIPOS_VACIO.forEach(tipo => {
-             tableHTML += `<th class="py-2 px-4 border-b text-center">${tipo}</th>`;
+             tableHTML += `<th class="py-2 px-4 border-b text-center">${escHTML(tipo)}</th>`;
         });
         tableHTML += `<th class="py-2 px-4 border-b text-center">Acciones</th></tr></thead><tbody>`;
 
         filteredClients.forEach(cliente => {
             const saldoVacios = cliente.saldoVacios || {};
             tableHTML += `<tr class="hover:bg-gray-50">
-                <td class="py-2 px-4 border-b">${cliente.nombreComercial}</td>`;
+                <td class="py-2 px-4 border-b">${escHTML(cliente.nombreComercial)}</td>`;
             TIPOS_VACIO.forEach(tipo => {
                 const saldo = saldoVacios[tipo] || 0;
                 const saldoClass = saldo > 0 ? 'text-red-600 font-bold' : (saldo < 0 ? 'text-green-600 font-bold' : 'text-gray-500');
-                 tableHTML += `<td class="py-2 px-4 border-b text-center ${saldoClass}">${saldo}</td>`;
+                 tableHTML += `<td class="py-2 px-4 border-b text-center ${saldoClass}">${escHTML(saldo)}</td>`;
             });
             tableHTML += `
                 <td class="py-2 px-4 border-b text-center">
-                    <button onclick="window.clientesModule.showSaldoDetalleModal('${cliente.id}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ajustar</button>
+                    <button onclick="window.clientesModule.showSaldoDetalleModal('${escJS(cliente.id)}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ajustar</button>
                 </td>
             </tr>`;
         });
@@ -2010,8 +2012,8 @@
             const saldo = saldoVacios[tipo] || 0;
             const saldoClass = saldo > 0 ? 'text-red-600' : (saldo < 0 ? 'text-green-600' : 'text-gray-500');
             detalleHTML += `<li class="flex justify-between items-center text-sm">
-                                <span>${tipo}:</span>
-                                <span class="font-bold ${saldoClass}">${saldo}</span>
+                                <span>${escHTML(tipo)}:</span>
+                                <span class="font-bold ${saldoClass}">${escHTML(saldo)}</span>
                             </li>`;
             if (saldo !== 0) hasSaldos = true;
         });
@@ -2022,12 +2024,12 @@
 
         let optionsHTML = '<option value="">Seleccione tipo...</option>';
         TIPOS_VACIO.forEach(tipo => {
-            optionsHTML += `<option value="${tipo}">${tipo}</option>`;
+            optionsHTML += `<option value="${escHTML(tipo)}">${escHTML(tipo)}</option>`;
         });
 
         const modalContentHTML = `
             <div class="flex flex-col gap-1 mb-4 border-b pb-2">
-                <h3 class="text-xl font-bold text-gray-800 leading-tight">${cliente.nombreComercial}</h3>
+                <h3 class="text-xl font-bold text-gray-800 leading-tight">${escHTML(cliente.nombreComercial)}</h3>
                 <div>${retencionBadge}</div>
             </div>
             <div class="mb-6">${detalleHTML}</div>
@@ -2125,7 +2127,7 @@
             if(progressModal && progressModal.querySelector('h3')?.textContent.startsWith('Progreso')) {
                  progressModal.classList.add('hidden');
             }
-            _showModal('Error', `No se pudo actualizar el saldo: ${error.message || error}`);
+            _showModal('Error', `No se pudo actualizar el saldo: ${escHTML(error.message || error)}`);
         }
     }
 
@@ -2194,7 +2196,7 @@
                             <select id="arRutaFiltro" class="text-xs border border-blue-300 rounded p-2 bg-white outline-none">
                                 <option value="todos">Todas las rutas</option>
                                 <option value="sin">Sin ruta asignada</option>
-                                ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}">${r}</option>`).join('')}
+                                ${(window.RUTAS_REPARTO || []).map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                             </select>
                         </div>
 
@@ -2264,7 +2266,7 @@
         // Poblar sectores
         const sectores = [...new Set(_arClientes.map(c => c.sector).filter(Boolean))].sort();
         const selSec = document.getElementById('arSector');
-        selSec.innerHTML = '<option value="">Todos los sectores</option>' + sectores.map(s => `<option value="${s}">${s}</option>`).join('');
+        selSec.innerHTML = '<option value="">Todos los sectores</option>' + sectores.map(s => `<option value="${escHTML(s)}">${escHTML(s)}</option>`).join('');
         selSec.addEventListener('change', (e) => { _arFiltroSector = e.target.value; renderArLista(); });
         document.getElementById('arRutaFiltro').addEventListener('change', (e) => { _arFiltroRuta = e.target.value; renderArLista(); });
 
@@ -2299,11 +2301,11 @@
         try {
             const lista = await _leerRutasServidor();
             const existe = lista.find(r => r.toLowerCase() === nombre.toLowerCase());
-            if (existe) { _showModal('Ya existe', `La ruta <b>${existe.replace(/[&<>]/g, '')}</b> ya existe.`); return; }
+            if (existe) { _showModal('Ya existe', `La ruta <b>${escHTML(existe.replace(/[&<>]/g, ''))}</b> ya existe.`); return; }
             lista.push(nombre);
             await _guardarRutas(lista);
             showAsignarRutasView();
-            setTimeout(() => _showModal('Ruta creada', `Se creó la ruta <b>${nombre.replace(/[&<>]/g, '')}</b>. Ya se puede asignar a clientes y vendedores.`), 300);
+            setTimeout(() => _showModal('Ruta creada', `Se creó la ruta <b>${escHTML(nombre.replace(/[&<>]/g, ''))}</b>. Ya se puede asignar a clientes y vendedores.`), 300);
         } catch (e) {
             console.error('Error creando ruta:', e);
             _showModal('Error', 'No se pudo crear la ruta.');
@@ -2342,15 +2344,15 @@
                 _getDocs(_query(_collection(_db, 'users'), _where('zonaPreventa', '==', nombre)))
             ]);
             if (!cliSnap.empty || !usrSnap.empty) {
-                const ejemplos = cliSnap.docs.slice(0, 5).map(d => `• ${(d.data().nombreComercial || '(sin nombre)').replace(/[&<>]/g, '')}`).join('<br>');
-                const vend = usrSnap.docs.map(d => { const u = d.data(); return `• ${([u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || d.id).replace(/[&<>]/g, '')}`; }).join('<br>');
-                _showModal('No se puede eliminar', `La ruta <b>${nom}</b> está asignada a:<br><br>
+                const ejemplos = cliSnap.docs.slice(0, 5).map(d => `• ${escHTML((d.data().nombreComercial || '(sin nombre)').replace(/[&<>]/g, ''))}`).join('<br>');
+                const vend = usrSnap.docs.map(d => { const u = d.data(); return `• ${escHTML(([u.nombre, u.apellido].filter(Boolean).join(' ') || u.email || d.id).replace(/[&<>]/g, ''))}`; }).join('<br>');
+                _showModal('No se puede eliminar', `La ruta <b>${escHTML(nom)}</b> está asignada a:<br><br>
                     ${!cliSnap.empty ? `<b>${cliSnap.size} cliente(s)</b>${ejemplos ? '<br>' + ejemplos + (cliSnap.size > 5 ? '<br>…' : '') : ''}<br><br>` : ''}
                     ${!usrSnap.empty ? `<b>${usrSnap.size} vendedor(es)/despachador(es)</b><br>${vend}<br><br>` : ''}
                     Cámbieles la ruta primero (clientes aquí mismo con el filtro de ruta; vendedores en Gestión de Usuarios) y vuelva a intentar.`);
                 return;
             }
-            _showModal('Eliminar ruta', `¿Eliminar la ruta <b>${nom}</b>? Ningún cliente ni vendedor la tiene asignada.`, async () => {
+            _showModal('Eliminar ruta', `¿Eliminar la ruta <b>${escHTML(nom)}</b>? Ningún cliente ni vendedor la tiene asignada.`, async () => {
                 try {
                     const lista = (await _leerRutasServidor()).filter(r => r !== nombre);
                     await _guardarRutas(lista);
@@ -2403,15 +2405,15 @@
             const pend = _arPendientes.has(c.id);
             const val = pend ? _arPendientes.get(c.id) : (c.ruta || '');
             return `
-            <div class="ar-fila border ${pend ? 'border-amber-400 bg-amber-50' : 'border-gray-200'} rounded-lg p-2 flex items-center justify-between gap-2" data-fila="${c.id}">
+            <div class="ar-fila border ${pend ? 'border-amber-400 bg-amber-50' : 'border-gray-200'} rounded-lg p-2 flex items-center justify-between gap-2" data-fila="${escHTML(c.id)}">
                 <div class="min-w-0">
-                    <div class="text-xs font-bold text-gray-800 truncate">${c.nombreComercial || '(sin nombre)'}</div>
-                    <div class="text-[10px] text-gray-400 truncate">${c.sector || 'Sin sector'}${c.nombrePersonal ? ' · ' + c.nombrePersonal : ''}</div>
-                    <div class="ar-antes text-[10px] font-semibold text-amber-700 ${pend ? '' : 'hidden'}">Sin guardar · antes: ${c.ruta || 'sin ruta'}</div>
+                    <div class="text-xs font-bold text-gray-800 truncate">${escHTML(c.nombreComercial || '(sin nombre)')}</div>
+                    <div class="text-[10px] text-gray-400 truncate">${escHTML(c.sector || 'Sin sector')}${c.nombrePersonal ? escHTML(' · ' + c.nombrePersonal) : ''}</div>
+                    <div class="ar-antes text-[10px] font-semibold text-amber-700 ${pend ? '' : 'hidden'}">Sin guardar · antes: ${escHTML(c.ruta || 'sin ruta')}</div>
                 </div>
-                <select data-cid="${c.id}" class="ar-sel text-xs border ${pend ? 'border-amber-500' : (val ? 'border-blue-300' : 'border-gray-300')} rounded p-1.5 bg-white outline-none shrink-0">
+                <select data-cid="${escHTML(c.id)}" class="ar-sel text-xs border ${pend ? 'border-amber-500' : (val ? 'border-blue-300' : 'border-gray-300')} rounded p-1.5 bg-white outline-none shrink-0">
                     <option value="">— Sin ruta —</option>
-                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${val === r ? 'selected' : ''}>${r}</option>`).join('')}
+                    ${(window.RUTAS_REPARTO || []).map(r => `<option value="${escHTML(r)}" ${val === r ? 'selected' : ''}>${escHTML(r)}</option>`).join('')}
                 </select>
             </div>`;
         }).join('');
@@ -2445,7 +2447,7 @@
         if (!cambios.length) return;
         const porRuta = {};
         cambios.forEach(([, r]) => { const k = r || '(quitar ruta)'; porRuta[k] = (porRuta[k] || 0) + 1; });
-        const resumen = Object.entries(porRuta).map(([r, n]) => `• ${r}: <b>${n}</b> cliente(s)`).join('<br>');
+        const resumen = Object.entries(porRuta).map(([r, n]) => `• ${escHTML(r)}: <b>${escHTML(n)}</b> cliente(s)`).join('<br>');
         _showModal('Guardar cambios', `Se cambiará la ruta de <b>${cambios.length}</b> cliente(s):<br><br>${resumen}<br><br>¿Confirmar?`, async () => {
             const btn = document.getElementById('arGuardar');
             if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
@@ -2547,10 +2549,10 @@
             if (window.notificarDatosIncompletos) {
                 window.notificarDatosIncompletos(cliente.nombreComercial || 'Cliente', faltantes);
             }
-            const lista = faltantes.map(x => `<li class="flex items-start gap-2 py-0.5"><span class="text-amber-500 mt-0.5">•</span><span>${x}</span></li>`).join('');
+            const lista = faltantes.map(x => `<li class="flex items-start gap-2 py-0.5"><span class="text-amber-500 mt-0.5">•</span><span>${escHTML(x)}</span></li>`).join('');
             const msg = `
                 <div class="text-left">
-                    <p class="text-sm text-gray-700 mb-2">El cliente <strong>${cliente.nombreComercial || ''}</strong> tiene datos pendientes por completar:</p>
+                    <p class="text-sm text-gray-700 mb-2">El cliente <strong>${escHTML(cliente.nombreComercial || '')}</strong> tiene datos pendientes por completar:</p>
                     <ul class="text-sm text-gray-800 bg-amber-50 border border-amber-200 rounded p-3 mb-2">${lista}</ul>
                     <p class="text-xs text-gray-500">Puedes continuar con la operación. Completa la información en el módulo <strong>Clientes</strong> (y en <strong>Archivos</strong> los documentos e imágenes).</p>
                 </div>`;

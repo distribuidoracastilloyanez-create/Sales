@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls;
     let _showMainMenu, _showModal, _activeListeners;
@@ -248,7 +250,7 @@
     function populateRubroFilter() {
         const rF = document.getElementById('rubroFilter'); if(!rF) return;
         const rubros = [...new Set(_inventarioCache.map(p => p.rubro))].sort(); const cV = rF.value;
-        rF.innerHTML = '<option value="">Todos</option>'; rubros.forEach(r => { if(r) rF.innerHTML += `<option value="${r}">${r}</option>`; }); rF.value = rubros.includes(cV) ? cV : '';
+        rF.innerHTML = '<option value="">Todos</option>'; rubros.forEach(r => { if(r) rF.innerHTML += `<option value="${escHTML(r)}">${escHTML(r)}</option>`; }); rF.value = rubros.includes(cV) ? cV : '';
     }
 
     function renderClienteDropdown(filteredClients) {
@@ -523,7 +525,7 @@
           }
           if(callbackDespuesDeCompartir) callbackDespuesDeCompartir(true);
       } catch(e) { 
-          _showModal('Error', `No se pudo generar/compartir: ${e.message}`); 
+          _showModal('Error', `No se pudo generar/compartir: ${escHTML(e.message)}`); 
           if(callbackDespuesDeCompartir) callbackDespuesDeCompartir(false); 
       } finally { 
           document.body.removeChild(tempDiv); 
@@ -548,7 +550,7 @@
     }
 
   function showSharingOptions(venta, productos, vaciosDevueltosPorTipo, tipo, callbackFinal, tipoOperacion) {
-      const modalContent = `<div class="text-center"><h3 class="text-xl font-bold mb-4">Generar ${tipo}</h3><p class="mb-6">Elige formato.</p><div class="space-y-4"><button id="printTextBtn" class="w-full px-6 py-3 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] font-bold shadow">Imprimir (Texto)</button><button id="shareImageBtn" class="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow">Compartir (Imagen)</button></div></div>`;
+      const modalContent = `<div class="text-center"><h3 class="text-xl font-bold mb-4">Generar ${escHTML(tipo)}</h3><p class="mb-6">Elige formato.</p><div class="space-y-4"><button id="printTextBtn" class="w-full px-6 py-3 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] font-bold shadow">Imprimir (Texto)</button><button id="shareImageBtn" class="w-full px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow">Compartir (Imagen)</button></div></div>`;
         _showModal('Elige opción', modalContent, null, ''); 
         
         setTimeout(() => {
@@ -837,7 +839,7 @@
             const sum = d ? Object.values(d).reduce((a, b) => a + (b || 0), 0) : 0;
             return totU > 0 && (!d || sum !== totU);
         });
-        if (_faltanMod.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => p.presentacion).join('<br>• ')}`); return; }
+        if (_faltanMod.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => escHTML(p.presentacion)).join('<br>• ')}`); return; }
 
       const ticketBtn = document.getElementById('generarTicketBtn');
 
@@ -876,7 +878,7 @@
             } catch (saveError) {
                 console.error("Error al guardar venta:", saveError);
                 hideProgress();
-                _showModal('Error', `Error al guardar la venta: ${saveError.message || saveError}`);
+                _showModal('Error', `Error al guardar la venta: ${escHTML(saveError.message || saveError)}`);
             } finally {
                 _isSavingVenta = false;
                 if (ticketBtn) { ticketBtn.disabled = false; ticketBtn.classList.remove('opacity-50', 'cursor-not-allowed'); }
@@ -1049,7 +1051,7 @@
                 await window.dataModule.exportSingleClosingToExcel(cierreDataForExport, true); 
                 document.getElementById('modalContainer')?.classList.add('hidden');
             } else { throw new Error("Módulo de reportes no cargado."); }
-      } catch(e) { _showModal('Error', `Fallo al generar Cierre Previo: ${e.message}`); }
+      } catch(e) { _showModal('Error', `Fallo al generar Cierre Previo: ${escHTML(e.message)}`); }
   }
 
     function renderVentasList() {
@@ -1141,7 +1143,7 @@
                 <div class="bg-gray-800 text-white p-3 sm:p-4 flex justify-between items-center shadow-md shrink-0">
                     <div>
                         <h2 class="text-lg sm:text-xl font-bold uppercase tracking-wider">Vista Previa de Cierre</h2>
-                        <p class="text-xs sm:text-sm text-gray-300">Vend: ${vNameModal} ${vendedorInfo.apellido||''} | Camión: ${vendedorInfo.camion||'N/A'}</p>
+                        <p class="text-xs sm:text-sm text-gray-300">Vend: ${escHTML(vNameModal)} ${escHTML(vendedorInfo.apellido||'')} | Camión: ${escHTML(vendedorInfo.camion||'N/A')}</p>
                     </div>
                     <button id="closePreviewOverlayBtn" class="bg-red-600 hover:bg-red-700 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded shadow font-bold transition-colors">Cerrar</button>
                 </div>
@@ -1154,7 +1156,7 @@
             html += `<div class="bg-white border-b border-gray-300 flex overflow-x-auto shrink-0 hide-scrollbar shadow-sm">`;
             sheets.forEach((s, i) => {
                 const activeCls = i === 0 ? 'border-b-4 border-blue-600 text-blue-800 font-bold bg-blue-50' : 'text-gray-600 hover:bg-gray-50 font-medium';
-                html += `<button data-target="${s.id}" class="preview-tab-btn px-4 sm:px-5 py-2.5 sm:py-3 whitespace-nowrap text-xs sm:text-sm uppercase tracking-wide transition-colors ${activeCls}">${s.name}</button>`;
+                html += `<button data-target="${escHTML(s.id)}" class="preview-tab-btn px-4 sm:px-5 py-2.5 sm:py-3 whitespace-nowrap text-xs sm:text-sm uppercase tracking-wide transition-colors ${activeCls}">${escHTML(s.name)}</button>`;
             });
             html += `</div>`;
 
@@ -1162,7 +1164,7 @@
 
             sheets.forEach((sheet, index) => {
                 const isHidden = index === 0 ? '' : 'hidden';
-                html += `<div id="${sheet.id}" class="preview-sheet ${isHidden} bg-white rounded shadow-md border border-gray-200 h-full flex flex-col overflow-hidden">`;
+                html += `<div id="${escHTML(sheet.id)}" class="preview-sheet ${isHidden} bg-white rounded shadow-md border border-gray-200 h-full flex flex-col overflow-hidden">`;
 
                 if (sheet.type === 'vacios') {
                     // --- VISTA DE VACÍOS (Mantiene lógica anterior) ---
@@ -1197,10 +1199,10 @@
                                     const nClass = neto > 0 ? 'text-red-600 font-bold bg-red-50' : (neto < 0 ? 'text-green-600 font-bold bg-green-50' : 'text-gray-500');
                                     html += `
                                     <tr class="hover:bg-gray-50 transition-colors">
-                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-gray-800 font-medium min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none truncate" title="${cli}">${cli}</td>
-                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center text-gray-600 whitespace-nowrap">${t}</td>
-                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${mov.entregados}</td>
-                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${mov.devueltos}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-gray-800 font-medium min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none truncate" title="${escHTML(cli)}">${escHTML(cli)}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center text-gray-600 whitespace-nowrap">${escHTML(t)}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${escHTML(mov.entregados)}</td>
+                                        <td class="py-2 sm:py-3 px-2 sm:px-4 text-center font-semibold text-gray-700">${escHTML(mov.devueltos)}</td>
                                         <td class="py-2 sm:py-3 px-2 sm:px-4 text-center whitespace-nowrap ${nClass}">${neto > 0 ? '+'+neto : neto}</td>
                                     </tr>`;
                                 }
@@ -1231,7 +1233,7 @@
                         if (cCli.isConsignacionRow) rowClass = 'bg-orange-50 hover:bg-orange-100 text-orange-900';
 
                         html += `<tr class="${rowClass} transition-colors">
-                            <td class="p-4 border-b border-gray-100 font-bold text-gray-800">${cli}</td>
+                            <td class="p-4 border-b border-gray-100 font-bold text-gray-800">${escHTML(cli)}</td>
                             <td class="p-4 border-b border-gray-100 text-right font-black text-blue-700">$${cCli.totalValue.toFixed(2)}</td>
                         </tr>`;
                     });
@@ -1256,11 +1258,11 @@
                                     <th class="p-1.5 sm:p-3 border-b border-gray-300 sticky left-0 z-40 bg-gray-200 min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate text-left uppercase tracking-wider text-gray-700 shadow-[1px_0_0_0_#d1d5db]">Cliente</th>`;
 
                     sheet.prods.forEach(p => {
-                        html += `<th class="p-1.5 sm:p-3 border-b border-gray-300 whitespace-nowrap uppercase tracking-wider text-gray-700 align-bottom" title="${p.marca||''} - ${p.segmento||''}">
+                        html += `<th class="p-1.5 sm:p-3 border-b border-gray-300 whitespace-nowrap uppercase tracking-wider text-gray-700 align-bottom" title="${escHTML(p.marca||'')} - ${escHTML(p.segmento||'')}">
                             <div class="flex flex-col items-center justify-end h-full">
-                                <span class="text-[8px] sm:text-[10px] text-gray-400 font-semibold leading-none mb-0.5">${p.segmento || 'S/S'}</span>
-                                <span class="text-[9px] sm:text-[11px] text-gray-500 font-bold leading-none mb-1">${p.marca || 'S/M'}</span>
-                                <span>${p.presentacion}</span>
+                                <span class="text-[8px] sm:text-[10px] text-gray-400 font-semibold leading-none mb-0.5">${escHTML(p.segmento || 'S/S')}</span>
+                                <span class="text-[9px] sm:text-[11px] text-gray-500 font-bold leading-none mb-1">${escHTML(p.marca || 'S/M')}</span>
+                                <span>${escHTML(p.presentacion)}</span>
                             </div>
                         </th>`;
                     });
@@ -1279,13 +1281,13 @@
                         if (cCliInRubro.isConsignacionRow) rowClass = 'bg-orange-50 hover:bg-orange-100 text-orange-900';
 
                         html += `<tr class="${rowClass} transition-colors">
-                            <td class="p-1.5 sm:p-3 border-b border-gray-200 font-bold bg-white sticky left-0 z-20 min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate shadow-[1px_0_0_0_#e5e7eb]" title="${cli}">${cli}</td>`;
+                            <td class="p-1.5 sm:p-3 border-b border-gray-200 font-bold bg-white sticky left-0 z-20 min-w-[120px] max-w-[120px] sm:min-w-[150px] sm:max-w-none w-[120px] sm:w-auto truncate shadow-[1px_0_0_0_#e5e7eb]" title="${escHTML(cli)}">${escHTML(cli)}</td>`;
 
                         sheet.prods.forEach(p => {
                             const qU = cCliInRubro.products[p.id] || 0;
                             const qtyDisplay = window.dataModule.getDisplayQty(qU, p);
                             let suffix = cCliInRubro.isObsequioRow && qU > 0 ? ` <span class="text-[9px] text-blue-600 font-black ml-0.5">(R)</span>` : '';
-                            let dQ = qU > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) + suffix : '';
+                            let dQ = qU > 0 ? (typeof qtyDisplay.value === 'number' ? `${escHTML(qtyDisplay.value)} ${escHTML(qtyDisplay.unit)}` : escHTML(qtyDisplay.value)) + suffix : '';
                             let cellClass = qU > 0 ? 'font-bold text-gray-900' : 'text-gray-400';
                             html += `<td class="p-1.5 sm:p-3 border-b border-gray-200 text-center whitespace-nowrap ${cellClass}">${dQ}</td>`;
                         });
@@ -1304,7 +1306,7 @@
                         const tQ = rubroData.productTotals[p.id]?.totalSold || 0;
                         const qtyDisplay = window.dataModule.getDisplayQty(tQ, p);
                         let dT = tQ > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) : '';
-                        html += `<td class="p-1.5 sm:p-3 border-t border-gray-300 text-center whitespace-nowrap text-blue-800">${dT}</td>`;
+                        html += `<td class="p-1.5 sm:p-3 border-t border-gray-300 text-center whitespace-nowrap text-blue-800">${escHTML(dT)}</td>`;
                     });
 
                     html += `<td class="p-1.5 sm:p-3 border-t border-gray-300 text-right sticky right-0 z-40 bg-gray-200 shadow-[-1px_0_0_0_#d1d5db]">$${rubroData.totalValue.toFixed(2)}</td>
@@ -1339,7 +1341,7 @@
 
         } catch (error) { 
             console.error("Error generando detalle:", error); 
-            _showModal('Error', `No se pudo generar la vista previa: ${error.message}`); 
+            _showModal('Error', `No se pudo generar la vista previa: ${escHTML(error.message)}`); 
         }
     }
 
@@ -1437,7 +1439,7 @@
                 _showModal('Éxito', 'Cierre completado. La jornada se ha limpiado correctamente.', showVentasTotalesView);
                 return true;
 
-          } catch(e) { _showModal('Error', `Error al cerrar: ${e.message}`); return false; }
+          } catch(e) { _showModal('Error', `Error al cerrar: ${escHTML(e.message)}`); return false; }
       }, 'Sí, Ejecutar Cierre', null, true);
   }
 
@@ -1504,7 +1506,7 @@
            return;
        }
 
-      _showModal('Confirmar Eliminación', `¿Eliminar venta de ${venta.clienteNombre}? <strong class="text-red-600">Esta acción revertirá el stock y el saldo de vacíos asociados a esta venta.</strong> ¿Continuar?`, async () => {
+      _showModal('Confirmar Eliminación', `¿Eliminar venta de ${escHTML(venta.clienteNombre)}? <strong class="text-red-600">Esta acción revertirá el stock y el saldo de vacíos asociados a esta venta.</strong> ¿Continuar?`, async () => {
           _showModal('Progreso', 'Eliminando venta y ajustando datos...');
           try {
                 const ventaRef = _doc(_db, `artifacts/${_appId}/users/${_userId}/ventas`, ventaId);
@@ -1605,7 +1607,7 @@
 
               _showModal('Éxito', 'Venta eliminada. Inventario y saldos de vacíos ajustados.');
 
-          } catch (error) { console.error("Error eliminando:", error); _showModal('Error', `No se pudo eliminar: ${error.message}`); }
+          } catch (error) { console.error("Error eliminando:", error); _showModal('Error', `No se pudo eliminar: ${escHTML(error.message)}`); }
 
       }, 'Sí, Eliminar y Revertir', null, true);
   }
@@ -1658,7 +1660,7 @@
 
       } catch (error) { 
           console.error("Error edit init:", error); 
-          _showModal('Error', `Error al inicializar edición: ${error.message}`); 
+          _showModal('Error', `Error al inicializar edición: ${escHTML(error.message)}`); 
           showVentasActualesView(); 
       }
   }
@@ -1678,7 +1680,7 @@
           const sum = d ? Object.values(d).reduce((a, b) => a + (b || 0), 0) : 0;
           return totU > 0 && (!d || sum !== totU);
       });
-      if (_faltanModE.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanModE.map(p => p.presentacion).join('<br>• ')}`); return; }
+      if (_faltanModE.length) { _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanModE.map(p => escHTML(p.presentacion)).join('<br>• ')}`); return; }
 
       // LEER EL SELECTOR EN LA VISTA DE EDICIÓN
       const editTipoOperacionSelect = document.getElementById('editTipoOperacion');
@@ -1803,7 +1805,7 @@
               _originalVentaForEdit=null; 
               _showModal('Éxito','Venta actualizada.', showVentasActualesView);
 
-          } catch (error) { console.error("Error edit:", error); _showModal('Error', `Error: ${error.message}`); }
+          } catch (error) { console.error("Error edit:", error); _showModal('Error', `Error: ${escHTML(error.message)}`); }
       }, 'Sí, Guardar', null, true);
   }
 

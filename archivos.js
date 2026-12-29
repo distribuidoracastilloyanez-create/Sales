@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // --- Módulo de Gestión de Archivos y ADC ---
 // v2: Soporte completo para Web Share Target (compartir desde Android)
 //
@@ -160,9 +162,9 @@
                 const url = URL.createObjectURL(f);
                 return `
                     <div class="relative rounded overflow-hidden border border-gray-200 bg-gray-100 aspect-square">
-                        <img src="${url}" class="w-full h-full object-cover" alt="${f.name}">
+                        <img src="${escURL(url)}" class="w-full h-full object-cover" alt="${escHTML(f.name)}">
                         <div class="absolute bottom-0 left-0 right-0 bg-black/50 px-1 py-0.5">
-                            <p class="text-white text-[9px] truncate">${f.name}</p>
+                            <p class="text-white text-[9px] truncate">${escHTML(f.name)}</p>
                         </div>
                     </div>`;
             }
@@ -171,8 +173,8 @@
             return `
                 <div class="flex flex-col items-center justify-center rounded border border-gray-200 bg-gray-50 p-3 gap-1 aspect-square">
                     <span class="text-3xl">${icon}</span>
-                    <p class="text-[9px] text-gray-600 text-center truncate w-full">${f.name}</p>
-                    <span class="text-[8px] font-bold text-gray-400">${ext}</span>
+                    <p class="text-[9px] text-gray-600 text-center truncate w-full">${escHTML(f.name)}</p>
+                    <span class="text-[8px] font-bold text-gray-400">${escHTML(ext)}</span>
                 </div>`;
         }).join('');
 
@@ -433,7 +435,7 @@
                 const isImg = f.type.startsWith('image/');
                 const icon  = isImg ? '' : '';
                 return `<span class="inline-flex items-center gap-1 bg-teal-100 text-teal-800 text-[10px] font-bold px-2 py-1 rounded border border-teal-200">
-                            ${icon} <span class="max-w-[100px] truncate">${f.name}</span>
+                            ${icon} <span class="max-w-[100px] truncate">${escHTML(f.name)}</span>
                         </span>`;
             }).join('');
 
@@ -467,8 +469,8 @@
         clientes.forEach(c => {
             const div = document.createElement('div');
             div.className = 'p-3 border-b hover:bg-teal-50 cursor-pointer text-sm text-gray-800 transition flex items-center';
-            div.innerHTML = `<span class="font-bold truncate">${c.nombreComercial}</span>
-                             <span class="text-xs text-gray-500 ml-2">(${c.rif || 'Sin RIF'})</span>`;
+            div.innerHTML = `<span class="font-bold truncate">${escHTML(c.nombreComercial)}</span>
+                             <span class="text-xs text-gray-500 ml-2">(${escHTML(c.rif || 'Sin RIF')})</span>`;
             div.onclick = () => seleccionarCliente(c);
             dropdown.appendChild(div);
         });
@@ -654,7 +656,7 @@
 
         } catch (error) {
             console.error('Error subiendo archivo(s):', error);
-            _showModal('Error', `Falló la subida: ${error.message}`);
+            _showModal('Error', `Falló la subida: ${escHTML(error.message)}`);
         }
     }
 
@@ -701,18 +703,18 @@
                     if (arc.adcInfo) {
                         metaHTML = `
                             <div class="text-xs text-blue-800 bg-blue-50 p-2 mt-2 rounded border border-blue-100">
-                                <p><b>Cód:</b> <span class="font-black">${arc.adcInfo.codigo}</span></p>
-                                <p><b>División:</b> ${arc.adcInfo.division}</p>
-                                <p><b>Modelo:</b> ${arc.adcInfo.modelo}</p>
-                                <p><b>Puertas:</b> ${arc.adcInfo.puertas}</p>
+                                <p><b>Cód:</b> <span class="font-black">${escHTML(arc.adcInfo.codigo)}</span></p>
+                                <p><b>División:</b> ${escHTML(arc.adcInfo.division)}</p>
+                                <p><b>Modelo:</b> ${escHTML(arc.adcInfo.modelo)}</p>
+                                <p><b>Puertas:</b> ${escHTML(arc.adcInfo.puertas)}</p>
                             </div>`;
                     }
 
                     let imagesHTML = `<div class="grid ${gridColsClass} gap-2 mb-2">`;
                     arrayFotos.forEach(foto => {
                         imagesHTML += `
-                            <a href="${foto.url}" target="_blank" class="block h-28 w-full overflow-hidden rounded bg-gray-100 border relative group">
-                                <img src="${foto.url}" alt="${foto.fileName}" class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300">
+                            <a href="${escURL(foto.url)}" target="_blank" class="block h-28 w-full overflow-hidden rounded bg-gray-100 border relative group">
+                                <img src="${escURL(foto.url)}" alt="${escHTML(foto.fileName)}" class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300">
                                 <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                                     <span class="text-white text-[10px] font-bold border border-white px-2 py-0.5 rounded">Ver</span>
                                 </div>
@@ -727,7 +729,7 @@
                                 <p class="text-[11px] text-gray-500 font-mono">${fechaFormat}</p>
                                 ${metaHTML}
                             </div>
-                            ${puedeBorrar ? `<button onclick="window.archivosModule.eliminarArchivo('${arc.id}')"
+                            ${puedeBorrar ? `<button onclick="window.archivosModule.eliminarArchivo('${escJS(arc.id)}')"
                                 class="mt-3 w-full py-1.5 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 hover:border-transparent rounded text-xs font-bold transition uppercase tracking-wide">
                                 Eliminar Registro Completo
                             </button>` : ''}
@@ -739,10 +741,10 @@
                     const ext      = (arc.fileName || '').split('.').pop().toLowerCase();
                     const esImagen = EXT_IMAGEN.includes(ext);
                     const previa   = esImagen
-                        ? `<a href="${arc.url}" target="_blank" class="block w-14 h-14 shrink-0 rounded border border-gray-200 overflow-hidden bg-gray-100">
-                               <img src="${arc.url}" alt="${arc.fileName}" loading="lazy" class="w-full h-full object-cover">
+                        ? `<a href="${escURL(arc.url)}" target="_blank" class="block w-14 h-14 shrink-0 rounded border border-gray-200 overflow-hidden bg-gray-100">
+                               <img src="${escURL(arc.url)}" alt="${escHTML(arc.fileName)}" loading="lazy" class="w-full h-full object-cover">
                            </a>`
-                        : `<div class="w-14 h-14 shrink-0 rounded border border-gray-200 bg-gray-50 flex items-center justify-center text-[10px] font-black text-gray-500 tracking-wide">${(ext || 'DOC').toUpperCase().slice(0, 4)}</div>`;
+                        : `<div class="w-14 h-14 shrink-0 rounded border border-gray-200 bg-gray-50 flex items-center justify-center text-[10px] font-black text-gray-500 tracking-wide">${escHTML((ext || 'DOC').toUpperCase().slice(0, 4))}</div>`;
 
                     html += `
                         <div class="bg-white p-3 rounded-lg shadow border border-gray-200 flex items-center justify-between gap-3 hover:bg-teal-50 transition">
@@ -750,10 +752,10 @@
                                 ${previa}
                                 <div class="overflow-hidden">
                                     <p class="text-[11px] text-gray-500 font-mono">${fechaFormat}</p>
-                                    <a href="${arc.url}" target="_blank" class="text-sm font-bold text-teal-700 hover:underline truncate block" title="${arc.fileName}">${arc.fileName}</a>
+                                    <a href="${escURL(arc.url)}" target="_blank" class="text-sm font-bold text-teal-700 hover:underline truncate block" title="${escHTML(arc.fileName)}">${escHTML(arc.fileName)}</a>
                                 </div>
                             </div>
-                            ${puedeBorrar ? `<button onclick="window.archivosModule.eliminarArchivo('${arc.id}')"
+                            ${puedeBorrar ? `<button onclick="window.archivosModule.eliminarArchivo('${escJS(arc.id)}')"
                                 class="shrink-0 px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white border border-red-200 hover:border-transparent rounded text-xs font-bold transition uppercase tracking-wide">
                                 Eliminar
                             </button>` : ''}
@@ -802,7 +804,7 @@
                     cargarArchivosDeCategoria();
                 } catch (error) {
                     console.error('Error eliminando:', error);
-                    _showModal('Error', `No se pudo eliminar: ${error.message}`);
+                    _showModal('Error', `No se pudo eliminar: ${escHTML(error.message)}`);
                 }
             }, 'Sí, Eliminar'
         );

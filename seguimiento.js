@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════
 // MÓDULO SEGUIMIENTO DE PRODUCTO (solo admin)
 // Reconstruye, día por día y hacia atrás, todo lo que le pasó a uno
@@ -113,7 +115,7 @@
                 <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Vendedores</p>
                 <div class="flex flex-wrap gap-1.5">
                     ${_sgVendedores.map(v => `
-                        <button data-uid="${v.uid}" class="sg-v px-2.5 py-1.5 text-xs rounded-md border transition ${_selVend.has(v.uid) ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">${_nombreVend(v)}</button>`).join('')}
+                        <button data-uid="${escHTML(v.uid)}" class="sg-v px-2.5 py-1.5 text-xs rounded-md border transition ${_selVend.has(v.uid) ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">${escHTML(_nombreVend(v))}</button>`).join('')}
                 </div>
                 ${_sgVendedores.length > 1 ? `<button id="sgTodosV" class="mt-1.5 text-[10px] text-slate-500 hover:text-slate-800 underline">Seleccionar todos</button>` : ''}
             </div>
@@ -121,7 +123,7 @@
             <div>
                 <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Productos</p>
                 <div class="grid grid-cols-3 gap-1.5 mb-1.5">
-                    <select id="sgFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro</option>${_uniq(_sgProductos.map(p => p.rubro)).map(v => `<option>${v}</option>`).join('')}</select>
+                    <select id="sgFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro</option>${_uniq(_sgProductos.map(p => p.rubro)).map(v => `<option>${escHTML(v)}</option>`).join('')}</select>
                     <select id="sgFSegmento" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Segmento</option></select>
                     <select id="sgFMarca" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Marca</option></select>
                 </div>
@@ -155,14 +157,14 @@
             const q  = (document.getElementById('sgBuscarProd').value || '').toLowerCase().trim();
             const segs   = _uniq(_sgProductos.filter(p => !rv || p.rubro === rv).map(p => p.segmento));
             const marcas = _uniq(_sgProductos.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv)).map(p => p.marca));
-            document.getElementById('sgFSegmento').innerHTML = '<option value="">Segmento</option>' + segs.map(v => `<option ${v === sv ? 'selected' : ''}>${v}</option>`).join('');
-            document.getElementById('sgFMarca').innerHTML = '<option value="">Marca</option>' + marcas.map(v => `<option ${v === mv ? 'selected' : ''}>${v}</option>`).join('');
+            document.getElementById('sgFSegmento').innerHTML = '<option value="">Segmento</option>' + segs.map(v => `<option ${v === sv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
+            document.getElementById('sgFMarca').innerHTML = '<option value="">Marca</option>' + marcas.map(v => `<option ${v === mv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
             const res = _sgProductos.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv) && (!mv || p.marca === mv) &&
                 (!q || [p.presentacion, p.marca, p.segmento].filter(Boolean).join(' ').toLowerCase().includes(q)));
             const lista = document.getElementById('sgProdLista');
             lista.innerHTML = res.slice(0, 200).map(p => {
                 const sel = _selProd.has(p.id);
-                return `<button type="button" data-id="${p.id}" class="sg-p w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">${p.presentacion || ''}${p.marca ? ' · ' + p.marca : ''}</button>`;
+                return `<button type="button" data-id="${escHTML(p.id)}" class="sg-p w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 ${sel ? 'bg-[#16305C] text-white hover:bg-[#16305C]' : ''}">${escHTML(p.presentacion || '')}${p.marca ? escHTML(' · ' + p.marca) : ''}</button>`;
             }).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados.</p>';
             lista.querySelectorAll('.sg-p').forEach(b => b.addEventListener('click', () => {
                 const id = b.dataset.id;
@@ -410,12 +412,12 @@
                 ${prods.map(p => {
                     const t = tot[p.id] || { ventas: 0, recargas: 0, correcciones: 0 };
                     return `<div class="px-3 py-2">
-                        <div class="text-xs font-semibold text-slate-800">${[p.presentacion, p.marca].filter(Boolean).join(' · ')}</div>
+                        <div class="text-xs font-semibold text-slate-800">${escHTML([p.presentacion, p.marca].filter(Boolean).join(' · '))}</div>
                         <div class="text-[11px] text-slate-600 mt-0.5 flex flex-wrap gap-x-3">
-                            <span>Recargado: <b class="text-emerald-700">+${t.recargas}</b></span>
-                            <span>Vendido: <b class="text-red-600">-${t.ventas}</b></span>
-                            ${t.correcciones ? `<span>Correcciones: <b class="text-amber-600">${t.correcciones > 0 ? '+' : ''}${t.correcciones}</b></span>` : ''}
-                            <span>Stock hoy: <b class="text-slate-800">${stockTotal(p.id)}</b></span>
+                            <span>Recargado: <b class="text-emerald-700">+${escHTML(t.recargas)}</b></span>
+                            <span>Vendido: <b class="text-red-600">-${escHTML(t.ventas)}</b></span>
+                            ${t.correcciones ? `<span>Correcciones: <b class="text-amber-600">${t.correcciones > 0 ? '+' : ''}${escHTML(t.correcciones)}</b></span>` : ''}
+                            <span>Stock hoy: <b class="text-slate-800">${escHTML(stockTotal(p.id))}</b></span>
                         </div>
                     </div>`;
                 }).join('')}
@@ -427,7 +429,7 @@
         const avisoFallos = (fallos && fallos.length)
             ? `<div class="mb-3 p-3 rounded-lg border border-amber-300 bg-amber-50 text-[12px] text-amber-900 leading-snug">
                    <strong>Informe incompleto.</strong> No se pudieron leer ${fallos.length} fuente(s) de datos:
-                   ${fallos.join(', ')}. Faltan movimientos. Revise la conexión y vuelva a generarlo.
+                   ${escHTML(fallos.join(', '))}. Faltan movimientos. Revise la conexión y vuelva a generarlo.
                </div>`
             : '';
 
@@ -448,7 +450,7 @@
             return `
             <div class="border border-slate-200 rounded-lg overflow-hidden mb-2">
                 <div class="bg-[#16305C] px-3 py-1.5">
-                    <span class="text-xs font-semibold text-white capitalize">${_etiquetaDia(dia)}</span>
+                    <span class="text-xs font-semibold text-white capitalize">${escHTML(_etiquetaDia(dia))}</span>
                 </div>
                 <div class="divide-y divide-slate-100">
                 ${pids.map(pid => {
@@ -458,43 +460,43 @@
                     const sumC = m.correcciones.reduce((s, x) => s + x.unidades, 0);
                     return `<div class="px-3 py-2">
                         <div class="flex items-center justify-between gap-2 mb-1">
-                            <span class="text-xs font-semibold text-slate-800 truncate">${nombreProd(pid)}</span>
+                            <span class="text-xs font-semibold text-slate-800 truncate">${escHTML(nombreProd(pid))}</span>
                             <span class="text-[11px] shrink-0">
-                                ${sumR ? `<b class="text-emerald-700">+${sumR}</b>` : ''}
-                                ${sumV ? ` <b class="text-red-600">-${sumV}</b>` : ''}
-                                ${sumC ? ` <b class="text-amber-600">${sumC > 0 ? '+' : ''}${sumC}</b>` : ''}
+                                ${sumR ? `<b class="text-emerald-700">+${escHTML(sumR)}</b>` : ''}
+                                ${sumV ? ` <b class="text-red-600">-${escHTML(sumV)}</b>` : ''}
+                                ${sumC ? ` <b class="text-amber-600">${sumC > 0 ? '+' : ''}${escHTML(sumC)}</b>` : ''}
                             </span>
                         </div>
 
                         ${m.recargas.length ? `<div class="mb-1">
                             <div class="text-[10px] font-semibold text-emerald-700 uppercase tracking-wide">Recargas</div>
                             ${m.recargas.map(r => `<div class="text-[11px] text-slate-600 flex justify-between gap-2">
-                                <span class="truncate">${variosVend ? r.vendedor : 'Recarga'} ${r.hora ? '· ' + r.hora : ''}</span>
-                                <span class="shrink-0">+${r.unidades} <span class="text-slate-400">(${r.antes}&rarr;${r.despues})</span></span>
+                                <span class="truncate">${variosVend ? escHTML(r.vendedor) : 'Recarga'} ${r.hora ? escHTML('· ' + r.hora) : ''}</span>
+                                <span class="shrink-0">+${escHTML(r.unidades)} <span class="text-slate-400">(${escHTML(r.antes)}&rarr;${escHTML(r.despues)})</span></span>
                             </div>`).join('')}
                         </div>` : ''}
 
                         ${m.ventas.length ? `<div class="mb-1">
                             <div class="text-[10px] font-semibold text-red-600 uppercase tracking-wide">Ventas (${m.ventas.length})</div>
                             ${m.ventas.map(v => `<div class="text-[11px] text-slate-600 flex justify-between gap-2">
-                                <span class="truncate">${v.cliente}${variosVend ? ' · ' + v.vendedor : ''} ${v.hora ? '· ' + v.hora : ''}</span>
-                                <span class="shrink-0">-${v.unidades}</span>
+                                <span class="truncate">${escHTML(v.cliente)}${variosVend ? escHTML(' · ' + v.vendedor) : ''} ${v.hora ? escHTML('· ' + v.hora) : ''}</span>
+                                <span class="shrink-0">-${escHTML(v.unidades)}</span>
                             </div>`).join('')}
                         </div>` : ''}
 
                         ${m.correcciones.length ? `<div class="mb-1">
                             <div class="text-[10px] font-semibold text-amber-600 uppercase tracking-wide">Correcciones</div>
                             ${m.correcciones.map(c => `<div class="text-[11px] text-slate-600 flex justify-between gap-2">
-                                <span class="truncate">${c.motivo}${variosVend ? ' · ' + c.vendedor : ''}</span>
-                                <span class="shrink-0">${c.unidades > 0 ? '+' : ''}${c.unidades}</span>
+                                <span class="truncate">${escHTML(c.motivo)}${variosVend ? escHTML(' · ' + c.vendedor) : ''}</span>
+                                <span class="shrink-0">${c.unidades > 0 ? '+' : ''}${escHTML(c.unidades)}</span>
                             </div>`).join('')}
                         </div>` : ''}
 
                         ${m.pedidos.length ? `<div>
                             <div class="text-[10px] font-semibold text-indigo-600 uppercase tracking-wide">Pedidos preventa</div>
                             ${m.pedidos.map(p => `<div class="text-[11px] text-slate-600 flex justify-between gap-2">
-                                <span class="truncate">${p.cliente} <span class="text-slate-400">(${p.estado})</span></span>
-                                <span class="shrink-0">${p.unidades}</span>
+                                <span class="truncate">${escHTML(p.cliente)} <span class="text-slate-400">(${escHTML(p.estado)})</span></span>
+                                <span class="shrink-0">${escHTML(p.unidades)}</span>
                             </div>`).join('')}
                         </div>` : ''}
                     </div>`;

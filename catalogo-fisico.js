@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════════════
 // CATÁLOGO FÍSICO / PRESENTACIÓN
 //
@@ -130,7 +132,7 @@
         document.getElementById('cfAjustes')?.addEventListener('click', abrirAjustes);
 
         if (esAdmin()) {
-            document.getElementById('cfFRubro').innerHTML = '<option value="">Rubro</option>' + uniq(_productos.map(p => p.rubro)).map(v => `<option>${v}</option>`).join('');
+            document.getElementById('cfFRubro').innerHTML = '<option value="">Rubro</option>' + uniq(_productos.map(p => p.rubro)).map(v => `<option>${escHTML(v)}</option>`).join('');
             ['cfFRubro', 'cfFMarca', 'cfFEstado'].forEach(id => document.getElementById(id).addEventListener('change', e => {
                 _filtro[id === 'cfFRubro' ? 'rubro' : id === 'cfFMarca' ? 'marca' : 'estado'] = e.target.value;
                 renderLista();
@@ -164,7 +166,7 @@
         const q = (_filtro.texto || '').toLowerCase().trim();
 
         document.getElementById('cfFMarca').innerHTML = '<option value="">Marca</option>' +
-            uniq(_productos.filter(p => !rv || p.rubro === rv).map(p => p.marca)).map(v => `<option ${v === mv ? 'selected' : ''}>${v}</option>`).join('');
+            uniq(_productos.filter(p => !rv || p.rubro === rv).map(p => p.marca)).map(v => `<option ${v === mv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
 
         let lista = _productos.filter(p => (!rv || p.rubro === rv) && (!mv || p.marca === mv) &&
             (!q || [p.presentacion, p.marca, p.segmento].filter(Boolean).join(' ').toLowerCase().includes(q)));
@@ -182,22 +184,22 @@
                 const mk = _marcas[idMarca(p.marca)] || {};
                 html += `<div class="flex items-center gap-2 px-2.5 py-1.5 bg-slate-50 sticky top-0">
                     <div class="w-7 h-7 rounded-full border overflow-hidden bg-white flex items-center justify-center shrink-0" style="border-color:#16305C">
-                        ${mk.logoUrl ? `<img src="${mk.logoUrl}" class="w-full h-full object-contain">` : '<span class="text-[6px] font-bold" style="color:#16305C">LOGO</span>'}
+                        ${mk.logoUrl ? `<img src="${escURL(mk.logoUrl)}" class="w-full h-full object-contain">` : '<span class="text-[6px] font-bold" style="color:#16305C">LOGO</span>'}
                     </div>
-                    <span class="text-[11px] font-black flex-1 truncate" style="color:#16305C">${p.marca || 'SIN MARCA'}</span>
-                    <button data-marca="${(p.marca || '').replace(/"/g, '&quot;')}" class="cf-logo text-[10px] font-bold underline" style="color:#2E75B6">Logo</button>
+                    <span class="text-[11px] font-black flex-1 truncate" style="color:#16305C">${escHTML(p.marca || 'SIN MARCA')}</span>
+                    <button data-marca="${escHTML((p.marca || '').replace(/"/g, '&quot;'))}" class="cf-logo text-[10px] font-bold underline" style="color:#2E75B6">Logo</button>
                 </div>`;
             }
             const img = imagenDe(p), vis = visible(p);
             html += `<div class="flex items-center gap-2 px-2.5 py-1.5 ${vis ? '' : 'opacity-40'}">
-                <button data-id="${p.id}" class="cf-foto w-12 h-12 rounded border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
-                    ${img ? `<img src="${img}" class="w-full h-full object-contain">` : '<span class="text-[8px] text-slate-400">+ foto</span>'}
+                <button data-id="${escHTML(p.id)}" class="cf-foto w-12 h-12 rounded border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                    ${img ? `<img src="${escURL(img)}" class="w-full h-full object-contain">` : '<span class="text-[8px] text-slate-400">+ foto</span>'}
                 </button>
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs font-semibold text-slate-800 truncate">${p.presentacion || ''}</div>
-                    <div class="text-[10px] text-slate-400 truncate">${p.unidadesPorCaja ? p.unidadesPorCaja + ' und/caja' : ''}</div>
+                    <div class="text-xs font-semibold text-slate-800 truncate">${escHTML(p.presentacion || '')}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${p.unidadesPorCaja ? escHTML(p.unidadesPorCaja + ' und/caja') : ''}</div>
                 </div>
-                <button data-id="${p.id}" class="cf-vis text-[10px] font-bold px-2 py-1 rounded shrink-0 ${vis ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${vis ? 'Visible' : 'Oculto'}</button>
+                <button data-id="${escHTML(p.id)}" class="cf-vis text-[10px] font-bold px-2 py-1 rounded shrink-0 ${vis ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${vis ? 'Visible' : 'Oculto'}</button>
             </div>`;
         });
         cont.innerHTML = html;
@@ -294,15 +296,15 @@
                 <div class="p-4 overflow-y-auto flex-1 space-y-3">
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Título</label>
-                        <input type="text" id="ajTitulo" value="${(_cfg.titulo || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
+                        <input type="text" id="ajTitulo" value="${escHTML((_cfg.titulo || '').replace(/"/g, '&quot;'))}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
                     </div>
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Empresa (cabecera)</label>
-                        <input type="text" id="ajEmpresa" value="${(_cfg.empresa || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
+                        <input type="text" id="ajEmpresa" value="${escHTML((_cfg.empresa || '').replace(/"/g, '&quot;'))}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
                     </div>
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Pie de página</label>
-                        <input type="text" id="ajPie" value="${(_cfg.pie || '').replace(/"/g, '&quot;')}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
+                        <input type="text" id="ajPie" value="${escHTML((_cfg.pie || '').replace(/"/g, '&quot;'))}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none mt-1">
                     </div>
                     <div class="border-t border-slate-200 pt-3">
                         <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Texto introductorio por categoría</p>
@@ -310,9 +312,9 @@
                         ${rubros.map(r => {
                             const c = _cfg.categorias[r] || {};
                             return `<div class="mb-2">
-                                <div class="text-[11px] font-bold" style="color:#16305C">${r}</div>
-                                <input type="text" data-r="${r}" data-k="subtitulo" value="${(c.subtitulo || '').replace(/"/g, '&quot;')}" placeholder="Subtítulo (ej: HARINAS · ACEITES)" class="aj-cat w-full px-2 py-1.5 border border-slate-300 rounded text-[11px] outline-none mt-1">
-                                <textarea data-r="${r}" data-k="intro" rows="2" placeholder="Texto introductorio..." class="aj-cat w-full px-2 py-1.5 border border-slate-300 rounded text-[11px] outline-none mt-1">${c.intro || ''}</textarea>
+                                <div class="text-[11px] font-bold" style="color:#16305C">${escHTML(r)}</div>
+                                <input type="text" data-r="${escHTML(r)}" data-k="subtitulo" value="${escHTML((c.subtitulo || '').replace(/"/g, '&quot;'))}" placeholder="Subtítulo (ej: HARINAS · ACEITES)" class="aj-cat w-full px-2 py-1.5 border border-slate-300 rounded text-[11px] outline-none mt-1">
+                                <textarea data-r="${escHTML(r)}" data-k="intro" rows="2" placeholder="Texto introductorio..." class="aj-cat w-full px-2 py-1.5 border border-slate-300 rounded text-[11px] outline-none mt-1">${escHTML(c.intro || '')}</textarea>
                             </div>`;
                         }).join('')}
                     </div>
@@ -357,8 +359,8 @@
         ov.innerHTML = `
             <div class="px-4 py-3 flex items-center justify-between shrink-0" style="background:#16305C">
                 <div class="min-w-0">
-                    <div class="text-white font-semibold text-sm truncate">${_cfg.titulo || 'Catálogo'}</div>
-                    <div class="text-[10px] truncate" style="color:#BBD2EE">${_cfg.empresa || ''}</div>
+                    <div class="text-white font-semibold text-sm truncate">${escHTML(_cfg.titulo || 'Catálogo')}</div>
+                    <div class="text-[10px] truncate" style="color:#BBD2EE">${escHTML(_cfg.empresa || '')}</div>
                 </div>
                 <button id="digCerrar" class="px-3 py-1.5 bg-white/10 text-white text-xs rounded-md font-medium shrink-0">Cerrar</button>
             </div>
@@ -378,7 +380,7 @@
         const cont = document.getElementById('digCats');
         if (!cont) return;
         const cats = uniq(incl.map(p => p.rubro));
-        const chip = (txt, val) => `<button data-c="${val}" class="dig-cat shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${_digCat === val ? 'text-white' : 'bg-white text-slate-600 border-slate-300'}" ${_digCat === val ? 'style="background:#16305C;border-color:#16305C"' : ''}>${txt}</button>`;
+        const chip = (txt, val) => `<button data-c="${escHTML(val)}" class="dig-cat shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${_digCat === val ? 'text-white' : 'bg-white text-slate-600 border-slate-300'}" ${_digCat === val ? 'style="background:#16305C;border-color:#16305C"' : ''}>${escHTML(txt)}</button>`;
         cont.innerHTML = chip('Todas', '') + cats.map(c => chip(c, c)).join('');
         cont.querySelectorAll('.dig-cat').forEach(b => b.addEventListener('click', () => {
             _digCat = b.dataset.c || null;
@@ -402,22 +404,22 @@
             const mk = _marcas[idMarca(m)] || {};
             const prods = porMarca[m].map(p => {
                 const u = imagenDe(p);
-                return `<button data-id="${p.id}" class="dig-prod border border-slate-200 rounded-lg overflow-hidden bg-white text-left">
+                return `<button data-id="${escHTML(p.id)}" class="dig-prod border border-slate-200 rounded-lg overflow-hidden bg-white text-left">
                     <div class="h-24 bg-slate-50 flex items-center justify-center overflow-hidden">
-                        ${u ? `<img src="${u}" class="w-full h-full object-contain">` : '<span class="text-[9px] text-slate-300">sin foto</span>'}
+                        ${u ? `<img src="${escURL(u)}" class="w-full h-full object-contain">` : '<span class="text-[9px] text-slate-300">sin foto</span>'}
                     </div>
                     <div class="p-1.5">
-                        <div class="text-[10px] font-semibold text-slate-800 leading-tight" style="min-height:1.9em">${p.presentacion || ''}</div>
-                        ${p.unidadesPorCaja ? `<div class="text-[9px] font-black mt-0.5" style="color:#16305C">${p.unidadesPorCaja} und/caja</div>` : ''}
+                        <div class="text-[10px] font-semibold text-slate-800 leading-tight" style="min-height:1.9em">${escHTML(p.presentacion || '')}</div>
+                        ${p.unidadesPorCaja ? `<div class="text-[9px] font-black mt-0.5" style="color:#16305C">${escHTML(p.unidadesPorCaja)} und/caja</div>` : ''}
                     </div>
                 </button>`;
             }).join('');
             return `<div class="mt-3">
                 <div class="flex items-center gap-2 mb-1.5">
                     <div class="w-7 h-7 rounded-full border-2 overflow-hidden bg-white flex items-center justify-center shrink-0" style="border-color:#16305C">
-                        ${mk.logoUrl ? `<img src="${mk.logoUrl}" class="w-full h-full object-contain">` : `<span class="text-[6px] font-bold" style="color:#16305C">LOGO</span>`}
+                        ${mk.logoUrl ? `<img src="${escURL(mk.logoUrl)}" class="w-full h-full object-contain">` : `<span class="text-[6px] font-bold" style="color:#16305C">LOGO</span>`}
                     </div>
-                    <span class="text-xs font-black" style="color:#16305C">${m}</span>
+                    <span class="text-xs font-black" style="color:#16305C">${escHTML(m)}</span>
                     <div class="flex-1 h-px bg-slate-200"></div>
                 </div>
                 <div class="grid grid-cols-3 gap-1.5">${prods}</div>
@@ -440,13 +442,13 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-sm rounded-xl overflow-hidden shadow-2xl">
                 <div class="bg-slate-50 h-56 flex items-center justify-center overflow-hidden">
-                    ${u ? `<img src="${u}" class="w-full h-full object-contain">` : '<span class="text-xs text-slate-300">Sin foto</span>'}
+                    ${u ? `<img src="${escURL(u)}" class="w-full h-full object-contain">` : '<span class="text-xs text-slate-300">Sin foto</span>'}
                 </div>
                 <div class="p-3">
-                    <div class="text-sm font-bold text-slate-800">${p.presentacion || ''}</div>
-                    <div class="text-[11px] text-slate-500">${[p.marca, p.segmento].filter(Boolean).join(' · ')}</div>
-                    ${p.unidadesPorCaja ? `<div class="inline-block mt-2 text-[11px] font-black text-white rounded px-2 py-1" style="background:#16305C">${p.unidadesPorCaja} und/caja</div>` : ''}
-                    ${it.descripcion ? `<p class="text-[11px] text-slate-600 mt-2 leading-snug">${it.descripcion}</p>` : ''}
+                    <div class="text-sm font-bold text-slate-800">${escHTML(p.presentacion || '')}</div>
+                    <div class="text-[11px] text-slate-500">${escHTML([p.marca, p.segmento].filter(Boolean).join(' · '))}</div>
+                    ${p.unidadesPorCaja ? `<div class="inline-block mt-2 text-[11px] font-black text-white rounded px-2 py-1" style="background:#16305C">${escHTML(p.unidadesPorCaja)} und/caja</div>` : ''}
+                    ${it.descripcion ? `<p class="text-[11px] text-slate-600 mt-2 leading-snug">${escHTML(it.descripcion)}</p>` : ''}
                 </div>
                 <button id="digVerCerrar" class="w-full py-2.5 bg-slate-100 text-slate-600 font-bold text-sm">Cerrar</button>
             </div>`;
@@ -511,14 +513,14 @@
             const c = _cfg.categorias[h.cat] || {};
             const bloques = h.bloques.map(b => {
                 const mk = _marcas[idMarca(b.marca)] || {};
-                const filas = b.prods.map(p => `<tr><td>${esc(p.presentacion)}</td><td class="c">${p.unidadesPorCaja || ''}</td></tr>`).join('');
+                const filas = b.prods.map(p => `<tr><td>${esc(p.presentacion)}</td><td class="c">${escHTML(p.unidadesPorCaja || '')}</td></tr>`).join('');
                 const fotos = b.prods.map(p => {
                     const u = imagenDe(p);
-                    return `<div class="f">${u ? `<img src="${esc(u)}">` : '<span>foto</span>'}</div>`;
+                    return `<div class="f">${u ? `<img src="${escURL(esc(u))}">` : '<span>foto</span>'}</div>`;
                 }).join('');
                 return `<div class="bloque">
                     <div class="mlogo">
-                        <div class="circ">${mk.logoUrl ? `<img src="${esc(mk.logoUrl)}">` : 'LOGO'}</div>
+                        <div class="circ">${mk.logoUrl ? `<img src="${escURL(esc(mk.logoUrl))}">` : 'LOGO'}</div>
                         <div class="nom">${esc(b.marca)}</div>
                     </div>
                     <div class="tabla"><table><thead><tr><th>EMPAQUE</th><th class="c">UND/CAJA</th></tr></thead><tbody>${filas}</tbody></table></div>
@@ -530,13 +532,13 @@
                 <div class="head">
                     <div><div class="cat">${esc(h.cat)}</div>${c.subtitulo ? `<div class="sub">${esc(c.subtitulo)}</div>` : ''}</div>
                     <div class="dcy">
-                        <div class="txt"><div class="n">${esc(_cfg.empresa)}</div><div class="t">${esc(_cfg.titulo)} ${_cfg.anio || ''}</div></div>
-                        <div class="iso">${_cfg.logoUrl ? `<img src="${esc(_cfg.logoUrl)}">` : 'DCY'}</div>
+                        <div class="txt"><div class="n">${esc(_cfg.empresa)}</div><div class="t">${esc(_cfg.titulo)} ${escHTML(_cfg.anio || '')}</div></div>
+                        <div class="iso">${_cfg.logoUrl ? `<img src="${escURL(esc(_cfg.logoUrl))}">` : 'DCY'}</div>
                     </div>
                 </div>
                 ${(h.primera && c.intro) ? `<div class="intro">${esc(c.intro)}</div>` : ''}
                 ${bloques}
-                <div class="pie"><span>${esc(h.cat)} · hoja ${idxPorCat[h.cat]} de ${totalPorCat[h.cat]}</span><b>${esc(_cfg.pie)}</b></div>
+                <div class="pie"><span>${esc(h.cat)} · hoja ${escHTML(idxPorCat[h.cat])} de ${escHTML(totalPorCat[h.cat])}</span><b>${esc(_cfg.pie)}</b></div>
             </div>`;
         }).join('');
 
@@ -554,7 +556,7 @@
                     <span>${totalMarcas} marcas</span>
                 </div>
             </div>
-            <div class="ppie">${esc(_cfg.pie)}${_cfg.anio ? ' · ' + _cfg.anio : ''}</div>
+            <div class="ppie">${esc(_cfg.pie)}${_cfg.anio ? escHTML(' · ' + _cfg.anio) : ''}</div>
         </div>`;
 
         // ── ÍNDICE ──
@@ -563,8 +565,8 @@
             <div class="head">
                 <div><div class="cat">Contenido</div><div class="sub">CATEGORÍAS DEL PORTAFOLIO</div></div>
                 <div class="dcy">
-                    <div class="txt"><div class="n">${esc(_cfg.empresa)}</div><div class="t">${esc(_cfg.titulo)} ${_cfg.anio || ''}</div></div>
-                    <div class="iso">${_cfg.logoUrl ? `<img src="${esc(_cfg.logoUrl)}">` : 'DCY'}</div>
+                    <div class="txt"><div class="n">${esc(_cfg.empresa)}</div><div class="t">${esc(_cfg.titulo)} ${escHTML(_cfg.anio || '')}</div></div>
+                    <div class="iso">${_cfg.logoUrl ? `<img src="${escURL(esc(_cfg.logoUrl))}">` : 'DCY'}</div>
                 </div>
             </div>
             <div class="idx">
@@ -577,7 +579,7 @@
                         <div class="idxn">${i + 1}</div>
                         <div class="idxd">
                             <div class="idxt">${esc(c)}</div>
-                            <div class="idxs">${prods} productos · ${mks} marcas · ${hojasTxt}</div>
+                            <div class="idxs">${escHTML(prods)} productos · ${mks} marcas · ${escHTML(hojasTxt)}</div>
                             <div class="idxm">${esc(Object.keys(porCat[c]).slice(0, 14).join(' · '))}${mks > 14 ? ' …' : ''}</div>
                         </div>
                     </div>`;

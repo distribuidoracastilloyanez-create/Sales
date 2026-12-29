@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _appId, _userId, _mainContent, _floatingControls, _showMainMenu, _showModal;
     let _collection, _getDocs, _query, _where, _orderBy, _populateDropdown, _getDoc, _doc, _setDoc;
@@ -305,7 +307,7 @@
 
         } catch (error) {
             console.error("Error buscando cierres:", error);
-            container.innerHTML = `<p class="text-center text-red-500">Error al buscar: ${error.message}</p>`;
+            container.innerHTML = `<p class="text-center text-red-500">Error al buscar: ${escHTML(error.message)}</p>`;
         }
     }
 
@@ -348,12 +350,12 @@
             tableHTML += `
                 <tr class="hover:bg-gray-50">
                     <td class="py-2 px-3 border-b">${cierre.fecha.toDate().toLocaleDateString('es-ES', { timeZone: 'America/Caracas' })}</td>
-                    <td class="py-2 px-3 border-b">${vName || ''} ${vLast || ''} ${importedBadge}</td>
-                    <td class="py-2 px-3 border-b">${vCamion || 'N/A'}</td>
+                    <td class="py-2 px-3 border-b">${escHTML(vName || '')} ${escHTML(vLast || '')} ${importedBadge}</td>
+                    <td class="py-2 px-3 border-b">${escHTML(vCamion || 'N/A')}</td>
                     <td class="py-2 px-3 border-b text-right font-semibold">$${(cierre.total || 0).toFixed(2)}</td>
                     <td class="py-2 px-3 border-b text-center space-x-2">
-                        <button onclick="window.dataModule.showClosingDetail('${cierre.id}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ver</button>
-                        <button onclick="window.dataModule.handleDownloadSingleClosing('${cierre.id}')" title="Descargar" class="p-1.5 bg-green-500 text-white text-xs rounded-lg hover:bg-green-600 align-middle"> <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"> <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /> </svg> </button>
+                        <button onclick="window.dataModule.showClosingDetail('${escJS(cierre.id)}')" class="px-3 py-1 bg-[#16305C] text-white text-xs rounded-lg hover:bg-[#0F2346]">Ver</button>
+                        <button onclick="window.dataModule.handleDownloadSingleClosing('${escJS(cierre.id)}')" title="Descargar" class="p-1.5 bg-green-500 text-white text-xs rounded-lg hover:bg-green-600 align-middle"> <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"> <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /> </svg> </button>
                     </td>
                 </tr> `;
         });
@@ -687,7 +689,7 @@
             }));
 
             let hHTML = `<tr class="sticky top-0 z-20 bg-gray-200"><th class="p-1 border sticky left-0 z-30 bg-gray-200">Cliente</th>`;
-            _prodCol.forEach(p => { hHTML += `<th class="p-1 border whitespace-nowrap text-xs" title="${p.marca||''} - ${p.segmento||''}">${p.presentacion}</th>`; });
+            _prodCol.forEach(p => { hHTML += `<th class="p-1 border whitespace-nowrap text-xs" title="${escHTML(p.marca||'')} - ${escHTML(p.segmento||'')}">${escHTML(p.presentacion)}</th>`; });
             hHTML += `<th class="p-1 border sticky right-0 z-30 bg-gray-200">Total Cliente</th></tr>`;
             
             let bHTML=''; 
@@ -700,7 +702,7 @@
                 if (esSoloObsequio) rowClass = 'bg-blue-100 hover:bg-blue-200 text-blue-900';
                 if (esSoloConsignacion) rowClass = 'bg-orange-50 hover:bg-orange-100 text-orange-900';
                 
-                bHTML+=`<tr class="${rowClass}"><td class="p-1 border font-medium bg-white sticky left-0 z-10">${cli}</td>`; 
+                bHTML+=`<tr class="${rowClass}"><td class="p-1 border font-medium bg-white sticky left-0 z-10">${escHTML(cli)}</td>`; 
                 _prodCol.forEach(p=>{
                     const qU=cCli.products[p.id]||0; 
                     const qtyDisplay = getDisplayQty(qU, p);
@@ -708,7 +710,7 @@
                     let suffix = '';
                     if (esSoloObsequio) suffix = ` <span class="text-[10px] text-blue-600 font-black ml-1">(Regalo)</span>`;
 
-                    let dQ = qU > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) + suffix : '';
+                    let dQ = qU > 0 ? (typeof qtyDisplay.value === 'number' ? `${escHTML(qtyDisplay.value)} ${escHTML(qtyDisplay.unit)}` : escHTML(qtyDisplay.value)) + suffix : '';
                     
                     let cellClass = qU > 0 ? 'font-bold' : '';
                     if (esSoloObsequio && qU > 0) cellClass += ' bg-blue-50 text-blue-800';
@@ -724,7 +726,7 @@
                 let tQ=0; sortedClients.forEach(cli=>tQ+=clientData[cli].products[p.id]||0); 
                 const qtyDisplay = getDisplayQty(tQ, p);
                 let dT = tQ > 0 ? (typeof qtyDisplay.value === 'number' ? `${qtyDisplay.value} ${qtyDisplay.unit}` : qtyDisplay.value) : '';
-                fHTML+=`<td class="p-1 border text-center whitespace-nowrap">${dT}</td>`;
+                fHTML+=`<td class="p-1 border text-center whitespace-nowrap">${escHTML(dT)}</td>`;
             }); 
             fHTML+=`<td class="p-1 border text-right sticky right-0 z-10">$${grandTotalValue.toFixed(2)}</td></tr>`;
             
@@ -766,10 +768,10 @@
 
                             vHTML += `
                                 <tr class="hover:bg-gray-50">
-                                    <td class="py-2 px-3 text-gray-800 font-medium">${cli}</td>
-                                    <td class="py-2 px-3 text-center text-gray-600">${t}</td>
-                                    <td class="py-2 px-3 text-center font-semibold text-gray-700">${mov.entregados}</td>
-                                    <td class="py-2 px-3 text-center font-semibold text-gray-700">${mov.devueltos}</td>
+                                    <td class="py-2 px-3 text-gray-800 font-medium">${escHTML(cli)}</td>
+                                    <td class="py-2 px-3 text-center text-gray-600">${escHTML(t)}</td>
+                                    <td class="py-2 px-3 text-center font-semibold text-gray-700">${escHTML(mov.entregados)}</td>
+                                    <td class="py-2 px-3 text-center font-semibold text-gray-700">${escHTML(mov.devueltos)}</td>
                                     <td class="py-2 px-3 text-center ${nClass}">${netoText}</td>
                                 </tr>
                             `;
@@ -787,14 +789,14 @@
             }
 
             const reportInner = `<div class="text-left text-[11px]" style="width:max-content;max-width:none;">
-                <div class="mb-2 text-xs"> <p><strong>Vendedor:</strong> ${vNameModal} ${vendedor.apellido||''}</p> <p><strong>Camión:</strong> ${vendedor.camion||'N/A'}</p> <p><strong>Fecha:</strong> ${closingData.fecha.toDate().toLocaleString('es-ES', { timeZone: 'America/Caracas' })}</p> </div>
+                <div class="mb-2 text-xs"> <p><strong>Vendedor:</strong> ${escHTML(vNameModal)} ${escHTML(vendedor.apellido||'')}</p> <p><strong>Camión:</strong> ${escHTML(vendedor.camion||'N/A')}</p> <p><strong>Fecha:</strong> ${escHTML(closingData.fecha.toDate().toLocaleString('es-ES', { timeZone: 'America/Caracas' }))}</p> </div>
                 <h3 class="text-sm font-bold mb-1">Reporte Cierre</h3>
                 <table class="bg-white text-[11px] border border-gray-300" style="border-collapse:collapse;"> <thead class="bg-gray-200">${hHTML}</thead> <tbody>${bHTML}</tbody> <tfoot>${fHTML}</tfoot> </table>
                 <div class="mt-5">${vHTML}</div>
             </div>`;
             const _mc = document.getElementById('modalContainer'); if (_mc) _mc.classList.add('hidden');
             _mostrarDetalleCierre('Detalle Cierre', reportInner);
-        } catch (error) { console.error("Error generando detalle:", error); _showModal('Error', `No se pudo generar: ${error.message}`); }
+        } catch (error) { console.error("Error generando detalle:", error); _showModal('Error', `No se pudo generar: ${escHTML(error.message)}`); }
     }
 
     async function exportSingleClosingToExcel(closingData, isPreview = false) {
@@ -1259,7 +1261,7 @@
 
         } catch (error) { 
             console.error("Error exportando con ExcelJS:", error); 
-            _showModal('Error', `Error al generar Excel: ${error.message}`); 
+            _showModal('Error', `Error al generar Excel: ${escHTML(error.message)}`); 
         }
     }
 
@@ -1381,11 +1383,11 @@
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
 
-            _showModal('Éxito', `Se ha descargado el reporte de inasistencias de la semana ${weekInput}. Faltaron visitar ${missedClients.length} clientes.`);
+            _showModal('Éxito', `Se ha descargado el reporte de inasistencias de la semana ${escHTML(weekInput)}. Faltaron visitar ${missedClients.length} clientes.`);
 
         } catch (err) {
             console.error(err);
-            _showModal('Error', 'Fallo al generar el reporte de inasistencias: ' + err.message);
+            _showModal('Error', escHTML('Fallo al generar el reporte de inasistencias: ' + err.message));
         }
     }
 
@@ -1594,7 +1596,7 @@
             const lastSaleObj = _lastSaleMap.get(normalizeStr(c.nombreComercial));
             const lastSaleStr = lastSaleObj ? `<span class="text-blue-700 font-medium">${lastSaleObj.toLocaleDateString('es-ES', { timeZone: 'America/Caracas' })}</span>` : '<span class="text-gray-400 text-xs italic">Sin reg.</span>';
 
-            tHTML+=`<tr class="hover:bg-blue-50 border-b transition-colors"><td class="py-2.5 px-3 align-middle text-gray-700">${c.sector||'N/A'}</td><td class="py-2.5 px-3 font-bold text-gray-900 align-middle">${c.nombreComercial||'N/A'}</td><td class="py-2.5 px-3 font-mono text-gray-600 hidden sm:table-cell align-middle">${docFormat}</td><td class="py-2.5 px-3 text-center align-middle">${adcIcon}</td><td class="py-2.5 px-3 text-center align-middle">${deudaLabel}</td><td class="py-2.5 px-3 text-center align-middle">${gpsIcon}</td><td class="py-2.5 px-3 text-center align-middle">${lastSaleStr}</td></tr>`;
+            tHTML+=`<tr class="hover:bg-blue-50 border-b transition-colors"><td class="py-2.5 px-3 align-middle text-gray-700">${escHTML(c.sector||'N/A')}</td><td class="py-2.5 px-3 font-bold text-gray-900 align-middle">${escHTML(c.nombreComercial||'N/A')}</td><td class="py-2.5 px-3 font-mono text-gray-600 hidden sm:table-cell align-middle">${escHTML(docFormat)}</td><td class="py-2.5 px-3 text-center align-middle">${adcIcon}</td><td class="py-2.5 px-3 text-center align-middle">${deudaLabel}</td><td class="py-2.5 px-3 text-center align-middle">${gpsIcon}</td><td class="py-2.5 px-3 text-center align-middle">${lastSaleStr}</td></tr>`;
         });
         
         tHTML += '</tbody></table>'; cont.innerHTML = tHTML;
@@ -1751,17 +1753,17 @@
                 <div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb">
                     ${gestion ? '<small style="color:#92400e;font-weight:700">CÓDIGO EN GESTIÓN</small>' + desde : '<small style="color:#b91c1c;font-weight:700">SIN CÓDIGO CEP</small>'}
                     <br>
-                    <button onclick="window.dataModule.toggleCepGestion('${cli.id}')"
+                    <button onclick="window.dataModule.toggleCepGestion('${escJS(cli.id)}')"
                         style="margin-top:5px;width:100%;padding:5px 8px;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;border:1px solid ${gestion ? '#d1d5db' : '#f59e0b'};background:${gestion ? '#f3f4f6' : '#fef3c7'};color:${gestion ? '#374151' : '#92400e'}">
                         ${gestion ? 'Quitar de gestión' : 'Marcar en gestión'}
                     </button>
                 </div>`;
         }
 
-        return `<b>${cli.nombreComercial || ''}</b><br><small>${cli.nombrePersonal || ''}</small><br>`
-             + `<small>Tel: ${cli.telefono || 'N/A'}</small><br><small>Sector: ${cli.sector || 'N/A'}</small>`
-             + (conCEP ? `<br><b>CEP: ${cli.codigoCEP}</b>` : '')
-             + `<br><a href="https://www.google.com/maps?q=${coords[0]},${coords[1]}" target="_blank" class="text-xs text-blue-600 font-bold mt-1 inline-block">Ver en Google Maps</a>`
+        return `<b>${escHTML(cli.nombreComercial || '')}</b><br><small>${escHTML(cli.nombrePersonal || '')}</small><br>`
+             + `<small>Tel: ${escHTML(cli.telefono || 'N/A')}</small><br><small>Sector: ${escHTML(cli.sector || 'N/A')}</small>`
+             + (conCEP ? `<br><b>CEP: ${escHTML(cli.codigoCEP)}</b>` : '')
+             + `<br><a href="https://www.google.com/maps?q=${escHTML(coords[0])},${escHTML(coords[1])}" target="_blank" class="text-xs text-blue-600 font-bold mt-1 inline-block">Ver en Google Maps</a>`
              + bloqueGestion;
     }
 
@@ -1847,7 +1849,7 @@
                     fillColor: '#2563eb', fillOpacity: 1
                 }).addTo(mapInstance);
 
-                punto.bindPopup(`<b>Usted está aquí</b><br><small>Precisión aproximada: ${precision} m</small><br><a href="https://www.google.com/maps?q=${lat},${lon}" target="_blank" class="text-xs text-blue-600 font-bold mt-1 inline-block">Ver en Google Maps</a>`);
+                punto.bindPopup(`<b>Usted está aquí</b><br><small>Precisión aproximada: ${precision} m</small><br><a href="https://www.google.com/maps?q=${escHTML(lat)},${escHTML(lon)}" target="_blank" class="text-xs text-blue-600 font-bold mt-1 inline-block">Ver en Google Maps</a>`);
 
                 _miUbicacionCapas = [halo, punto];
                 mapInstance.flyTo([lat, lon], 17);
@@ -1949,16 +1951,16 @@
         
         if (mode === 'cep_gestion' || mode === 'cep_en_gestion' || mode === 'cep_pendientes') {
             const filas = [];
-            if (mode !== 'cep_en_gestion') filas.push(`<span class="flex items-center"><img src="${MARKER_BASE}red.png" style="height:20px;margin-right:4px;"> Por gestionar</span>`);
-            if (mode !== 'cep_pendientes') filas.push(`<span class="flex items-center"><img src="${MARKER_BASE}gold.png" style="height:20px;margin-right:4px;"> Código en gestión</span>`);
+            if (mode !== 'cep_en_gestion') filas.push(`<span class="flex items-center"><img src="${escURL(MARKER_BASE)}red.png" style="height:20px;margin-right:4px;"> Por gestionar</span>`);
+            if (mode !== 'cep_pendientes') filas.push(`<span class="flex items-center"><img src="${escURL(MARKER_BASE)}gold.png" style="height:20px;margin-right:4px;"> Código en gestión</span>`);
             legendCont.innerHTML = filas.join('')
                 + `<span id="cepGestionResumen" class="w-full text-center text-gray-700 mt-1"></span>`
                 + `<span class="w-full text-center text-[10px] text-gray-500 leading-tight">Toque un marcador y use el botón del globo para marcarlo o quitarlo de gestión.</span>`;
         } else if (mode === 'classic') {
             legendCont.innerHTML = `
-                <span class="flex items-center"><img src="${MARKER_BASE}red.png" style="height:22px;margin-right:4px;"> Cliente Regular (Sin CEP)</span> 
-                <span class="flex items-center"><img src="${MARKER_BASE}gold.png" style="height:22px;margin-right:4px;"> Sin CEP, código en gestión</span>
-                <span class="flex items-center"><img src="${MARKER_BASE}blue.png" style="height:22px;margin-right:4px;"> Cliente Con CEP</span>
+                <span class="flex items-center"><img src="${escURL(MARKER_BASE)}red.png" style="height:22px;margin-right:4px;"> Cliente Regular (Sin CEP)</span> 
+                <span class="flex items-center"><img src="${escURL(MARKER_BASE)}gold.png" style="height:22px;margin-right:4px;"> Sin CEP, código en gestión</span>
+                <span class="flex items-center"><img src="${escURL(MARKER_BASE)}blue.png" style="height:22px;margin-right:4px;"> Cliente Con CEP</span>
             `;
         } else if (mode === 'weekly_all') {
              legendCont.innerHTML = `
@@ -2089,7 +2091,7 @@
 
     function setupMapSearch(clientsWithCoords) {
         const sInp = document.getElementById('map-search-input'), resCont = document.getElementById('map-search-results'); if (!sInp || !resCont) return;
-        sInp.addEventListener('input', () => { const sTerm = sInp.value.toLowerCase().trim(); if (sTerm.length<2){resCont.innerHTML=''; resCont.classList.add('hidden'); return;} const filtCli = clientsWithCoords.filter(cli => (cli.nombreComercial||'').toLowerCase().includes(sTerm) || (cli.nombrePersonal||'').toLowerCase().includes(sTerm) || (cli.codigoCEP&&cli.codigoCEP.toLowerCase().includes(sTerm))); if(filtCli.length===0){resCont.innerHTML='<div class="p-2 text-gray-500 text-sm">No encontrado.</div>'; resCont.classList.remove('hidden'); return;} resCont.innerHTML=filtCli.slice(0,10).map(cli=>`<div class="p-2 hover:bg-blue-50 cursor-pointer border-b transition" data-client-id="${cli.id}"><p class="font-bold text-sm text-gray-800">${cli.nombreComercial}</p><p class="text-xs text-gray-500">${cli.nombrePersonal||''} ${cli.codigoCEP&&cli.codigoCEP!=='N/A'?`<span class="font-semibold text-blue-600">(${cli.codigoCEP})</span>`:''}</p></div>`).join(''); resCont.classList.remove('hidden'); });
+        sInp.addEventListener('input', () => { const sTerm = sInp.value.toLowerCase().trim(); if (sTerm.length<2){resCont.innerHTML=''; resCont.classList.add('hidden'); return;} const filtCli = clientsWithCoords.filter(cli => (cli.nombreComercial||'').toLowerCase().includes(sTerm) || (cli.nombrePersonal||'').toLowerCase().includes(sTerm) || (cli.codigoCEP&&cli.codigoCEP.toLowerCase().includes(sTerm))); if(filtCli.length===0){resCont.innerHTML='<div class="p-2 text-gray-500 text-sm">No encontrado.</div>'; resCont.classList.remove('hidden'); return;} resCont.innerHTML=filtCli.slice(0,10).map(cli=>`<div class="p-2 hover:bg-blue-50 cursor-pointer border-b transition" data-client-id="${escHTML(cli.id)}"><p class="font-bold text-sm text-gray-800">${escHTML(cli.nombreComercial)}</p><p class="text-xs text-gray-500">${escHTML(cli.nombrePersonal||'')} ${cli.codigoCEP&&cli.codigoCEP!=='N/A'?`<span class="font-semibold text-blue-600">(${escHTML(cli.codigoCEP)})</span>`:''}</p></div>`).join(''); resCont.classList.remove('hidden'); });
         resCont.addEventListener('click', (e) => { const target = e.target.closest('[data-client-id]'); if (target&&mapInstance){ const cliId=target.dataset.clientId; const marker=mapMarkers.get(cliId); if(marker){mapInstance.flyTo(marker.getLatLng(),18); marker.openPopup();} else {_showModal('Aviso', 'El cliente está filtrado por el modo actual o no tiene coordenadas.');} sInp.value=''; resCont.innerHTML=''; resCont.classList.add('hidden'); } });
         document.addEventListener('click', (ev)=>{ if(!resCont.contains(ev.target)&&ev.target!==sInp) resCont.classList.add('hidden'); });
     }
@@ -2302,7 +2304,7 @@
         } catch (error) {
             console.error("Error cargando diseño:", error);
             loader.textContent = 'Error al cargar la configuración.';
-            _showModal('Error', `No se pudo cargar la configuración: ${error.message}`);
+            _showModal('Error', `No se pudo cargar la configuración: ${escHTML(error.message)}`);
         }
     }
 
@@ -2314,9 +2316,9 @@
             <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-2 text-sm items-center">
                 <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="${idPrefix}_bold" ${s.bold ? 'checked' : ''} class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"><span>Negrita</span></label>
                 <label class="flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="${idPrefix}_border" ${s.border ? 'checked' : ''} class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"><span>Bordes</span></label>
-                <label class="flex items-center space-x-2"><span>Fondo:</span><input type="color" id="${idPrefix}_fillColor" value="${s.fillColor || '#FFFFFF'}" class="h-6 w-10 border cursor-pointer p-0"></label>
-                <label class="flex items-center space-x-2"><span>Texto:</span><input type="color" id="${idPrefix}_fontColor" value="${s.fontColor || '#000000'}" class="h-6 w-10 border cursor-pointer p-0"></label>
-                <label class="flex items-center space-x-2"><span>Tamaño:</span><input type="number" id="${idPrefix}_fontSize" value="${s.fontSize || 10}" min="8" max="16" class="h-7 w-12 border cursor-pointer p-1 text-sm rounded-md"></label>
+                <label class="flex items-center space-x-2"><span>Fondo:</span><input type="color" id="${idPrefix}_fillColor" value="${escHTML(s.fillColor || '#FFFFFF')}" class="h-6 w-10 border cursor-pointer p-0"></label>
+                <label class="flex items-center space-x-2"><span>Texto:</span><input type="color" id="${idPrefix}_fontColor" value="${escHTML(s.fontColor || '#000000')}" class="h-6 w-10 border cursor-pointer p-0"></label>
+                <label class="flex items-center space-x-2"><span>Tamaño:</span><input type="number" id="${idPrefix}_fontSize" value="${escHTML(s.fontSize || 10)}" min="8" max="16" class="h-7 w-12 border cursor-pointer p-1 text-sm rounded-md"></label>
             </div>
         </div>`;
     }
@@ -2325,7 +2327,7 @@
         return `
         <div class="flex items-center justify-between">
             <label for="${id}" class="text-sm font-medium text-gray-700">${label}:</label>
-            <input type="number" id="${id}" value="${value}" min="5" max="50" step="1" class="w-20 px-2 py-1 border rounded-lg text-sm">
+            <input type="number" id="${id}" value="${escHTML(value)}" min="5" max="50" step="1" class="w-20 px-2 py-1 border rounded-lg text-sm">
         </div>`;
     }
 
@@ -2402,7 +2404,7 @@
             _showModal('Éxito', 'Diseño guardado correctamente.', window.showDataView); 
         } catch (error) {
             console.error("Error guardando diseño:", error);
-            _showModal('Error', `No se pudo guardar: ${error.message}`);
+            _showModal('Error', `No se pudo guardar: ${escHTML(error.message)}`);
         }
     }
 

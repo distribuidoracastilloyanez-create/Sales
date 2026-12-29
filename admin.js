@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _floatingControls, _showMainMenu, _showModal;
 
@@ -362,7 +364,7 @@
         
         _showModal(
             errorsOccurred ? 'Limpieza Completada (con advertencias)' : 'Limpieza Completada', 
-            `Se han eliminado ${deletedDocCount} documentos y registros.${errorsOccurred ? ' Revisa la consola para ver detalles de los errores.' : ''}`, 
+            `Se han eliminado ${escHTML(deletedDocCount)} documentos y registros.${errorsOccurred ? ' Revisa la consola para ver detalles de los errores.' : ''}`, 
             showAdminSubMenuView, 
             'OK'
         );
@@ -472,7 +474,7 @@
             const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `Inventario_${window.Fechas.clave()}.xlsx`;
             document.body.appendChild(link); link.click(); document.body.removeChild(link);
             const m=document.getElementById('modalContainer'); if(m) m.classList.add('hidden');
-        } catch (error) { _showModal('Error', `Error: ${error.message}`); }
+        } catch (error) { _showModal('Error', `Error: ${escHTML(error.message)}`); }
     }
 
     function showImportInventarioView() {
@@ -500,7 +502,7 @@
             try { 
                 if (typeof XLSX !== 'undefined') { const wb = XLSX.read(data, { type: 'binary' }); jsonData = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }); } 
                 else throw new Error("XLSX no cargado.");
-            } catch (err) { _showModal('Error Lectura', err.message); return; }
+            } catch (err) { _showModal('Error Lectura', escHTML(err.message)); return; }
             if (jsonData.length < 2) { _showModal('Error', 'Archivo vacío.'); return; }
             const headers = jsonData[0].map(h=>(h?h.toString().toLowerCase().trim().replace(/\s+/g,''):''));
             const reqHeaders=['rubro','segmento','marca','presentacion']; const hMap={}; let missing=false;
@@ -536,7 +538,7 @@
         const cont=document.getElementById('inventario-preview-container'), acts=document.getElementById('inventario-import-actions'), back=document.getElementById('backToImportExportBtn');
         if(items.length===0){cont.innerHTML=`<p class="text-center p-4">No hay productos válidos.</p>`; acts.classList.add('hidden'); back.classList.remove('hidden'); return;}
         let html=`<div class="p-4"><h3 class="font-bold mb-2">Vista Previa (${items.length} productos)</h3><table class="min-w-full text-xs"><thead class="bg-gray-200"><tr><th>Rubro</th><th>Segmento</th><th>Marca</th><th>Presentación</th></tr></thead><tbody>`;
-        items.slice(0,50).forEach(i=>{ html+=`<tr class="border-b"><td>${i.rubro}</td><td>${i.segmento}</td><td>${i.marca}</td><td>${i.presentacion}</td></tr>`; });
+        items.slice(0,50).forEach(i=>{ html+=`<tr class="border-b"><td>${escHTML(i.rubro)}</td><td>${escHTML(i.segmento)}</td><td>${escHTML(i.marca)}</td><td>${escHTML(i.presentacion)}</td></tr>`; });
         html+='</tbody></table></div>'; cont.innerHTML=html;
         acts.classList.remove('hidden'); back.classList.add('hidden'); 
         document.getElementById('confirmInventarioImportBtn').onclick=handleConfirmInventarioImport; 
@@ -592,7 +594,7 @@
                 (actualizados ? ` y se actualizó el Cod P. de <strong>${actualizados}</strong> productos existentes` : '') +
                 `.${added ? ' Recuerda ir a Ordenar Catálogo.' : ''}`,
                 showImportExportInventarioView);
-        } catch (e) { _showModal('Error', e.message); }
+        } catch (e) { _showModal('Error', escHTML(e.message)); }
     }
 
     // --- Gestión de Usuarios ---
@@ -628,7 +630,7 @@
                 // El admin no reparte ruta; a vendedores y despachadores se les puede asignar.
                 const celdaRuta = (rol === 'admin' || rol === 'pendiente')
                     ? '<span class="text-xs text-gray-400">—</span>'
-                    : `<select onchange="window.adminModule.handleRutaChange('${u.id}', this.value)" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="">— Sin ruta —</option>${rutasOpts.map(r => `<option value="${r}" ${rutaActual === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+                    : `<select onchange="window.adminModule.handleRutaChange('${escJS(u.id)}', this.value)" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="">— Sin ruta —</option>${rutasOpts.map(r => `<option value="${escHTML(r)}" ${rutaActual === r ? 'selected' : ''}>${escHTML(r)}</option>`).join('')}</select>`;
                 tHTML += `<tr class="${rol==='pendiente' ? 'bg-amber-50' : 'hover:bg-gray-50'}"><td class="py-2 px-4 border-b">${_escH(u.email)||'N/A'}${rol==='pendiente' ? '<div class="text-[11px] font-bold text-amber-700">Pendiente de aprobación</div>' : ''}</td><td class="py-2 px-4 border-b"><select onchange="window.adminModule.handleRoleChange('${_escJ(u.id)}', this.value, '${_escJ(u.email)||'N/A'}')" class="w-full p-1 border rounded-lg bg-gray-50 text-sm"><option value="pendiente" ${rol==='pendiente'?'selected':''}>Sin acceso (pendiente)</option><option value="admin" ${rol==='admin'?'selected':''}>Administrador</option><option value="vendedor" ${rol==='vendedor'?'selected':''}>Vendedor</option><option value="despachador" ${rol==='despachador'?'selected':''}>Despachador / Mkt</option></select></td><td class="py-2 px-4 border-b">${celdaRuta}</td></tr>`;
             });
             tHTML += `</tbody></table>`; cont.innerHTML = tHTML;
@@ -636,7 +638,7 @@
     }
     async function handleRoleChange(userIdToChange, newRole, userEmail) {
         if (userIdToChange === _userId && newRole !== 'admin') { const uRef = _collection(_db, "users"); const qAd = _query(uRef, _where("role", "==", "admin")); const adSnap = await _getDocs(qAd); if (adSnap.size <= 1) { _showModal('No Permitido', 'No puedes quitarte el rol si eres el único admin.'); renderUserList(); return; } }
-        _showModal('Confirmar', `Cambiar rol de <strong>${userEmail}</strong> a <strong>${newRole}</strong>?`, async () => { try { const uDRef = _doc(_db, "users", userIdToChange); await _setDoc(uDRef, { role: newRole }, { merge: true }); window.invalidarUsuarios?.(); _showModal('Éxito', 'Rol actualizado.'); renderUserList(); } catch (error) { _showModal('Error', 'No se pudo actualizar.'); renderUserList(); } }, 'Sí', ()=>{renderUserList();});
+        _showModal('Confirmar', `Cambiar rol de <strong>${escHTML(userEmail)}</strong> a <strong>${escHTML(newRole)}</strong>?`, async () => { try { const uDRef = _doc(_db, "users", userIdToChange); await _setDoc(uDRef, { role: newRole }, { merge: true }); window.invalidarUsuarios?.(); _showModal('Éxito', 'Rol actualizado.'); renderUserList(); } catch (error) { _showModal('Error', 'No se pudo actualizar.'); renderUserList(); } }, 'Sí', ()=>{renderUserList();});
     }
 
     // --- Perfil ---
@@ -688,7 +690,7 @@
             const confSnap = await _getDoc(confRef);
             if (confSnap.exists()) { const d = confSnap.data(); selectedIds = Array.isArray(d.productoIds) ? d.productoIds : (d.productoId ? [d.productoId] : []); }
             if (!pVal.length) { listEl.innerHTML='<p class="text-sm text-gray-400 text-center py-3">No hay productos que manejen vacío por caja.</p>'; return; }
-            listEl.innerHTML = pVal.map(p=>`<label class="flex items-center gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer"><input type="checkbox" class="obsequio-chk h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500" value="${p.id}" ${selectedIds.includes(p.id)?'checked':''}><span class="text-sm text-gray-800">${p.marca} - ${p.segmento} - ${p.presentacion}</span></label>`).join('');
+            listEl.innerHTML = pVal.map(p=>`<label class="flex items-center gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer"><input type="checkbox" class="obsequio-chk h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500" value="${escHTML(p.id)}" ${selectedIds.includes(p.id)?'checked':''}><span class="text-sm text-gray-800">${escHTML(p.marca)} - ${escHTML(p.segmento)} - ${escHTML(p.presentacion)}</span></label>`).join('');
         } catch (error) { listEl.innerHTML='<p class="text-sm text-red-500 text-center py-3">Error al cargar productos.</p>'; }
     }
     async function handleSaveObsequioConfig() {
@@ -830,7 +832,7 @@
     async function handleRutaChange(userId, nuevaRuta) {
         try {
             await _setDoc(_doc(_db, "users", userId), { zonaPreventa: nuevaRuta }, { merge: true }); window.invalidarUsuarios?.();
-            _showModal('Éxito', nuevaRuta ? `Ruta asignada: <strong>${nuevaRuta}</strong>.` : 'Ruta quitada.');
+            _showModal('Éxito', nuevaRuta ? `Ruta asignada: <strong>${escHTML(nuevaRuta)}</strong>.` : 'Ruta quitada.');
             renderUserList();
         } catch (e) {
             console.error('Error asignando ruta:', e);

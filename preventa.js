@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════
 // MÓDULO PRE-VENTA (nuevo sistema, en paralelo al tradicional)
 // Por ahora SOLO para administradores. No afecta el sistema actual.
@@ -222,7 +224,7 @@
 
         // Solo las dos rutas oficiales (no los sectores)
         const opcionesZona = (sel) => `<option value="">— Sin ruta —</option>` +
-            (window.RUTAS_REPARTO || []).map(z => `<option value="${z}" ${sel === z ? 'selected' : ''}>${z}</option>`).join('');
+            (window.RUTAS_REPARTO || []).map(z => `<option value="${escHTML(z)}" ${sel === z ? 'selected' : ''}>${escHTML(z)}</option>`).join('');
 
         const nombreDe = (u) => {
             const n = [u.nombre, u.apellido].filter(Boolean).join(' ').trim();
@@ -244,21 +246,21 @@
                 <div class="border border-gray-200 rounded-lg p-2.5">
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                         <div class="min-w-0">
-                            <div class="font-bold text-gray-800 text-sm truncate">${nombreDe(u)}</div>
-                            <div class="text-[10px] text-gray-400 truncate">${u.email || ''}${u.camion ? ' · Camión: ' + u.camion : ''}</div>
+                            <div class="font-bold text-gray-800 text-sm truncate">${escHTML(nombreDe(u))}</div>
+                            <div class="text-[10px] text-gray-400 truncate">${escHTML(u.email || '')}${u.camion ? escHTML(' · Camión: ' + u.camion) : ''}</div>
                         </div>
                         ${badgeRol(u)}
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="text-[10px] text-gray-500 shrink-0">Zona/Ruta:</span>
-                        <select data-uid="${u.id}" class="pv-zona-sel flex-1 text-xs border border-indigo-300 rounded p-1.5 bg-white outline-none">
+                        <select data-uid="${escHTML(u.id)}" class="pv-zona-sel flex-1 text-xs border border-indigo-300 rounded p-1.5 bg-white outline-none">
                             ${opcionesZona(u.zonaPreventa || '')}
                         </select>
                     </div>
                 </div>`).join('')}
             ${admins.length ? `<p class="text-[10px] text-gray-400 uppercase font-bold pt-2">Administradores · ${admins.length}</p>
             ${admins.map(u => `<div class="border border-gray-100 rounded-lg p-2 bg-gray-50 flex items-center justify-between">
-                <span class="text-xs text-gray-600 truncate">${nombreDe(u)}</span>
+                <span class="text-xs text-gray-600 truncate">${escHTML(nombreDe(u))}</span>
                 <span class="text-[9px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">Admin</span>
             </div>`).join('')}` : ''}`;
 
@@ -528,9 +530,9 @@
                     (c.nombreComercial || '').toLowerCase().includes(term) ||
                     (c.nombrePersonal || '').toLowerCase().includes(term)).slice(0, 30);
                 drop.innerHTML = res.length
-                    ? res.map(c => `<div class="pv-cli-opt px-2 py-1.5 text-xs hover:bg-indigo-50 cursor-pointer border-b border-gray-100" data-id="${c.id}">
-                        <div class="font-semibold text-gray-800">${c.nombreComercial || '(sin nombre)'}</div>
-                        <div class="text-[10px] text-gray-400">${c.nombrePersonal || ''}${c.sector ? ' · ' + c.sector : ''}</div></div>`).join('')
+                    ? res.map(c => `<div class="pv-cli-opt px-2 py-1.5 text-xs hover:bg-indigo-50 cursor-pointer border-b border-gray-100" data-id="${escHTML(c.id)}">
+                        <div class="font-semibold text-gray-800">${escHTML(c.nombreComercial || '(sin nombre)')}</div>
+                        <div class="text-[10px] text-gray-400">${escHTML(c.nombrePersonal || '')}${c.sector ? escHTML(' · ' + c.sector) : ''}</div></div>`).join('')
                     : '<div class="px-2 py-2 text-xs text-gray-400">Sin coincidencias</div>';
                 drop.classList.remove('hidden');
                 drop.querySelectorAll('.pv-cli-opt').forEach(el =>
@@ -610,14 +612,14 @@
         disp.classList.add('flex');
         const rutaCli = c.ruta || '';
         document.getElementById('pvSelClientName').innerHTML =
-            (c.nombreComercial || '(sin nombre)') + (c.nombrePersonal ? ' · ' + c.nombrePersonal : '') +
-            (rutaCli ? ` <span class="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">${rutaCli}</span>` : ' <span class="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">sin ruta</span>');
+            escHTML((c.nombreComercial || '(sin nombre)') + (c.nombrePersonal ? ' · ' + c.nombrePersonal : '')) +
+            (rutaCli ? ` <span class="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">${escHTML(rutaCli)}</span>` : ' <span class="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">sin ruta</span>');
 
         // Aviso suave si el cliente es de otra ruta que la del vendedor (no bloquea)
         const rutaVend = (_pedidoActual.vendedor && _pedidoActual.vendedor.zonaPreventa) || '';
         const hayAvisoRuta = !!(rutaVend && rutaCli && rutaVend !== rutaCli && _showModal);
         if (hayAvisoRuta) {
-            _showModal('Aviso de ruta', `Este cliente es de la ruta <strong>${rutaCli}</strong>, pero tu ruta es <strong>${rutaVend}</strong>. Puedes continuar, pero verifica que sea correcto.`);
+            _showModal('Aviso de ruta', `Este cliente es de la ruta <strong>${escHTML(rutaCli)}</strong>, pero tu ruta es <strong>${escHTML(rutaVend)}</strong>. Puedes continuar, pero verifica que sea correcto.`);
         }
 
         // Aviso (no bloqueante) si el cliente tiene datos incompletos.
@@ -666,7 +668,7 @@
         // Poblar filtro de rubro
         const rubros = [...new Set(_pvProductos.map(p => p.rubro).filter(Boolean))].sort();
         const selR = document.getElementById('pvRubroFilter');
-        selR.innerHTML = '<option value="">Todos</option>' + rubros.map(r => `<option value="${r}">${r}</option>`).join('');
+        selR.innerHTML = '<option value="">Todos</option>' + rubros.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('');
         selR.addEventListener('change', renderPedidoProductos);
 
         renderPedidoProductos();
@@ -691,7 +693,7 @@
             const seg = prod.segmento || 'Sin segmento';
             if (seg !== lastSeg) {
                 lastSeg = seg;
-                html += `<tr class="bg-gray-100"><td colspan="4" class="py-1 px-2 font-bold sticky top-[calc(theme(height.10))] z-[9]">${seg}</td></tr>`;
+                html += `<tr class="bg-gray-100"><td colspan="4" class="py-1 px-2 font-bold sticky top-[calc(theme(height.10))] z-[9]">${escHTML(seg)}</td></tr>`;
             }
             const vPor = prod.ventaPor || { und: true };
             const pa = _pedidoActual.productos[prod.id] || {};
@@ -709,12 +711,12 @@
             const fila = (tipo, label, cant, precio, stockTxt) => `
                 <tr class="border-b hover:bg-gray-50">
                     <td class="py-2 px-2 text-center align-middle">
-                        <input type="number" min="0" value="${cant || 0}" data-pid="${prod.id}" data-tipo="${tipo}"
+                        <input type="number" min="0" value="${escHTML(cant || 0)}" data-pid="${escHTML(prod.id)}" data-tipo="${tipo}"
                                class="w-16 p-1 text-center border rounded-md font-bold text-gray-800 focus:ring-2 focus:ring-indigo-500 pv-qty"
                                oninput="window.preventaModule.handlePedidoQty(event)">
                     </td>
-                    <td class="py-2 px-2 text-left align-middle font-medium text-gray-700">${label} <span class="text-xs text-gray-500">${prod.marca || 'S/M'}</span></td>
-                    <td class="py-2 px-2 text-left align-middle font-bold text-gray-900 price-toggle cursor-pointer" onclick="window.preventaModule.togglePedidoMoneda()">${_pvFmtMoneda(precio)}</td>
+                    <td class="py-2 px-2 text-left align-middle font-medium text-gray-700">${escHTML(label)} <span class="text-xs text-gray-500">${escHTML(prod.marca || 'S/M')}</span></td>
+                    <td class="py-2 px-2 text-left align-middle font-bold text-gray-900 price-toggle cursor-pointer" onclick="window.preventaModule.togglePedidoMoneda()">${escHTML(_pvFmtMoneda(precio))}</td>
                     <td class="py-2 px-1 text-center align-middle text-xs font-semibold ${stockU > 0 ? 'text-gray-500' : 'text-red-400'}">${stockTxt}</td>
                 </tr>`;
 
@@ -727,7 +729,7 @@
                 const distSumM = distM ? Object.values(distM).reduce((a, b) => a + (b || 0), 0) : 0;
                 const okM = totUM > 0 && distM && distSumM === totUM;
                 html += `<tr class="border-b bg-indigo-50/30"><td colspan="4" class="py-1.5 px-3 text-right">
-                    <button type="button" onclick="window.preventaModule.abrirDistribucionPedido('${prod.id}')" data-pid="${prod.id}" class="pv-modelos-btn text-[11px] font-bold ${okM ? 'text-green-600' : 'text-indigo-600'} hover:underline">${okM ? 'Modelos distribuidos (' + totUM + ' u)' : 'Distribuir modelos' + (totUM > 0 ? ' (' + totUM + ' u)' : '')}</button>
+                    <button type="button" onclick="window.preventaModule.abrirDistribucionPedido('${escJS(prod.id)}')" data-pid="${escHTML(prod.id)}" class="pv-modelos-btn text-[11px] font-bold ${okM ? 'text-green-600' : 'text-indigo-600'} hover:underline">${okM ? escHTML('Modelos distribuidos (' + totUM + ' u)') : escHTML('Distribuir modelos' + (totUM > 0 ? ' (' + totUM + ' u)' : ''))}</button>
                 </td></tr>`;
             }
         });
@@ -794,15 +796,15 @@
         ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const filas = modelos.map(m => `
             <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Disponible: ${Math.max(0, (modelosStock[m] || 0) - (_compMod[m] || 0))} u</div></div>
-                <input type="number" min="0" value="${prev[m] || 0}" data-modelo="${m}" class="pv-modped-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${escHTML(m)}</div><div class="text-[11px] text-slate-400">Disponible: ${Math.max(0, (modelosStock[m] || 0) - (_compMod[m] || 0))} u</div></div>
+                <input type="number" min="0" value="${escHTML(prev[m] || 0)}" data-modelo="${escHTML(m)}" class="pv-modped-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
             </div>`).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-indigo-700 text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-indigo-200 font-semibold">Pedido &middot; Modelos</div>
-                    <div class="font-semibold text-base truncate">${prod.presentacion} &middot; ${prod.marca || ''}</div>
-                    <div class="text-xs text-indigo-100 mt-0.5">Distribuye <strong>${totU}</strong> unidad(es) entre los modelos.</div>
+                    <div class="font-semibold text-base truncate">${escHTML(prod.presentacion)} &middot; ${escHTML(prod.marca || '')}</div>
+                    <div class="text-xs text-indigo-100 mt-0.5">Distribuye <strong>${escHTML(totU)}</strong> unidad(es) entre los modelos.</div>
                 </div>
                 <div class="overflow-y-auto p-4 flex-1">
                     <div class="border border-slate-200 rounded-lg overflow-hidden">${filas}</div>
@@ -869,7 +871,7 @@
             return totU > 0 && (!d || sum !== totU);
         });
         if (_faltanMod.length) {
-            if (_showModal) _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => p.presentacion).join('<br>• ')}`);
+            if (_showModal) _showModal('Falta distribuir modelos', `Antes de guardar, distribuye los modelos de:<br><br>• ${_faltanMod.map(p => escHTML(p.presentacion)).join('<br>• ')}`);
             return;
         }
 
@@ -903,7 +905,7 @@
                 const nombreG = cambios.clienteNombre;
                 const _offEdit = _pvSinRed();
                 _pedidoEnEdicion = null;
-                if (_showModal) _showModal('Cambios guardados', `El pedido de <strong>${nombreG}</strong> se actualizó a <strong>$${total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>.` + (_offEdit ? '<br><br><strong>Guardado en este dispositivo.</strong> Se enviará al servidor cuando haya conexión.' : ''));
+                if (_showModal) _showModal('Cambios guardados', `El pedido de <strong>${escHTML(nombreG)}</strong> se actualizó a <strong>$${escHTML(total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</strong>.` + (_offEdit ? '<br><br><strong>Guardado en este dispositivo.</strong> Se enviará al servidor cuando haya conexión.' : ''));
                 showListaPedidos();
                 return;
             }
@@ -968,7 +970,7 @@
                     });
                 } catch (e) {
                     if (e && e.message === 'AC_AGOTADA') {
-                        if (_showModal) _showModal('Promoción ya usada', `La promoción <b>${e.regla}</b> de este cliente ya fue usada (posiblemente en otro pedido o venta). No se guardó el pedido.<br><br>Vuelva a seleccionar el cliente para tomarlo sin esa promoción.`);
+                        if (_showModal) _showModal('Promoción ya usada', `La promoción <b>${escHTML(e.regla)}</b> de este cliente ya fue usada (posiblemente en otro pedido o venta). No se guardó el pedido.<br><br>Vuelva a seleccionar el cliente para tomarlo sin esa promoción.`);
                         btn.disabled = false; btn.textContent = 'Guardar Pedido';
                         return;
                     }
@@ -979,7 +981,7 @@
             }
             if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
             if (_showModal) _showModal('Pedido guardado',
-                `Pedido de <strong>${pedido.clienteNombre}</strong> por <strong>$${_totalFinal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> registrado.${_pctTotal > 0 ? ` (incluye ${_pctTotal}% de descuento)` : ''} Queda pendiente para despacho.` +
+                `Pedido de <strong>${escHTML(pedido.clienteNombre)}</strong> por <strong>$${escHTML(_totalFinal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</strong> registrado.${_pctTotal > 0 ? ` (incluye ${_pctTotal}% de descuento)` : ''} Queda pendiente para despacho.` +
                 (_sinRed ? `<br><br><strong>Guardado en este dispositivo.</strong> Se enviará al servidor cuando haya conexión. No lo registres de nuevo.` : '') + _avisoAcuerdo);
             showTomarPedido();
         } catch (e) {
@@ -1099,16 +1101,16 @@
             const nItems = (p.productos || []).length;
             const tieneTicket = !!p.ticketGenerado;
             return `
-                <div class="pv-lp-card bg-white border border-slate-200 rounded-lg p-3.5 hover:border-slate-300 hover:shadow-sm cursor-pointer transition" data-id="${p.id}">
+                <div class="pv-lp-card bg-white border border-slate-200 rounded-lg p-3.5 hover:border-slate-300 hover:shadow-sm cursor-pointer transition" data-id="${escHTML(p.id)}">
                     <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
-                            <div class="font-semibold text-slate-800 text-sm truncate">${p.clienteNombre || '(sin nombre)'}</div>
-                            <div class="text-[11px] text-slate-400 truncate mt-0.5">${p.vendedorNombre || ''}${p.ruta ? ' &middot; ' + p.ruta : ''} &middot; ${fecha}</div>
+                            <div class="font-semibold text-slate-800 text-sm truncate">${escHTML(p.clienteNombre || '(sin nombre)')}</div>
+                            <div class="text-[11px] text-slate-400 truncate mt-0.5">${escHTML(p.vendedorNombre || '')}${p.ruta ? ' &middot; ' + escHTML(p.ruta) : ''} &middot; ${fecha}</div>
                         </div>
                         <div class="text-right shrink-0">
-                            <div class="text-sm font-semibold text-slate-800">$${(p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                            <div class="text-sm font-semibold text-slate-800">$${escHTML((p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }))}</div>
                             <span class="inline-flex items-center gap-1 text-[10px] text-slate-500 font-medium mt-1">
-                                <span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(est.color)}"></span>${est.label}
+                                <span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(est.color)}"></span>${escHTML(est.label)}
                             </span>
                         </div>
                     </div>
@@ -1184,8 +1186,8 @@
                 <div class="sticky top-0 bg-[#16305C] text-white px-5 py-4 flex items-start justify-between">
                     <div class="min-w-0">
                         <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
-                        <div class="font-semibold text-base truncate leading-tight">${p.clienteNombre || '(sin nombre)'}</div>
-                        <div class="text-xs text-slate-300 truncate mt-0.5">${p.vendedorNombre || ''}${p.ruta ? ' &middot; ' + p.ruta : ''}</div>
+                        <div class="font-semibold text-base truncate leading-tight">${escHTML(p.clienteNombre || '(sin nombre)')}</div>
+                        <div class="text-xs text-slate-300 truncate mt-0.5">${escHTML(p.vendedorNombre || '')}${p.ruta ? ' &middot; ' + escHTML(p.ruta) : ''}</div>
                     </div>
                     <button id="pvLPDetClose" class="text-slate-400 hover:text-white text-xl leading-none px-1 -mt-1 transition">&times;</button>
                 </div>
@@ -1215,8 +1217,8 @@
                 <div class="min-w-0 flex items-center gap-2.5">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                     <div class="min-w-0">
-                        <div class="text-sm font-medium text-slate-800 truncate">${pr.presentacion || ''} <span class="text-xs text-slate-400 font-normal">${pr.marca || ''}</span></div>
-                        <div class="text-[11px] text-slate-400 mt-0.5">${fmtCant(pr)}${pr.parcial ? ` &middot; <span class="text-amber-600 font-medium">parcial (${pr.unidadesDespacho} de ${pr.unidadesPedidas} und)</span>` : ''}</div>
+                        <div class="text-sm font-medium text-slate-800 truncate">${escHTML(pr.presentacion || '')} <span class="text-xs text-slate-400 font-normal">${escHTML(pr.marca || '')}</span></div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">${escHTML(fmtCant(pr))}${pr.parcial ? ` &middot; <span class="text-amber-600 font-medium">parcial (${escHTML(pr.unidadesDespacho)} de ${escHTML(pr.unidadesPedidas)} und)</span>` : ''}</div>
                     </div>
                 </div>
             </div>`).join('') : '<p class="text-xs text-slate-400 py-3 px-3">Ningún producto disponible.</p>';
@@ -1226,8 +1228,8 @@
                 <div class="min-w-0 flex items-center gap-2.5">
                     <span class="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
                     <div class="min-w-0">
-                        <div class="text-sm font-medium text-slate-500 truncate">${pr.presentacion || ''} <span class="text-xs text-slate-400 font-normal">${pr.marca || ''}</span></div>
-                        <div class="text-[11px] text-rose-500 mt-0.5">${fmtCant(pr)} pedido &middot; faltan ${pr.unidadesFaltantes} und</div>
+                        <div class="text-sm font-medium text-slate-500 truncate">${escHTML(pr.presentacion || '')} <span class="text-xs text-slate-400 font-normal">${escHTML(pr.marca || '')}</span></div>
+                        <div class="text-[11px] text-rose-500 mt-0.5">${escHTML(fmtCant(pr))} pedido &middot; faltan ${escHTML(pr.unidadesFaltantes)} und</div>
                     </div>
                 </div>
             </div>`).join('') : '';
@@ -1240,11 +1242,11 @@
         body.innerHTML = `
             <div class="flex items-center justify-between mb-5 pb-4 border-b border-slate-100">
                 <span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                    <span class="w-2 h-2 rounded-full ${dotColor}"></span>${est.label}
+                    <span class="w-2 h-2 rounded-full ${dotColor}"></span>${escHTML(est.label)}
                 </span>
                 <div class="text-right">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Total</div>
-                    <div class="text-lg font-semibold text-slate-800">$${(p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div class="text-lg font-semibold text-slate-800">$${escHTML((p.total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }))}</div>
                 </div>
             </div>
 
@@ -1286,7 +1288,7 @@
             _showModal('No permitido', 'Este pedido ya fue <strong>entregado</strong> y generó una venta, por eso no puede eliminarse. Si necesitas revertirlo, usa <strong>\u201cAnular entrega\u201d</strong> desde Estado del Pedido.');
             return;
         }
-        _showModal('Eliminar pedido', `¿Seguro que deseas eliminar el pedido de <strong>${nombre || 'este cliente'}</strong>? Esta acción no se puede deshacer.`, async () => {
+        _showModal('Eliminar pedido', `¿Seguro que deseas eliminar el pedido de <strong>${escHTML(nombre || 'este cliente')}</strong>? Esta acción no se puede deshacer.`, async () => {
             try {
                 await _deleteDoc(_doc(_db, pathPedidos(), id));
                 if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
@@ -1330,7 +1332,7 @@
                     <div class="grid grid-cols-2 gap-1.5 mb-2">
                         <select id="pvBandEstado" class="text-xs border border-teal-300 rounded p-1.5 bg-white outline-none">
                             <option value="">Todos los estados</option>
-                            ${PV_ESTADOS.map(e => `<option value="${e.key}">${e.label}</option>`).join('')}
+                            ${PV_ESTADOS.map(e => `<option value="${escHTML(e.key)}">${escHTML(e.label)}</option>`).join('')}
                         </select>
                         <select id="pvBandVendedor" class="text-xs border border-teal-300 rounded p-1.5 bg-white outline-none">
                             <option value="">Todos los vendedores</option>
@@ -1339,7 +1341,7 @@
                     ${(esAdmin || rol === 'despachador') ? `<div class="mb-2">
                         <select id="pvBandRuta" class="w-full text-xs border border-blue-300 rounded p-1.5 bg-white outline-none">
                             <option value="">Todas las rutas</option>
-                            ${(window.RUTAS_REPARTO || []).map(r => `<option value="${r}" ${_pvFiltroRuta === r ? 'selected' : ''}>${r}</option>`).join('')}
+                            ${(window.RUTAS_REPARTO || []).map(r => `<option value="${escHTML(r)}" ${_pvFiltroRuta === r ? 'selected' : ''}>${escHTML(r)}</option>`).join('')}
                         </select>
                     </div>` : ''}
                     <label class="flex items-center gap-1.5 text-[11px] text-gray-600 mb-2">
@@ -1376,7 +1378,7 @@
                     const actual = sel.value || _pvFiltroVendedor || '';
                     const vends = [...new Set(_pvPedidos.map(p => p.vendedorNombre).filter(Boolean))].sort();
                     sel.innerHTML = '<option value="">Todos los vendedores</option>' +
-                        vends.map(v => `<option value="${v}" ${v === actual ? 'selected' : ''}>${v}</option>`).join('');
+                        vends.map(v => `<option value="${escHTML(v)}" ${v === actual ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
                 }
                 renderBandeja();
             }, err => {
@@ -1427,7 +1429,7 @@
             cont2.innerHTML = PV_ESTADOS.filter(e => e.key !== 'anulado').map(e => {
                 const n = _pvPedidos.filter(p => (p.estado || 'pendiente') === e.key).length;
                 if (!n) return '';
-                return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-${e.color}-100 text-${e.color}-700 font-bold">${n} ${e.label}</span>`;
+                return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-${escHTML(e.color)}-100 text-${escHTML(e.color)}-700 font-bold">${n} ${escHTML(e.label)}</span>`;
             }).join('');
         }
 
@@ -1472,20 +1474,20 @@
             const esCand = idxCand[p.id] !== undefined;
             const accionDer = _pvModoCorte
                 ? (esCand
-                    ? `<button data-cortar="${p.id}" class="pv-cortar-hasta text-[10px] px-2 py-1.5 rounded bg-[#16305C] text-white font-bold whitespace-nowrap hover:bg-[#0F2346] transition">Cortar hasta aquí</button>`
-                    : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 font-bold whitespace-nowrap">${est.label}</span>`)
-                : `<button data-estado="${p.id}" class="pv-estado-btn text-[10px] px-2 py-1 rounded bg-${est.color}-100 text-${est.color}-700 font-bold shrink-0 whitespace-nowrap hover:ring-2 hover:ring-${est.color}-300 transition">${est.label}</button>`;
+                    ? `<button data-cortar="${escHTML(p.id)}" class="pv-cortar-hasta text-[10px] px-2 py-1.5 rounded bg-[#16305C] text-white font-bold whitespace-nowrap hover:bg-[#0F2346] transition">Cortar hasta aquí</button>`
+                    : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 font-bold whitespace-nowrap">${escHTML(est.label)}</span>`)
+                : `<button data-estado="${escHTML(p.id)}" class="pv-estado-btn text-[10px] px-2 py-1 rounded bg-${escHTML(est.color)}-100 text-${escHTML(est.color)}-700 font-bold shrink-0 whitespace-nowrap hover:ring-2 hover:ring-${escHTML(est.color)}-300 transition">${escHTML(est.label)}</button>`;
             return `<div class="border border-gray-200 rounded-lg p-2.5 ${_pvModoCorte && esCand ? 'bg-purple-50/50 border-purple-200' : ''}">
                 <div class="flex items-center justify-between gap-2 mb-1">
                     <div class="min-w-0">
-                        <button data-detalle="${p.id}" class="pv-ped-nombre text-left font-bold text-gray-800 text-sm truncate hover:text-teal-700 hover:underline">${pos + 1}. ${p.clienteNombre || '(sin cliente)'}</button>
-                        <div class="text-[10px] text-gray-400 truncate">${p.zona || '—'} · ${p.vendedorNombre || '—'}</div>
+                        <button data-detalle="${escHTML(p.id)}" class="pv-ped-nombre text-left font-bold text-gray-800 text-sm truncate hover:text-teal-700 hover:underline">${pos + 1}. ${escHTML(p.clienteNombre || '(sin cliente)')}</button>
+                        <div class="text-[10px] text-gray-400 truncate">${escHTML(p.zona || '—')} · ${escHTML(p.vendedorNombre || '—')}</div>
                     </div>
                     ${accionDer}
                 </div>
                 <div class="flex items-center justify-between text-[11px]">
                     <span class="text-gray-500">${numProd} producto(s) · ${fecha}</span>
-                    <span class="font-black text-indigo-700">${_pvFmtUSD(p.total)}</span>
+                    <span class="font-black text-indigo-700">${escHTML(_pvFmtUSD(p.total))}</span>
                 </div>
             </div>`;
         }).join('');
@@ -1521,14 +1523,14 @@
             const ei = pvEstadoInfo(t.estado);
             const cls = t.tipo === 'avanzar' ? 'bg-[#16305C] hover:bg-[#0F2346] text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50';
             const etq = t.tipo === 'avanzar' ? `Avanzar a ${ei.label}` : `Regresar a ${ei.label}`;
-            return `<button data-estado="${t.estado}" data-tipo="${t.tipo}" class="pv-est-op w-full py-3 rounded-lg font-medium text-sm transition ${cls}">${etq}</button>`;
+            return `<button data-estado="${escHTML(t.estado)}" data-tipo="${escHTML(t.tipo)}" class="pv-est-op w-full py-3 rounded-lg font-medium text-sm transition ${cls}">${escHTML(etq)}</button>`;
         }).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-xs rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden border border-slate-200">
                 <div class="px-5 py-4 border-b border-slate-100">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Cambiar estado</div>
-                    <div class="font-semibold text-slate-800 text-sm truncate">${p.clienteNombre || '(sin cliente)'}</div>
-                    <div class="text-xs text-slate-500 mt-0.5">Estado actual: <span class="font-semibold text-${curInfo.color}-700">${curInfo.label}</span></div>
+                    <div class="font-semibold text-slate-800 text-sm truncate">${escHTML(p.clienteNombre || '(sin cliente)')}</div>
+                    <div class="text-xs text-slate-500 mt-0.5">Estado actual: <span class="font-semibold text-${escHTML(curInfo.color)}-700">${escHTML(curInfo.label)}</span></div>
                 </div>
                 <div class="p-4 space-y-2">
                     ${botones || '<p class="text-sm text-slate-400 text-center py-2">Sin cambios disponibles.</p>'}
@@ -1542,7 +1544,7 @@
             const nuevo = b.dataset.estado, tipo = b.dataset.tipo;
             ov.remove();
             if (tipo === 'atras') {
-                _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${pvEstadoInfo(nuevo).label}</strong>? (cambia el estado del pedido)`, () => cambiarEstadoPedido(id, nuevo), 'Sí, regresar', () => {});
+                _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${escHTML(pvEstadoInfo(nuevo).label)}</strong>? (cambia el estado del pedido)`, () => cambiarEstadoPedido(id, nuevo), 'Sí, regresar', () => {});
             } else {
                 cambiarEstadoPedido(id, nuevo);
             }
@@ -1578,9 +1580,9 @@
             if (pr.cantPaq) partes.push(`${pr.cantPaq} Paq`);
             if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
             return `<div class="flex items-center justify-between py-2.5 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0"><div class="text-sm font-medium text-slate-800 truncate">${pr.presentacion}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${partes.join(' · ') || '—'}</div></div>
-                <span class="text-sm font-semibold text-slate-700 shrink-0">${_pvFmtUSD(pr.subtotal)}</span>
+                <div class="min-w-0"><div class="text-sm font-medium text-slate-800 truncate">${escHTML(pr.presentacion)}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${escHTML(partes.join(' · ') || '—')}</div></div>
+                <span class="text-sm font-semibold text-slate-700 shrink-0">${escHTML(_pvFmtUSD(pr.subtotal))}</span>
             </div>`;
         }).join('');
 
@@ -1588,12 +1590,12 @@
         const histRows = (p.historialEstados || []).map(h => {
             const ei = pvEstadoInfo(h.estado);
             const f = h.fecha ? new Date(h.fecha).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            return `<div class="flex items-center gap-2 text-[11px] text-slate-500 py-0.5"><span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(ei.color)}"></span>${ei.label} · ${f}</div>`;
+            return `<div class="flex items-center gap-2 text-[11px] text-slate-500 py-0.5"><span class="w-1.5 h-1.5 rounded-full ${_pvDotColor(ei.color)}"></span>${escHTML(ei.label)} · ${f}</div>`;
         }).join('');
 
         const btnSiguiente = siguiente ? (() => {
             const s = pvEstadoInfo(siguiente);
-            return `<button id="pvAvanzar" class="flex-1 py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition">Marcar como ${s.label}</button>`;
+            return `<button id="pvAvanzar" class="flex-1 py-3 bg-[#16305C] text-white rounded-lg font-medium text-sm hover:bg-[#0F2346] transition">Marcar como ${escHTML(s.label)}</button>`;
         })() : '<div class="flex-1 text-center py-3 text-emerald-600 font-medium text-sm">Pedido entregado</div>';
 
         const dotColorHdr = _pvDotColor(est.color);
@@ -1601,10 +1603,10 @@
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Pedido</div>
-                    <div class="font-semibold text-base leading-tight truncate">${p.clienteNombre || '(sin cliente)'}</div>
-                    <div class="text-xs text-slate-300 truncate mt-0.5">${p.clienteNombrePersonal || ''}${p.zona ? ' &middot; ' + p.zona : ''}</div>
+                    <div class="font-semibold text-base leading-tight truncate">${escHTML(p.clienteNombre || '(sin cliente)')}</div>
+                    <div class="text-xs text-slate-300 truncate mt-0.5">${escHTML(p.clienteNombrePersonal || '')}${p.zona ? ' &middot; ' + escHTML(p.zona) : ''}</div>
                     <div class="mt-2 inline-flex items-center gap-1.5 text-[11px] text-slate-200">
-                        <span class="w-2 h-2 rounded-full ${dotColorHdr}"></span>${est.label}${p.vendedorNombre ? ' &middot; Ruta: ' + p.vendedorNombre : ''}
+                        <span class="w-2 h-2 rounded-full ${dotColorHdr}"></span>${escHTML(est.label)}${p.vendedorNombre ? ' &middot; Ruta: ' + escHTML(p.vendedorNombre) : ''}
                     </div>
                 </div>
                 <div class="overflow-y-auto p-5 flex-1">
@@ -1613,7 +1615,7 @@
                         <div class="border border-slate-200 rounded-lg overflow-hidden">${prodRows || '<p class="text-xs text-slate-400 py-3 px-3">Sin productos</p>'}</div>
                         <div class="flex justify-between items-center mt-3 pt-3 border-t border-slate-100">
                             <span class="text-sm font-medium text-slate-600">Total</span>
-                            <span class="text-lg font-semibold text-slate-800">${_pvFmtUSD(p.total)}</span>
+                            <span class="text-lg font-semibold text-slate-800">${escHTML(_pvFmtUSD(p.total))}</span>
                         </div>
                     </div>
                     ${histRows ? `<div class="bg-slate-50 rounded-lg p-3 border border-slate-100"><h4 class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Historial</h4>${histRows}</div>` : ''}
@@ -1637,7 +1639,7 @@
 
         if (siguiente) document.getElementById('pvAvanzar')?.addEventListener('click', () => cambiarEstadoPedido(p.id, siguiente));
         if (anterior && p.estado !== 'entregado') document.getElementById('pvRetroceder')?.addEventListener('click', () => {
-            _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${pvEstadoInfo(anterior).label}</strong>? (esto NO es cerrar; cambia el estado del pedido)`, () => cambiarEstadoPedido(p.id, anterior), 'Sí, regresar', () => {});
+            _showModal('Regresar estado', `¿Seguro que quieres regresar el pedido a <strong>${escHTML(pvEstadoInfo(anterior).label)}</strong>? (esto NO es cerrar; cambia el estado del pedido)`, () => cambiarEstadoPedido(p.id, anterior), 'Sí, regresar', () => {});
         });
         if (puedeAnular) document.getElementById('pvAnularEntrega')?.addEventListener('click', () => anularEntrega(p));
 
@@ -1693,17 +1695,17 @@
         const filas = tipos.map(t => `
             <div class="flex items-center justify-between gap-3 py-2.5 px-3 border-b border-slate-100 last:border-0">
                 <div class="min-w-0">
-                    <div class="text-sm font-medium text-slate-800">${t}</div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">Entregadas: ${cajasPorTipo[t]} Cj</div>
+                    <div class="text-sm font-medium text-slate-800">${escHTML(t)}</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">Entregadas: ${escHTML(cajasPorTipo[t])} Cj</div>
                 </div>
-                <input type="number" min="0" value="0" inputmode="numeric" data-tipo="${t}"
+                <input type="number" min="0" value="0" inputmode="numeric" data-tipo="${escHTML(t)}"
                     class="pv-vac-input w-20 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-cyan-500 outline-none">
             </div>`).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Entrega · Vacíos</div>
-                    <div class="font-semibold text-base leading-tight truncate">${pedido.clienteNombre || '(sin cliente)'}</div>
+                    <div class="font-semibold text-base leading-tight truncate">${escHTML(pedido.clienteNombre || '(sin cliente)')}</div>
                     <div class="text-xs text-slate-300 mt-0.5">Ingresa cuántos vacíos devolvió el cliente.</div>
                 </div>
                 <div class="overflow-y-auto p-5 flex-1">
@@ -1887,12 +1889,12 @@
             if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
             document.getElementById('pvLPDetOverlay')?.remove();
             document.getElementById('pvPedDetOverlay')?.remove();
-            if (_showModal) _showModal('Pedido entregado', `Se entregó el pedido de <strong>${pedido.clienteNombre || 'el cliente'}</strong>. El inventario se ajustó y la venta quedó registrada.`);
+            if (_showModal) _showModal('Pedido entregado', `Se entregó el pedido de <strong>${escHTML(pedido.clienteNombre || 'el cliente')}</strong>. El inventario se ajustó y la venta quedó registrada.`);
         } catch (e) {
             if (e && e.message === 'STOCK_INSUFICIENTE' && e.faltantes) {
                 const fmt = (u) => `${u} und.`;
                 if (_showModal) _showModal('Stock insuficiente',
-                    `No se puede entregar: el inventario del vendedor no alcanza para:<br><br>${e.faltantes.map(f => `• <b>${f.nombre}</b>: hay ${fmt(f.hay)}, se entregan ${fmt(f.pide)}`).join('<br>')}<br><br>Corrija el inventario (Recarga o Edición de Inventario) y vuelva a intentar.`);
+                    `No se puede entregar: el inventario del vendedor no alcanza para:<br><br>${e.faltantes.map(f => `• <b>${escHTML(f.nombre)}</b>: hay ${escHTML(fmt(f.hay))}, se entregan ${escHTML(fmt(f.pide))}`).join('<br>')}<br><br>Corrija el inventario (Recarga o Edición de Inventario) y vuelva a intentar.`);
                 return;
             }
             console.error('Error entregando pedido:', e);
@@ -1926,7 +1928,7 @@
         // en entregas anteriores a este cambio se usa lo despachado.
         const _aDevolver = (d) => (d.unidadesDescontadas != null ? d.unidadesDescontadas : (d.unidadesDespacho || 0));
 
-        _showModal('Anular entrega', `¿Seguro que deseas anular la entrega del pedido de <strong>${pedido.clienteNombre || 'este cliente'}</strong>?<br><br>Se devolverá el inventario, se eliminará la venta generada y el pedido volverá a <strong>\u201ccargado\u201d</strong>.`, async () => {
+        _showModal('Anular entrega', `¿Seguro que deseas anular la entrega del pedido de <strong>${escHTML(pedido.clienteNombre || 'este cliente')}</strong>?<br><br>Se devolverá el inventario, se eliminará la venta generada y el pedido volverá a <strong>\u201ccargado\u201d</strong>.`, async () => {
             try {
                 const vendedorId = pedido.vendedorId;
                 const invBase = `artifacts/${_appId}/users/${vendedorId}/inventario`;
@@ -1980,7 +1982,7 @@
                 if (window.invalidarComprometidoCache) window.invalidarComprometidoCache();
                 document.getElementById('pvPedDetOverlay')?.remove();
                 document.getElementById('pvLPDetOverlay')?.remove();
-                if (_showModal) _showModal('Entrega anulada', `Se anuló la entrega del pedido de <strong>${pedido.clienteNombre || 'el cliente'}</strong>. El inventario se devolvió y la venta se eliminó.`);
+                if (_showModal) _showModal('Entrega anulada', `Se anuló la entrega del pedido de <strong>${escHTML(pedido.clienteNombre || 'el cliente')}</strong>. El inventario se devolvió y la venta se eliminó.`);
             } catch (e) {
                 console.error('Error anulando entrega:', e);
                 if (_showModal) _showModal('Error', 'No se pudo anular la entrega. Verifica la conexión e intenta de nuevo.');
@@ -2107,8 +2109,8 @@
             if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
             return `<tr>
                 <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(pr.presentacion || '').toUpperCase()}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(pr.marca || '')}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ')}</div>` : ''}</td>
-                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
+                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${escHTML((pr.presentacion || '').toUpperCase())}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(escHTML(pr.marca || ''))}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${escHTML(Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    '))}</div>` : ''}</td>
+                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${escHTML(partes.join(' + ') || '-')}</td>
             </tr>`;
         }).join('');
 
@@ -2122,9 +2124,9 @@
                             <div style="font-size:22px;">(documento interno - no es factura)</div>
                         </div>
                         <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                            <div>CLIENTE: ${(p.clienteNombre || '-').toUpperCase()}</div>
-                            <div>RUTA: ${(p.ruta || p.zona || '-')}</div>
-                            <div>VENDEDOR: ${(p.vendedorNombre || '-')}</div>
+                            <div>CLIENTE: ${escHTML((p.clienteNombre || '-').toUpperCase())}</div>
+                            <div>RUTA: ${(escHTML(p.ruta || p.zona || '-'))}</div>
+                            <div>VENDEDOR: ${(escHTML(p.vendedorNombre || '-'))}</div>
                             <div>FECHA: ${fecha} ${hora}</div>
                         </div>
                         <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
@@ -2138,7 +2140,7 @@
                             <tbody>${filas || '<tr><td colspan="3" style="padding:16px;text-align:center;font-size:26px;">Sin productos disponibles</td></tr>'}</tbody>
                         </table>
                         <div style="margin-top:40px;padding-top:16px;border-top:2px dashed #000;font-size:26px;line-height:1.8;">
-                            <div>CARGADO POR: ${(quienCarga || '').toUpperCase()}</div>
+                            <div>CARGADO POR: ${escHTML((quienCarga || '').toUpperCase())}</div>
                             <div style="margin-top:12px;">RECIBIDO (CLIENTE): _______________</div>
                             <div style="margin-top:12px;">FIRMA: __________________________</div>
                         </div>
@@ -2206,8 +2208,8 @@
             if (pr.cantUnd) partes.push(`${pr.cantUnd} Und`);
             return `<tr>
                 <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(pr.presentacion || '').toUpperCase()}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(pr.marca || '')}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ')}</div>` : ''}</td>
-                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
+                <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${escHTML((pr.presentacion || '').toUpperCase())}${pr.parcial ? ' (PARCIAL)' : ''} <span style="font-size:22px;">${(escHTML(pr.marca || ''))}</span>${(pr.modelosDistribucion && Object.keys(pr.modelosDistribucion).length) ? `<div style="font-size:22px;padding-left:18px;">&#8627; ${escHTML(Object.entries(pr.modelosDistribucion).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    '))}</div>` : ''}</td>
+                <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${escHTML(partes.join(' + ') || '-')}</td>
             </tr>`;
         }).join('');
 
@@ -2221,9 +2223,9 @@
                             <div style="font-size:22px;">(documento interno - no es factura)</div>
                         </div>
                         <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                            <div>CLIENTE: ${(p.clienteNombre || '-').toUpperCase()}</div>
-                            <div>RUTA: ${(p.ruta || p.zona || '-')}</div>
-                            <div>VENDEDOR: ${(p.vendedorNombre || '-')}</div>
+                            <div>CLIENTE: ${escHTML((p.clienteNombre || '-').toUpperCase())}</div>
+                            <div>RUTA: ${(escHTML(p.ruta || p.zona || '-'))}</div>
+                            <div>VENDEDOR: ${(escHTML(p.vendedorNombre || '-'))}</div>
                             <div>FECHA: ${fecha} ${hora}</div>
                         </div>
                         <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
@@ -2237,7 +2239,7 @@
                             <tbody>${filas || '<tr><td colspan="3" style="padding:16px;text-align:center;font-size:26px;">Sin productos</td></tr>'}</tbody>
                         </table>
                         <div style="margin-top:40px;padding-top:16px;border-top:2px dashed #000;font-size:26px;line-height:1.8;">
-                            <div>CARGADO POR: ${(quienCarga || '').toUpperCase()}</div>
+                            <div>CARGADO POR: ${escHTML((quienCarga || '').toUpperCase())}</div>
                             <div style="margin-top:12px;">FIRMA: __________________________</div>
                             <div style="margin-top:12px;">RECIBIDO (CLIENTE): _______________</div>
                         </div>
@@ -2322,14 +2324,14 @@
             const vPor = prod.ventaPor || { cj: pr.cantCj > 0, paq: pr.cantPaq > 0, und: true };
             const campo = (tipo, label, val) => `
                 <div class="flex items-center gap-1">
-                    <input type="number" min="0" value="${val || 0}" data-pid="${pr.id}" data-tipo="${tipo}"
+                    <input type="number" min="0" value="${escHTML(val || 0)}" data-pid="${escHTML(pr.id)}" data-tipo="${tipo}"
                            class="pv-edit-inp w-12 p-1 text-center border rounded text-xs font-bold">
                     <span class="text-[9px] text-gray-400">${label}</span>
                 </div>`;
             return `<div class="border border-gray-200 rounded-lg p-2 mb-1.5">
                 <div class="flex items-center justify-between mb-1">
-                    <div class="text-xs font-bold text-gray-700 truncate">${pr.presentacion}</div>
-                    <button class="pv-edit-del text-[10px] text-red-400 hover:underline shrink-0" data-id="${pr.id}">quitar</button>
+                    <div class="text-xs font-bold text-gray-700 truncate">${escHTML(pr.presentacion)}</div>
+                    <button class="pv-edit-del text-[10px] text-red-400 hover:underline shrink-0" data-id="${escHTML(pr.id)}">quitar</button>
                 </div>
                 <div class="flex gap-2">
                     ${vPor.cj ? campo('cantCj', 'Cj', pr.cantCj) : ''}
@@ -2474,7 +2476,7 @@
         const vendedores = _pvUsuarios.filter(u => u.role === 'user' || u.role === 'vendedor');
         const selV = document.getElementById('pvInvVendedor');
         selV.innerHTML = '<option value="">— Elige la ruta —</option>' +
-            vendedores.map(u => `<option value="${u.id}">${_pvNombreVendedor(u)}${u.zonaPreventa ? ' · ' + u.zonaPreventa : ''}</option>`).join('');
+            vendedores.map(u => `<option value="${escHTML(u.id)}">${escHTML(_pvNombreVendedor(u))}${u.zonaPreventa ? escHTML(' · ' + u.zonaPreventa) : ''}</option>`).join('');
         selV.addEventListener('change', () => cargarInvDeRuta(selV.value));
 
         document.getElementById('pvInvBuscar').addEventListener('input', renderInvProductos);
@@ -2517,14 +2519,14 @@
         let lastSeg = null;
         lista.forEach(prod => {
             const seg = prod.segmento || 'Sin segmento';
-            if (seg !== lastSeg) { lastSeg = seg; html += `<div class="bg-gray-100 px-2 py-1 font-bold text-[11px] text-gray-600 sticky top-0">${seg}</div>`; }
+            if (seg !== lastSeg) { lastSeg = seg; html += `<div class="bg-gray-100 px-2 py-1 font-bold text-[11px] text-gray-600 sticky top-0">${escHTML(seg)}</div>`; }
             const asignado = _pvInvRutaActual[prod.id]?.cantCajas || 0;
             html += `<div class="flex items-center gap-2 py-1 px-2 border-b border-gray-50">
-                <input type="number" min="0" value="${asignado}" data-pid="${prod.id}"
+                <input type="number" min="0" value="${escHTML(asignado)}" data-pid="${escHTML(prod.id)}"
                        class="pv-inv-inp w-16 p-1 text-center border rounded text-sm font-bold focus:ring-2 focus:ring-blue-400">
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs font-medium text-gray-700 truncate">${prod.presentacion}</div>
-                    <div class="text-[10px] text-gray-400">${prod.marca || 'S/M'} · cajas asignadas</div>
+                    <div class="text-xs font-medium text-gray-700 truncate">${escHTML(prod.presentacion)}</div>
+                    <div class="text-[10px] text-gray-400">${escHTML(prod.marca || 'S/M')} · cajas asignadas</div>
                 </div>
             </div>`;
         });
@@ -2551,7 +2553,7 @@
                 actualizado: new Date().toISOString(),
                 actualizadoPor: _userId
             }, { merge: true });
-            if (_showModal) _showModal('Inventario guardado', `El inventario de la ruta de <strong>${_pvNombreVendedor(v)}</strong> se guardó correctamente.`);
+            if (_showModal) _showModal('Inventario guardado', `El inventario de la ruta de <strong>${escHTML(_pvNombreVendedor(v))}</strong> se guardó correctamente.`);
             btn.textContent = 'Guardar inventario de la ruta';
             btn.disabled = false;
         } catch (e) {
@@ -2632,18 +2634,18 @@
                 if (c.totalUnd) partes.push(`${c.totalUnd} Und`);
                 const _md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('  ·  ') : '';
                 return `<tr class="border-b border-slate-100">
-                    <td class="py-1.5 px-2 text-xs text-slate-700">${(c.presentacion || '').toUpperCase()} <span class="text-slate-400">${c.marca || ''}</span>${_md ? `<div class="text-[10px] text-indigo-600 mt-0.5">${_md}</div>` : ''}</td>
-                    <td class="py-1.5 px-2 text-xs text-right font-semibold text-slate-800 whitespace-nowrap">${partes.join(' + ') || '-'}</td>
+                    <td class="py-1.5 px-2 text-xs text-slate-700">${escHTML((c.presentacion || '').toUpperCase())} <span class="text-slate-400">${escHTML(c.marca || '')}</span>${_md ? `<div class="text-[10px] text-indigo-600 mt-0.5">${escHTML(_md)}</div>` : ''}</td>
+                    <td class="py-1.5 px-2 text-xs text-right font-semibold text-slate-800 whitespace-nowrap">${escHTML(partes.join(' + ') || '-')}</td>
                 </tr>`;
             }).join('');
-            return `<tr><td colspan="2" class="pt-3 pb-1 px-2 text-[11px] font-bold text-purple-700 uppercase tracking-wide">${g.rubro}</td></tr>${filasG}`;
+            return `<tr><td colspan="2" class="pt-3 pb-1 px-2 text-[11px] font-bold text-purple-700 uppercase tracking-wide">${escHTML(g.rubro)}</td></tr>${filasG}`;
         }).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-purple-700 text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-purple-200 font-semibold">Corte de Carga · ${new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' })} ${new Date().toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' })}</div>
                     <div class="font-semibold text-base">${pedidos.length} pedido(s) · ${clientes.length} cliente(s)</div>
-                    <div class="text-[11px] text-purple-100 mt-1 leading-snug"><span class="text-purple-300">Clientes:</span> ${clientes.join(' · ') || '-'}</div>
+                    <div class="text-[11px] text-purple-100 mt-1 leading-snug"><span class="text-purple-300">Clientes:</span> ${escHTML(clientes.join(' · ') || '-')}</div>
                 </div>
                 <div class="overflow-y-auto p-4 flex-1"><table class="w-full"><tbody>${filas}</tbody></table></div>
                 <div class="p-4 border-t border-slate-100 shrink-0 space-y-2">
@@ -2701,11 +2703,11 @@
                 const _md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join('    ') : '';
                 return `<tr>
                     <td style="padding:6px 4px;text-align:center;font-size:34px;border-bottom:1px solid #000;">[ ]</td>
-                    <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${(c.presentacion || '').toUpperCase()} <span style="font-size:22px;">${c.marca || ''}</span>${_md ? `<div style="font-size:22px;padding-left:18px;">${_md}</div>` : ''}</td>
-                    <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${partes.join(' + ') || '-'}</td>
+                    <td style="padding:6px 4px;font-size:28px;border-bottom:1px solid #000;">${escHTML((c.presentacion || '').toUpperCase())} <span style="font-size:22px;">${escHTML(c.marca || '')}</span>${_md ? `<div style="font-size:22px;padding-left:18px;">${escHTML(_md)}</div>` : ''}</td>
+                    <td style="padding:6px 4px;text-align:right;font-size:28px;border-bottom:1px solid #000;">${escHTML(partes.join(' + ') || '-')}</td>
                 </tr>`;
             }).join('');
-            return `<tr><td colspan="3" style="padding:16px 4px 4px;font-size:26px;font-weight:800;text-transform:uppercase;border-bottom:3px solid #000;">${g.rubro}</td></tr>${filasG}`;
+            return `<tr><td colspan="3" style="padding:16px 4px 4px;font-size:26px;font-weight:800;text-transform:uppercase;border-bottom:3px solid #000;">${escHTML(g.rubro)}</td></tr>${filasG}`;
         }).join('');
         const clientesTxt = (corte.clientes || []).join(' · ') || '-';
         const prevRubros = _pvAgruparPorRubro(corte.consolidado || []).map(g => {
@@ -2714,10 +2716,10 @@
                 if (c.totalCj)  partes.push(`${c.totalCj} Cj`);
                 if (c.totalPaq) partes.push(`${c.totalPaq} Paq`);
                 if (c.totalUnd) partes.push(`${c.totalUnd} Und`);
-                const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="text-[10px] text-indigo-600">${Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · ')}</div>` : '';
-                return `<div class="flex justify-between gap-2 py-1 border-b border-slate-50"><div class="min-w-0 text-xs text-slate-700">${(c.presentacion || '').toUpperCase()} <span class="text-slate-400">${c.marca || ''}</span>${md}</div><div class="text-xs font-semibold text-slate-800 whitespace-nowrap text-right">${partes.join(' + ') || '-'}<div class="text-[10px] text-slate-400 font-normal">${c.totalUnidades || 0} u</div></div></div>`;
+                const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="text-[10px] text-indigo-600">${escHTML(Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · '))}</div>` : '';
+                return `<div class="flex justify-between gap-2 py-1 border-b border-slate-50"><div class="min-w-0 text-xs text-slate-700">${escHTML((c.presentacion || '').toUpperCase())} <span class="text-slate-400">${escHTML(c.marca || '')}</span>${md}</div><div class="text-xs font-semibold text-slate-800 whitespace-nowrap text-right">${escHTML(partes.join(' + ') || '-')}<div class="text-[10px] text-slate-400 font-normal">${escHTML(c.totalUnidades || 0)} u</div></div></div>`;
             }).join('');
-            return `<div class="mb-2"><div class="text-[11px] font-bold text-purple-700 uppercase tracking-wide mb-0.5">${g.rubro}</div>${items}</div>`;
+            return `<div class="mb-2"><div class="text-[11px] font-bold text-purple-700 uppercase tracking-wide mb-0.5">${escHTML(g.rubro)}</div>${items}</div>`;
         }).join('');
         const ov = document.createElement('div');
         ov.id = 'pvTicketOverlay';
@@ -2726,9 +2728,9 @@
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col border border-slate-200">
                 <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Corte de Carga · ${fecha} ${hora}</div>
-                    <div class="font-semibold text-base">${corte.totalPedidos || 0} pedido(s)</div>
-                    <div class="text-[11px] text-slate-300 mt-1 leading-snug"><span class="text-slate-400">Clientes:</span> ${clientesTxt}</div>
-                    <div class="text-[10px] text-[#BBD2EE] mt-0.5">Despachador: ${corte.despachadorNombre || '-'}</div>
+                    <div class="font-semibold text-base">${escHTML(corte.totalPedidos || 0)} pedido(s)</div>
+                    <div class="text-[11px] text-slate-300 mt-1 leading-snug"><span class="text-slate-400">Clientes:</span> ${escHTML(clientesTxt)}</div>
+                    <div class="text-[10px] text-[#BBD2EE] mt-0.5">Despachador: ${escHTML(corte.despachadorNombre || '-')}</div>
                 </div>
                 <div class="overflow-y-auto p-4 flex-1">${prevRubros || '<p class="text-sm text-slate-400 text-center py-4">Sin productos</p>'}</div>
                 <div class="p-3 border-t border-slate-100 shrink-0 grid grid-cols-2 gap-2">
@@ -2755,10 +2757,10 @@
                         <div style="font-size:22px;">(documento interno - no es factura)</div>
                     </div>
                     <div style="font-size:28px;margin-top:24px;line-height:1.4;">
-                        <div>PEDIDOS: ${corte.totalPedidos} &middot; CLIENTES: ${(corte.clientes || []).length}</div>
-                        <div>DESPACHADOR: ${corte.despachadorNombre || '-'}</div>
+                        <div>PEDIDOS: ${escHTML(corte.totalPedidos)} &middot; CLIENTES: ${(corte.clientes || []).length}</div>
+                        <div>DESPACHADOR: ${escHTML(corte.despachadorNombre || '-')}</div>
                         <div>FECHA: ${fecha} ${hora}</div>
-                        <div style="margin-top:8px;">CLIENTES: ${(corte.clientes || []).join(', ') || '-'}</div>
+                        <div style="margin-top:8px;">CLIENTES: ${escHTML((corte.clientes || []).join(', ') || '-')}</div>
                     </div>
                     <table style="width:100%;border-collapse:collapse;font-size:28px;margin-top:20px;">
                         <thead><tr>
@@ -2785,22 +2787,22 @@
         const hora = fechaD.toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' });
         const grupos = _pvAgruparPorRubro(corte.consolidado || []);
         const cuerpo = grupos.map(g => `
-            <div class="rubro">${g.rubro}</div>
+            <div class="rubro">${escHTML(g.rubro)}</div>
             <table>
                 <thead><tr>
                     <th class="ok">OK</th><th>Producto</th><th>Marca</th>
                     <th class="c">Cajas</th><th class="c">Paq</th><th class="c">Und</th><th class="c">Total Und</th>
                 </tr></thead>
                 <tbody>${g.items.map(c => {
-                    const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="mod">${Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · ')}</div>` : '';
+                    const md = (c.modelosTotales && Object.keys(c.modelosTotales).length) ? `<div class="mod">${escHTML(Object.entries(c.modelosTotales).filter(([, v]) => v > 0).map(([m, v]) => `${m}: ${v}`).join(' · '))}</div>` : '';
                     return `<tr>
                         <td class="c">[ ]</td>
-                        <td>${(c.presentacion || '').toUpperCase()}${md}</td>
-                        <td>${c.marca || ''}</td>
-                        <td class="c">${c.totalCj || 0}</td>
-                        <td class="c">${c.totalPaq || 0}</td>
-                        <td class="c">${c.totalUnd || 0}</td>
-                        <td class="c"><b>${c.totalUnidades || 0}</b></td>
+                        <td>${escHTML((c.presentacion || '').toUpperCase())}${md}</td>
+                        <td>${escHTML(c.marca || '')}</td>
+                        <td class="c">${escHTML(c.totalCj || 0)}</td>
+                        <td class="c">${escHTML(c.totalPaq || 0)}</td>
+                        <td class="c">${escHTML(c.totalUnd || 0)}</td>
+                        <td class="c"><b>${escHTML(c.totalUnidades || 0)}</b></td>
                     </tr>`;
                 }).join('')}</tbody>
             </table>`).join('');
@@ -2828,10 +2830,10 @@
                 <div class="fine">(documento interno - no es factura)</div>
             </div>
             <div class="meta">
-                <div><b>Pedidos:</b> ${corte.totalPedidos} &nbsp;·&nbsp; <b style="min-width:0">Clientes:</b> ${(corte.clientes || []).length}</div>
-                <div><b>Despachador:</b> ${corte.despachadorNombre || '-'}</div>
+                <div><b>Pedidos:</b> ${escHTML(corte.totalPedidos)} &nbsp;·&nbsp; <b style="min-width:0">Clientes:</b> ${(corte.clientes || []).length}</div>
+                <div><b>Despachador:</b> ${escHTML(corte.despachadorNombre || '-')}</div>
                 <div><b>Fecha:</b> ${fecha} ${hora}</div>
-                <div><b>Clientes:</b> ${(corte.clientes || []).join(', ') || '-'}</div>
+                <div><b>Clientes:</b> ${escHTML((corte.clientes || []).join(', ') || '-')}</div>
             </div>
             ${cuerpo || '<p style="text-align:center;">Sin productos</p>'}
             <div class="foot">Total de productos a cargar en el camión.</div>

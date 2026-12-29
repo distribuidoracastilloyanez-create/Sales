@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     let _db, _userId, _userRole, _appId, _mainContent, _showMainMenu, _collection, _getDocs, _floatingControls, _doc, _setDoc, _getDoc, _showModal, _onSnapshot;
     
@@ -116,7 +118,7 @@
                         ${window.Comun.cabeceraCard('Catálogo', title, 'backToCatalogoMenuBtn')}
                         <div id="catalogo-container-wrapper" class="max-h-[calc(100vh-11rem)] overflow-y-auto">
                             <div id="catalogo-para-imagen">
-                                <h2 class="text-2xl md:text-3xl font-bold mb-1 text-center text-gray-900">${title}</h2>
+                                <h2 class="text-2xl md:text-3xl font-bold mb-1 text-center text-gray-900">${escHTML(title)}</h2>
                                 <p class="text-center text-gray-700 text-xs md:text-sm">DISTRIBUIDORA CASTILLO YAÑEZ C.A</p>
                                 <p class="text-center text-gray-500 mb-4 text-[11px] md:text-xs italic">(Precios incluyen IVA)</p>
                                 <div id="tasa-input-container" class="mb-4">
@@ -239,7 +241,7 @@
             _gruposCache.forEach(groupName => { 
                 html += `<table class="min-w-full bg-transparent text-sm mb-4"> 
                             <thead class="text-black"> 
-                                <tr><th colspan="2" class="py-1.5 px-2 md:px-4 bg-gray-200 font-black text-left text-base rounded-t-lg border-b-2 border-gray-400 uppercase tracking-wider">${groupName}</th></tr> 
+                                <tr><th colspan="2" class="py-1.5 px-2 md:px-4 bg-gray-200 font-black text-left text-base rounded-t-lg border-b-2 border-gray-400 uppercase tracking-wider">${escHTML(groupName)}</th></tr> 
                                 <tr> 
                                     <th class="py-1 px-2 md:px-4 text-left font-bold text-xs border-b border-gray-300 text-gray-700 uppercase">Marca - Presentación</th> 
                                     <th class="py-1 px-2 md:px-4 text-right font-bold text-xs border-b border-gray-300 price-toggle cursor-pointer hover:bg-gray-100 uppercase" onclick="window.toggleCatalogoMoneda()" title="Clic para cambiar">${monLabel} <span class="text-[10px]">⇆</span></th> 
@@ -261,12 +263,12 @@
                     else{pMostrado=`$${pBaseUSD.toFixed(2)}`;} 
                     
                     // Mostrar "Marca - Presentación"
-                    const marcaText = p.marca ? `<span class="font-bold text-gray-800">${p.marca}</span> - ` : '';
+                    const marcaText = p.marca ? `<span class="font-bold text-gray-800">${escHTML(p.marca)}</span> - ` : '';
                     
                     html+=`<tr class="border-b border-gray-200 last:border-0 hover:bg-gray-50 transition-colors">
                                     <td class="py-1 px-2 align-middle">
-                                        ${marcaText}${dPres} 
-                                        ${uInfo?`<span class="inline-block ml-1 text-[10px] text-gray-500 font-semibold">${uInfo}</span>`:''}
+                                        ${marcaText}${escHTML(dPres)} 
+                                        ${uInfo?`<span class="inline-block ml-1 text-[10px] text-gray-500 font-semibold">${escHTML(uInfo)}</span>`:''}
                                     </td>
                                     <td class="py-1 px-2 text-right font-bold align-middle text-gray-900">${pMostrado}</td>
                                </tr>`; 
@@ -320,7 +322,7 @@
                 groupsPage.forEach(groupName=>{
                     contHtml+=`<table class="min-w-full bg-transparent text-sm mb-2"> 
                                 <thead class="text-black"> 
-                                    <tr><th colspan="2" class="py-1 px-2 bg-gray-200 font-black text-left text-base uppercase border-b-2 border-gray-400">${groupName}</th></tr> 
+                                    <tr><th colspan="2" class="py-1 px-2 bg-gray-200 font-black text-left text-base uppercase border-b-2 border-gray-400">${escHTML(groupName)}</th></tr> 
                                     <tr><th class="py-0.5 px-2 text-left font-bold text-[11px] border-b border-gray-300 text-gray-700">MARCA - PRESENTACIÓN</th><th class="py-0.5 px-2 text-right font-bold text-[11px] border-b border-gray-300 text-gray-700">${monLabel}</th></tr> 
                                 </thead><tbody>`; 
                     const prodsGroup=_productosAgrupadosCache[groupName]||[]; 
@@ -332,12 +334,12 @@
                         
                         let pMostrado=_catalogoMonedaActual==='COP'&&_catalogoTasaCOP>0?`COP ${(Math.ceil((pBaseUSD*_catalogoTasaCOP)/100)*100).toLocaleString('es-CO')}`:`$${pBaseUSD.toFixed(2)}`; 
                         
-                        const marcaText = p.marca ? `<span class="font-bold text-gray-800">${p.marca}</span> - ` : '';
+                        const marcaText = p.marca ? `<span class="font-bold text-gray-800">${escHTML(p.marca)}</span> - ` : '';
                         
                         contHtml+=`<tr class="border-b border-gray-200 last:border-0">
                                         <td class="py-1 px-2 align-middle">
-                                            ${marcaText}${dPres} 
-                                            ${uInfo?`<span class="inline-block ml-1 text-[10px] text-gray-500 font-semibold">${uInfo}</span>`:''}
+                                            ${marcaText}${escHTML(dPres)} 
+                                            ${uInfo?`<span class="inline-block ml-1 text-[10px] text-gray-500 font-semibold">${escHTML(uInfo)}</span>`:''}
                                         </td>
                                         <td class="py-1 px-2 text-right font-bold align-middle text-gray-900">${pMostrado}</td>
                                    </tr>`; 
@@ -347,7 +349,7 @@
                 contHtml+='</div>'; 
                 
                 const fPageHtml = `<div class="bg-white p-4" style="width: 800px; box-shadow: none; border: 1px solid #eee;"> 
-                                        <h2 class="text-2xl font-bold mb-1 text-center">${title}</h2> 
+                                        <h2 class="text-2xl font-bold mb-1 text-center">${escHTML(title)}</h2> 
                                         <p class="text-center mb-0.5 text-xs">DISTRIBUIDORA CASTILLO YAÑEZ C.A</p> 
                                         <p class="text-center mb-2 text-xs italic">(Precios incluyen IVA)</p> 
                                         ${contHtml} 
@@ -387,7 +389,7 @@
 
         } catch (error) { 
             console.error("Error generating catalog image: ", error); 
-            _showModal('Error Grave', `Error al generar: ${error.message || error}`); 
+            _showModal('Error Grave', `Error al generar: ${escHTML(error.message || error)}`); 
         } finally { 
             if(shareBtn){shareBtn.textContent='Generar Imagen'; shareBtn.disabled=false;} 
             if(tasaCont)tasaCont.classList.remove('hidden'); 

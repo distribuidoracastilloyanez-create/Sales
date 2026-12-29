@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════════════
 // MÓDULO GESTIÓN DE ADC (equipos de frío de la compañía)
 //
@@ -137,7 +139,7 @@
                         </div>
 
                         <div id="adcFiltros" class="grid grid-cols-2 gap-1.5 mb-2">
-                            <select id="adcFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro: todos</option>${RUBROS.map(r => `<option value="${r}">${r}</option>`).join('')}</select>
+                            <select id="adcFRubro" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Rubro: todos</option>${RUBROS.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}</select>
                             <select id="adcFTipo" class="text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none"><option value="">Tipo: todos</option></select>
                         </div>
 
@@ -178,7 +180,7 @@
         await migrarDesdeArchivos();
 
         const selT = document.getElementById('adcFTipo');
-        if (selT) selT.innerHTML = '<option value="">Tipo: todos</option>' + _tipos.map(t => `<option value="${t}">${t}</option>`).join('');
+        if (selT) selT.innerHTML = '<option value="">Tipo: todos</option>' + _tipos.map(t => `<option value="${escHTML(t)}">${escHTML(t)}</option>`).join('');
 
         _vistaActual = 'lista';
         const pintarVista = () => {
@@ -240,7 +242,7 @@
                     notaRegularizacion: nota || 'Equipo hallado en campo, sin registro previo.',
                     creado: new Date().toISOString(), actualizado: new Date().toISOString(), actualizadoPor: _userId };
             await _setDoc(_doc(_db, pathEquipos(), cod), datos, { merge: true });
-            _showModal('Marcado', `El equipo <strong>${cod}</strong> quedó en la lista <strong>Por regularizar</strong>.`);
+            _showModal('Marcado', `El equipo <strong>${escHTML(cod)}</strong> quedó en la lista <strong>Por regularizar</strong>.`);
             await cargarEquipos();
             renderLista('regular');
         } catch (e) { _showModal('Error', 'No se pudo marcar el equipo.'); }
@@ -275,8 +277,8 @@
         if (!lista.length) {
             cont.innerHTML = txt
                 ? `<div class="text-center py-5">
-                       <p class="text-xs text-slate-400">Ningún equipo coincide con "${txt}".</p>
-                       <button id="adcSinResReg" class="mt-2 px-3 py-1.5 bg-[#16305C] text-white text-[11px] font-bold rounded-lg">Registrar ${normCod(txt)}</button>
+                       <p class="text-xs text-slate-400">Ningún equipo coincide con "${escHTML(txt)}".</p>
+                       <button id="adcSinResReg" class="mt-2 px-3 py-1.5 bg-[#16305C] text-white text-[11px] font-bold rounded-lg">Registrar ${escHTML(normCod(txt))}</button>
                        <button id="adcSinResMarc" class="mt-2 ml-1 px-3 py-1.5 bg-[#16305C] text-white text-[11px] font-bold rounded-lg">Marcar por regularizar</button>
                    </div>`
                 : '<p class="text-xs text-slate-400 text-center py-6">No hay equipos que coincidan.</p>';
@@ -285,16 +287,16 @@
             return;
         }
         cont.innerHTML = lista.map(e => `
-            <button type="button" data-cod="${e.codigo}" class="adc-item w-full text-left px-3 py-2 hover:bg-slate-50 transition">
+            <button type="button" data-cod="${escHTML(e.codigo)}" class="adc-item w-full text-left px-3 py-2 hover:bg-slate-50 transition">
                 <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-black text-slate-800">${e.codigo}</span>
+                    <span class="text-xs font-black text-slate-800">${escHTML(e.codigo)}</span>
                     <span class="flex gap-1 shrink-0">
                         ${e.gpsTrack ? '<span class="text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">TRACK</span>' : ''}
                         ${e.porRegularizar ? '<span class="text-[9px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-bold">REGULARIZAR</span>' : ''}
                     </span>
                 </div>
-                <div class="text-[10px] text-slate-500 truncate">${e.tipo || 'Sin tipo'}${e.rubro ? ' · ' + e.rubro : ''}</div>
-                <div class="text-[10px] text-slate-400 truncate">${e.clienteId ? nombreCliente(e.clienteId) : 'Sin cliente asignado'}</div>
+                <div class="text-[10px] text-slate-500 truncate">${escHTML(e.tipo || 'Sin tipo')}${e.rubro ? escHTML(' · ' + e.rubro) : ''}</div>
+                <div class="text-[10px] text-slate-400 truncate">${e.clienteId ? escHTML(nombreCliente(e.clienteId)) : 'Sin cliente asignado'}</div>
             </button>`).join('');
         cont.querySelectorAll('.adc-item').forEach(b => b.addEventListener('click', () => {
             const eq = _equipos.find(x => x.codigo === b.dataset.cod);
@@ -332,7 +334,7 @@
                         </div>
                         <select id="mapFRubro" class="w-full text-xs border border-slate-300 rounded-md p-1.5 bg-white outline-none mb-2">
                             <option value="">Rubro: todos</option>
-                            ${RUBROS.map(r => `<option value="${r}">${r}</option>`).join('')}
+                            ${RUBROS.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                         </select>
 
                         <div id="mapResumen" class="text-[11px] text-slate-500 mb-1.5"></div>
@@ -429,12 +431,12 @@
             const nom = g.cliente.nombreComercial || g.cliente.nombrePersonal || '(sin nombre)';
             m.bindPopup(`
                 <div style="min-width:170px">
-                    <div style="font-weight:800;font-size:12px;margin-bottom:2px">${nom}</div>
-                    <div style="font-size:10px;color:#64748b;margin-bottom:4px">${g.cliente.codigoCEP ? 'CEP ' + g.cliente.codigoCEP : ''}${g.cliente.sector ? ' · ' + g.cliente.sector : ''}</div>
+                    <div style="font-weight:800;font-size:12px;margin-bottom:2px">${escHTML(nom)}</div>
+                    <div style="font-size:10px;color:#64748b;margin-bottom:4px">${g.cliente.codigoCEP ? escHTML('CEP ' + g.cliente.codigoCEP) : ''}${g.cliente.sector ? escHTML(' · ' + g.cliente.sector) : ''}</div>
                     ${g.equipos.map(e => `
                         <div style="border-top:1px solid #e2e8f0;padding-top:3px;margin-top:3px">
-                            <div style="font-weight:700;font-size:11px">${e.codigo}</div>
-                            <div style="font-size:10px;color:#475569">${e.tipo || 'Sin tipo'}${e.rubro ? ' · ' + e.rubro : ''}</div>
+                            <div style="font-weight:700;font-size:11px">${escHTML(e.codigo)}</div>
+                            <div style="font-size:10px;color:#475569">${escHTML(e.tipo || 'Sin tipo')}${e.rubro ? escHTML(' · ' + e.rubro) : ''}</div>
                             <div style="font-size:10px;color:${e.gpsTrack ? '#047857' : '#94a3b8'};font-weight:700">
                                 ${e.gpsTrack ? 'SCS Connect Track' : 'Sin rastreo'}${e.porRegularizar ? ' · POR REGULARIZAR' : ''}
                             </div>
@@ -467,19 +469,19 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
                 <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
-                    <div class="font-black text-sm">${eq.codigo}</div>
-                    <div class="text-[11px] text-slate-300">${eq.tipo || 'Sin tipo'}${eq.rubro ? ' · ' + eq.rubro : ''}</div>
+                    <div class="font-black text-sm">${escHTML(eq.codigo)}</div>
+                    <div class="text-[11px] text-slate-300">${escHTML(eq.tipo || 'Sin tipo')}${eq.rubro ? escHTML(' · ' + eq.rubro) : ''}</div>
                 </div>
                 <div class="p-4 overflow-y-auto flex-1">
                     <div class="text-xs text-slate-600 mb-2">
-                        <div><span class="text-slate-400">Cliente:</span> <strong>${eq.clienteId ? nombreCliente(eq.clienteId) : 'Sin asignar'}</strong></div>
+                        <div><span class="text-slate-400">Cliente:</span> <strong>${eq.clienteId ? escHTML(nombreCliente(eq.clienteId)) : 'Sin asignar'}</strong></div>
                         <div class="mt-1"><span class="text-slate-400">SCS Connect Track:</span> <strong class="${eq.gpsTrack ? 'text-emerald-700' : 'text-slate-500'}">${eq.gpsTrack ? 'Sí' : 'No'}</strong></div>
-                        ${eq.porRegularizar ? `<div class="mt-1.5 bg-amber-50 border border-amber-200 rounded p-2 text-[11px] text-amber-800"><strong>Por regularizar.</strong> ${eq.notaRegularizacion || ''}</div>` : ''}
+                        ${eq.porRegularizar ? `<div class="mt-1.5 bg-amber-50 border border-amber-200 rounded p-2 text-[11px] text-amber-800"><strong>Por regularizar.</strong> ${escHTML(eq.notaRegularizacion || '')}</div>` : ''}
                     </div>
 
                     <p class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Fotos (${fotos.length})</p>
                     <div class="grid grid-cols-3 gap-1.5 mb-3">
-                        ${fotos.length ? fotos.map(f => `<a href="${f.url}" target="_blank" class="block"><img src="${f.url}" class="w-full h-20 object-cover rounded border border-slate-200"></a>`).join('')
+                        ${fotos.length ? fotos.map(f => `<a href="${escURL(f.url)}" target="_blank" class="block"><img src="${escURL(f.url)}" class="w-full h-20 object-cover rounded border border-slate-200"></a>`).join('')
                                        : '<p class="col-span-3 text-[11px] text-slate-400">Sin fotos cargadas.</p>'}
                     </div>
                     <input type="file" id="adcFotoInput" accept="image/*" multiple class="hidden">
@@ -507,7 +509,7 @@
             if (eq.porRegularizar) {
                 await _setDoc(_doc(_db, pathEquipos(), eq.codigo), { porRegularizar: false, notaRegularizacion: '', actualizado: new Date().toISOString(), actualizadoPor: _userId }, { merge: true });
                 eq.porRegularizar = false;
-                _showModal('Listo', `El equipo <strong>${eq.codigo}</strong> ya no está pendiente.`);
+                _showModal('Listo', `El equipo <strong>${escHTML(eq.codigo)}</strong> ya no está pendiente.`);
                 ov.remove(); await cargarEquipos(); renderLista('lista');
             } else {
                 ov.remove(); await marcarPorRegularizar(eq.codigo, true);
@@ -540,7 +542,7 @@
                 eq.fotos = nuevas;
                 _showModal('Listo', 'Fotos actualizadas.');
                 ov.remove(); verEquipo(eq);
-            } catch (e) { console.error('ADC subir fotos:', e); _showModal('Error al subir las fotos', explicarError(e)); }
+            } catch (e) { console.error('ADC subir fotos:', e); _showModal('Error al subir las fotos', escHTML(explicarError(e))); }
         });
     }
 
@@ -566,28 +568,28 @@
                             <div id="fCliDrop" class="hidden border border-slate-200 rounded-lg max-h-40 overflow-y-auto mt-1"></div>
                         </div>
                         <div id="fCliElegido" class="${edit && eq.clienteId ? '' : 'hidden'} mt-1 flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-                            <span id="fCliNombre" class="text-xs font-bold text-slate-800 truncate">${edit && eq.clienteId ? nombreCliente(eq.clienteId) : ''}</span>
+                            <span id="fCliNombre" class="text-xs font-bold text-slate-800 truncate">${edit && eq.clienteId ? escHTML(nombreCliente(eq.clienteId)) : ''}</span>
                             <button type="button" id="fCliCambiar" class="text-[10px] text-slate-500 hover:text-slate-800 underline shrink-0">Cambiar</button>
                         </div>
                     </div>
 
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">2. Código del equipo</label>
-                        <input type="text" id="fCodigo" value="${edit ? eq.codigo : (codigoSugerido || '')}" ${edit ? 'disabled' : ''}
+                        <input type="text" id="fCodigo" value="${edit ? escHTML(eq.codigo) : (escHTML(codigoSugerido || ''))}" ${edit ? 'disabled' : ''}
                                class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm uppercase font-semibold outline-none mt-1 ${edit ? 'bg-slate-100' : ''}">
                     </div>
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">3. Rubro</label>
                         <select id="fRubro" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white outline-none mt-1">
                             <option value="">Seleccione...</option>
-                            ${RUBROS.map(r => `<option value="${r}" ${edit && eq.rubro === r ? 'selected' : ''}>${r === 'CERVECERIA' ? 'ADC de Cervecería' : 'ADC de Pepsi'}</option>`).join('')}
+                            ${RUBROS.map(r => `<option value="${escHTML(r)}" ${edit && eq.rubro === r ? 'selected' : ''}>${r === 'CERVECERIA' ? 'ADC de Cervecería' : 'ADC de Pepsi'}</option>`).join('')}
                         </select>
                     </div>
                     <div>
                         <label class="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">4. Tipo de equipo</label>
                         <select id="fTipo" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white outline-none mt-1">
                             <option value="">Seleccione...</option>
-                            ${_tipos.map(t => `<option value="${t}" ${edit && eq.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}
+                            ${_tipos.map(t => `<option value="${escHTML(t)}" ${edit && eq.tipo === t ? 'selected' : ''}>${escHTML(t)}</option>`).join('')}
                         </select>
                     </div>
                     <label class="flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 rounded-lg p-2.5">
@@ -646,9 +648,9 @@
                 (c.codigoCEP || '').toString().toLowerCase().includes(t)
             ).slice(0, 20);
             dropCli.innerHTML = res.map(c => `
-                <button type="button" data-id="${c.id}" class="fcli w-full text-left px-2 py-1.5 text-xs hover:bg-slate-50 border-b border-slate-100">
-                    <span class="font-semibold text-slate-800">${c.nombreComercial || c.nombrePersonal || '(sin nombre)'}</span>
-                    <span class="block text-[10px] text-slate-400">${c.codigoCEP ? 'CEP ' + c.codigoCEP : ''}${c.sector ? ' · ' + c.sector : ''}</span>
+                <button type="button" data-id="${escHTML(c.id)}" class="fcli w-full text-left px-2 py-1.5 text-xs hover:bg-slate-50 border-b border-slate-100">
+                    <span class="font-semibold text-slate-800">${escHTML(c.nombreComercial || c.nombrePersonal || '(sin nombre)')}</span>
+                    <span class="block text-[10px] text-slate-400">${c.codigoCEP ? escHTML('CEP ' + c.codigoCEP) : ''}${c.sector ? escHTML(' · ' + c.sector) : ''}</span>
                 </button>`).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados</p>';
             dropCli.classList.remove('hidden');
             dropCli.querySelectorAll('.fcli').forEach(b => b.addEventListener('click', () => fijarCliente(b.dataset.id)));
@@ -662,7 +664,7 @@
             if (!clienteSel) { _showModal('Aviso', 'Primero selecciona el cliente donde está instalado el equipo.'); return; }
             if (!cod) { _showModal('Aviso', 'Indica el código del equipo.'); return; }
             if (!rubro || !tipo) { _showModal('Aviso', 'Selecciona el rubro y el tipo de equipo.'); return; }
-            if (!edit && _equipos.some(e => e.codigo === cod)) { _showModal('Aviso', `Ya existe un equipo con el código <strong>${cod}</strong>.`); return; }
+            if (!edit && _equipos.some(e => e.codigo === cod)) { _showModal('Aviso', `Ya existe un equipo con el código <strong>${escHTML(cod)}</strong>.`); return; }
             const files = Array.from(document.getElementById('fFotos').files || []);
             const btnG = document.getElementById('fGuardar');
             btnG.disabled = true; btnG.textContent = files.length ? 'Subiendo fotos...' : 'Guardando...';
@@ -686,12 +688,12 @@
                     actualizado: new Date().toISOString(), actualizadoPor: _userId
                 }, { merge: true });
                 ov.remove();
-                _showModal('Guardado', `Equipo <strong>${cod}</strong> guardado${files.length ? ` con ${files.length} foto(s)` : ''}.`);
+                _showModal('Guardado', `Equipo <strong>${escHTML(cod)}</strong> guardado${files.length ? ` con ${files.length} foto(s)` : ''}.`);
                 await cargarEquipos();
                 renderLista('lista');
             } catch (e) {
                 console.error('ADC guardar equipo:', e);
-                _showModal('Error al guardar', explicarError(e));
+                _showModal('Error al guardar', escHTML(explicarError(e)));
                 btnG.disabled = false; btnG.textContent = 'Guardar';
             }
         });
@@ -713,7 +715,7 @@
     function eliminarEquipo(eq, ov) {
         if (!esAdmin()) return;
         const cliente = eq.clienteId ? nombreCliente(eq.clienteId) : '';
-        _showModal('Eliminar equipo', `¿Eliminar el equipo <strong>${eq.codigo}</strong>${cliente ? ` (asignado a <strong>${cliente}</strong>)` : ''} del registro?<br><br>Desaparece de Gestión de ADC, del mapa y del expediente del cliente. Las fotos quedan guardadas en la nube.<br><br>Si el equipo solo cambió de cliente o se retiró del local, use <b>Quitar del cliente</b> o <b>Editar</b>.`, async () => {
+        _showModal('Eliminar equipo', `¿Eliminar el equipo <strong>${escHTML(eq.codigo)}</strong>${cliente ? ` (asignado a <strong>${escHTML(cliente)}</strong>)` : ''} del registro?<br><br>Desaparece de Gestión de ADC, del mapa y del expediente del cliente. Las fotos quedan guardadas en la nube.<br><br>Si el equipo solo cambió de cliente o se retiró del local, use <b>Quitar del cliente</b> o <b>Editar</b>.`, async () => {
             try {
                 const viejos = await _registrosViejos(eq.codigo);
                 await _deleteDoc(_doc(_db, pathEquipos(), eq.codigo));
@@ -721,22 +723,22 @@
                 ov?.remove();
                 await cargarEquipos();
                 renderLista(_vistaActual || 'lista');
-                setTimeout(() => _showModal('Eliminado', `El equipo <strong>${eq.codigo}</strong> se eliminó.`), 250);
-            } catch (e) { console.error('ADC eliminar:', e); setTimeout(() => _showModal('Error', 'No se pudo eliminar. ' + explicarError(e)), 250); }
+                setTimeout(() => _showModal('Eliminado', `El equipo <strong>${escHTML(eq.codigo)}</strong> se eliminó.`), 250);
+            } catch (e) { console.error('ADC eliminar:', e); setTimeout(() => _showModal('Error', escHTML('No se pudo eliminar. ' + explicarError(e))), 250); }
         }, 'Sí, eliminar', null, true);
     }
 
     function quitarDeCliente(eq, ov) {
         if (!esAdmin() || !eq.clienteId) return;
         const cliente = nombreCliente(eq.clienteId);
-        _showModal('Quitar del cliente', `¿Quitar el equipo <strong>${eq.codigo}</strong> del cliente <strong>${cliente}</strong>?<br><br>El equipo sigue registrado como <b>sin cliente asignado</b> y se puede asignar a otro con <b>Editar</b>.`, async () => {
+        _showModal('Quitar del cliente', `¿Quitar el equipo <strong>${escHTML(eq.codigo)}</strong> del cliente <strong>${escHTML(cliente)}</strong>?<br><br>El equipo sigue registrado como <b>sin cliente asignado</b> y se puede asignar a otro con <b>Editar</b>.`, async () => {
             try {
                 await _setDoc(_doc(_db, pathEquipos(), eq.codigo), { clienteId: '', clienteAnterior: eq.clienteId, actualizado: new Date().toISOString(), actualizadoPor: _userId }, { merge: true });
                 ov?.remove();
                 await cargarEquipos();
                 renderLista(_vistaActual || 'lista');
-                setTimeout(() => _showModal('Listo', `El equipo <strong>${eq.codigo}</strong> quedó sin cliente asignado.`), 250);
-            } catch (e) { console.error('ADC quitar:', e); setTimeout(() => _showModal('Error', 'No se pudo quitar. ' + explicarError(e)), 250); }
+                setTimeout(() => _showModal('Listo', `El equipo <strong>${escHTML(eq.codigo)}</strong> quedó sin cliente asignado.`), 250);
+            } catch (e) { console.error('ADC quitar:', e); setTimeout(() => _showModal('Error', escHTML('No se pudo quitar. ' + explicarError(e))), 250); }
         }, 'Sí, quitar', null, true);
     }
 
@@ -750,7 +752,7 @@
             <div id="tiposLista" class="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-56 overflow-y-auto">
                 ${_tipos.map((t, i) => `
                     <div class="flex items-center gap-2 px-2.5 py-1.5">
-                        <input type="text" value="${t}" data-i="${i}" class="tipo-inp flex-1 min-w-0 text-xs border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
+                        <input type="text" value="${escHTML(t)}" data-i="${i}" class="tipo-inp flex-1 min-w-0 text-xs border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
                         <button data-i="${i}" class="tipo-del text-[10px] text-red-500 font-bold shrink-0">Quitar</button>
                     </div>`).join('')}
             </div>`;
@@ -799,7 +801,7 @@
                 _tipos = limpios;
                 ov.remove();
                 const selT = document.getElementById('adcFTipo');
-                if (selT) selT.innerHTML = '<option value="">Tipo: todos</option>' + _tipos.map(t => `<option value="${t}">${t}</option>`).join('');
+                if (selT) selT.innerHTML = '<option value="">Tipo: todos</option>' + _tipos.map(t => `<option value="${escHTML(t)}">${escHTML(t)}</option>`).join('');
                 _showModal('Guardado', 'Lista de tipos actualizada.');
             } catch (e) { _showModal('Error', 'No se pudo guardar.'); }
         });

@@ -899,7 +899,7 @@
             (v.productos || []).forEach(p => {
                 const q = p.cantidadVendida || {}, pr = p.precios || {};
                 const iv = TIPOS_VACIO.indexOf(p.tipoVacio);
-                if (p.manejaVacios && iv >= 0) x.vac[iv] += q.cj || 0;
+                if (p.manejaVacios && iv >= 0) x.vac[iv] += Number(q.cj) || 0;
                 if (parseFloat(p.iva) > 0) x.gravado += ((pr.cj || 0) * (q.cj || 0) + (pr.paq || 0) * (q.paq || 0) + (pr.und || 0) * (q.und || 0)) * factor;
             });
             const dev = v.vaciosDevueltosPorTipo || {};
@@ -1065,7 +1065,7 @@
     const _btn = (a, txt, datos, clase) => `<button data-a="${a}" ${Object.entries(datos || {}).map(([k, v]) => `data-${k}="${_esc(v)}"`).join(' ')} class="px-3 py-2 rounded-lg text-xs font-bold ${clase || 'text-white'}" ${clase ? '' : `style="background:${AZUL}"`}>${txt}</button>`;
     const BL = 'bg-white border border-[#16305C] text-[#16305C]', RJ = 'bg-white border border-red-300 text-red-700';
     const _tit = (t, sub) => `<h3 class="text-xs font-bold uppercase tracking-wider text-gray-500">${t}</h3>${sub ? `<p class="text-[11px] text-gray-500 mt-0.5">${sub}</p>` : ''}`;
-    const _vacTxt = (v) => (v || []).map((n, i) => n ? `${n > 0 ? '+' : ''}${n} (${VACIOS[i]})` : '').filter(Boolean).join(' · ');
+    const _vacTxt = (v) => (v || []).map(n => Number(n) || 0).map((n, i) => n ? `${n > 0 ? '+' : ''}${n} (${VACIOS[i]})` : '').filter(Boolean).join(' · ');
     const _color = (n) => n > 0.009 ? 'text-red-600' : (n < -0.009 ? 'text-green-700' : 'text-gray-500');
 
     window.showCxcAuto = async function () {
@@ -1308,7 +1308,7 @@
         return `<div class="flex justify-between gap-2 py-1.5 border-b border-gray-100 ${an ? 'opacity-50' : ''}">
             <div class="min-w-0"><p class="text-xs font-semibold text-gray-800 ${an ? 'line-through' : ''}">${conCliente ? _esc(m.cliente) + ' · ' : ''}${_f(m.fecha)} · ${NOMBRE_TIPO[m.tipo] || m.tipo}${rv ? ' <span class="text-amber-700">(por confirmar, no suma)</span>' : ''}</p><p class="text-[11px] text-gray-500">${det}</p>${banco ? `<div class="mt-0.5">${banco}</div>` : ''}${m.avisos ? '<p class="text-[10px] text-amber-700 font-bold">Se guardó con aviso de seguridad</p>' : ''}${an ? `<p class="text-[10px] text-red-600">Anulado por ${_esc(m.anulPor || '')}${m.motivo ? ': ' + _esc(m.motivo) : ''}</p>` : ''}</div>
             <div class="text-right shrink-0"><p class="text-sm font-bold ${an ? 'line-through text-gray-400' : _color(m.monto)}">${_usd(m.monto)}</p>
-            <div class="flex gap-2 justify-end">${m.org === 'cierre' ? `<button data-a="verVenta" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold text-[#16305C] underline">Ver venta</button>` : ''}<button data-a="${an ? 'restaurar' : 'anular'}" data-dia="${m.dia}" data-id="${m.id}" class="text-[11px] font-bold ${an ? 'text-[#16305C]' : 'text-red-600'} underline">${an ? 'Restaurar' : 'Anular'}</button></div></div></div>`;
+            <div class="flex gap-2 justify-end">${m.org === 'cierre' ? `<button data-a="verVenta" data-dia="${m.dia}" data-id="${_esc(m.id)}" class="text-[11px] font-bold text-[#16305C] underline">Ver venta</button>` : ''}<button data-a="${an ? 'restaurar' : 'anular'}" data-dia="${m.dia}" data-id="${_esc(m.id)}" class="text-[11px] font-bold ${an ? 'text-[#16305C]' : 'text-red-600'} underline">${an ? 'Restaurar' : 'Anular'}</button></div></div></div>`;
     }
 
     // Datos del banco de un pago, como en el CXC actual: banco, tasa, bolívares exactos y si
@@ -2135,7 +2135,7 @@
     }
     function _panelElegir(dia, id) {
         const m = _mov(dia, id);
-        _panel('¿Cuál es en el CXC?', m.nombreApp || m.cliente, `<input id="caElegir" data-dia="${dia}" data-id="${id}" type="search" autocomplete="off" placeholder="Escriba el nombre como sale en el CXC" class="w-full border border-gray-300 rounded-lg p-2 text-base outline-none focus:border-[#16305C]"><div id="caElegirLista" class="space-y-1 mt-2"></div>`);
+        _panel('¿Cuál es en el CXC?', m.nombreApp || m.cliente, `<input id="caElegir" data-dia="${dia}" data-id="${_esc(id)}" type="search" autocomplete="off" placeholder="Escriba el nombre como sale en el CXC" class="w-full border border-gray-300 rounded-lg p-2 text-base outline-none focus:border-[#16305C]"><div id="caElegirLista" class="space-y-1 mt-2"></div>`);
         document.getElementById('caElegir').focus();
     }
     async function _panelVenta(dia, id) {
@@ -2146,7 +2146,7 @@
             const vs = s.exists() ? (m.idx || []).map(i => (s.data().ventas || [])[i]).filter(Boolean) : [];
             const cuerpo = document.getElementById('caPanelCuerpo'); if (!cuerpo) return;
             if (!vs.length) { cuerpo.innerHTML = '<p class="text-sm text-gray-600">No se encontró el detalle de esta venta en el cierre.</p>'; return; }
-            const filas = vs.flatMap(v => v.productos || []).map(p => { const q = p.cantidadVendida || {}, pr = p.precios || {}; return `<tr class="border-b border-gray-100"><td class="py-1 pr-2">${_esc(p.presentacion)} <span class="text-gray-400">${_esc(p.marca || '')}</span></td><td class="py-1 pr-2 whitespace-nowrap">${[q.cj && `${q.cj} cj`, q.paq && `${q.paq} paq`, q.und && `${q.und} und`].filter(Boolean).join(' ')}</td><td class="py-1 text-right">${_usd((pr.cj || 0) * (q.cj || 0) + (pr.paq || 0) * (q.paq || 0) + (pr.und || 0) * (q.und || 0))}</td></tr>`; }).join('');
+            const filas = vs.flatMap(v => v.productos || []).map(p => { const q = p.cantidadVendida || {}, pr = p.precios || {}; return `<tr class="border-b border-gray-100"><td class="py-1 pr-2">${_esc(p.presentacion)} <span class="text-gray-400">${_esc(p.marca || '')}</span></td><td class="py-1 pr-2 whitespace-nowrap">${_esc([q.cj && `${q.cj} cj`, q.paq && `${q.paq} paq`, q.und && `${q.und} und`].filter(Boolean).join(' '))}</td><td class="py-1 text-right">${_usd((pr.cj || 0) * (q.cj || 0) + (pr.paq || 0) * (q.paq || 0) + (pr.und || 0) * (q.und || 0))}</td></tr>`; }).join('');
             cuerpo.innerHTML = `<p class="text-xs text-gray-600 mb-2">${_f(m.fecha)} · ${_esc(m.vend)} · cierre del ${_f(_isoVE(_ms(s.data().fecha)))}</p><table class="w-full text-xs">${filas}</table>
                 <div class="flex justify-between font-bold mt-2"><span>Total</span><span>${_usd(r2(m.monto + (m.ret || 0)))}</span></div>${_vacTxt(m.vac) ? `<p class="text-xs text-gray-600 mt-1">Vacíos: ${_vacTxt(m.vac)}</p>` : ''}`;
         } catch (e) { console.error(e); const x = document.getElementById('caPanelCuerpo'); if (x) x.innerHTML = '<p class="text-sm text-red-600">No se pudo leer el cierre. Revise la conexión.</p>'; }

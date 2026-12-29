@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // --- Lógica del módulo de Gestión de Obsequios ---
 
 (function() {
@@ -197,7 +199,7 @@
         const sel = document.getElementById('obsProdSelect');
         const productos = _obsequioConfig.productos || [];
         sel.innerHTML = '<option value="">-- Seleccione el producto --</option>' +
-            productos.map(p => `<option value="${p.id}">${p.marca ? p.marca + ' - ' : ''}${p.presentacion}</option>`).join('');
+            productos.map(p => `<option value="${escHTML(p.id)}">${p.marca ? escHTML(p.marca + ' - ') : ''}${escHTML(p.presentacion)}</option>`).join('');
 
         const actualizarInfoProducto = () => {
             const p = _obsequioActual.producto;
@@ -222,7 +224,7 @@
         input.oninput = () => {
             const term = input.value.toUpperCase();
             const list = _clientesCache.filter(c => (c.nombreComercial||'').toUpperCase().includes(term) || (c.nombrePersonal||'').toUpperCase().includes(term)).slice(0, 5);
-            drop.innerHTML = list.map(c => `<div class="p-3 border-b hover:bg-cyan-50 cursor-pointer text-sm font-medium text-gray-800 transition" onclick="window.selectClientObs('${c.id}')">${c.nombreComercial}</div>`).join('');
+            drop.innerHTML = list.map(c => `<div class="p-3 border-b hover:bg-cyan-50 cursor-pointer text-sm font-medium text-gray-800 transition" onclick="window.selectClientObs('${escJS(c.id)}')">${escHTML(c.nombreComercial)}</div>`).join('');
             drop.classList.toggle('hidden', list.length === 0);
         };
 
@@ -265,7 +267,7 @@
             return;
         }
 
-        _showModal('Confirmar Entrega', `¿Está seguro de entregar <b>${cjs} Cajas</b> como obsequio a <br><br><span class="text-blue-600 font-bold">${_obsequioActual.cliente.nombreComercial}</span>?`, async () => {
+        _showModal('Confirmar Entrega', `¿Está seguro de entregar <b>${cjs} Cajas</b> como obsequio a <br><br><span class="text-blue-600 font-bold">${escHTML(_obsequioActual.cliente.nombreComercial)}</span>?`, async () => {
             _showModal('Progreso', 'Registrando transacción de obsequio...', null, '', null, false);
             try {
                 const regRef = _doc(_collection(_db, `artifacts/${_appId}/users/${_userId}/obsequios_entregados`));
@@ -329,7 +331,7 @@
 
                 _showSharingOptionsObsequio(regData, p, window.showGestionObsequiosView);
             } catch (err) { 
-                _showModal('Error', err.message); 
+                _showModal('Error', escHTML(err.message)); 
             }
         }, 'Sí, Entregar Obsequio', null, true);
     }
@@ -353,14 +355,14 @@
                     <h2 class="text-center font-bold border-b pb-2 text-2xl">DIST. CASTILLO</h2>
                     <p class="mt-4 font-bold text-center uppercase tracking-widest text-lg">--- OBSEQUIO ---</p>
                     <p class="mt-4">FECHA: ${dateStr}</p>
-                    <p>CLIENTE: ${reg.clienteNombre}</p>
+                    <p>CLIENTE: ${escHTML(reg.clienteNombre)}</p>
                     <hr class="my-4 border-dashed border-gray-400">
                     <p class="font-bold">PRODUCTO:</p>
-                    <p>${reg.productoNombre}</p>
-                    <p class="mt-2">CANTIDAD ENTREGADA: <span class="font-bold">${reg.cantidadCajas} CAJAS</span></p>
+                    <p>${escHTML(reg.productoNombre)}</p>
+                    <p class="mt-2">CANTIDAD ENTREGADA: <span class="font-bold">${escHTML(reg.cantidadCajas)} CAJAS</span></p>
                     <hr class="my-4 border-dashed border-gray-400">
-                    <p>VACIOS RECIBIDOS: ${reg.vaciosRecibidos} (${reg.tipoVacio || 'N/A'})</p>
-                    ${reg.observacion ? `<p class="mt-4 text-sm italic">Obs: ${reg.observacion}</p>` : ''}
+                    <p>VACIOS RECIBIDOS: ${escHTML(reg.vaciosRecibidos)} (${escHTML(reg.tipoVacio || 'N/A')})</p>
+                    ${reg.observacion ? `<p class="mt-4 text-sm italic">Obs: ${escHTML(reg.observacion)}</p>` : ''}
                     <div class="mt-16 border-t pt-2 text-center text-sm font-bold">Firma de Conformidad del Cliente</div>
                 </div>
             `;
@@ -435,7 +437,7 @@
                         <option value="all">Todos los Vendedores</option>
                         ${_usersCache.map(u => {
                             const nameDisplay = (u.nombre && u.apellido) ? `${u.nombre} ${u.apellido}` : (u.nombre || u.email);
-                            return `<option value="${u.id}">${nameDisplay}</option>`;
+                            return `<option value="${escHTML(u.id)}">${escHTML(nameDisplay)}</option>`;
                         }).join('')}
                     </select>
                 </div>
@@ -579,7 +581,7 @@
                         vName = userObj.email.split('@')[0];
                     }
                     
-                    vendedorBadge = `<span class="bg-purple-100 text-purple-800 text-[10px] px-2 py-0.5 rounded font-bold uppercase ml-2 border border-purple-200" title="${userObj.email || ''}">Vend: ${vName}</span>`;
+                    vendedorBadge = `<span class="bg-purple-100 text-purple-800 text-[10px] px-2 py-0.5 rounded font-bold uppercase ml-2 border border-purple-200" title="${escHTML(userObj.email || '')}">Vend: ${escHTML(vName)}</span>`;
                 }
 
                 let statusBadge = r.isCerrado 
@@ -590,7 +592,7 @@
                     ? `<button onclick="window.showModal('Acción Protegida', 'Este obsequio pertenece a un <b>Cierre de Ventas auditado del pasado</b>.<br><br>Ya no puede eliminarse desde aquí para no afectar las estadísticas cerradas. Si necesita corregir el stock, use la herramienta de <b>Edición de Inventario</b>.', null, 'Entendido')" class="text-gray-400 p-3 hover:bg-gray-100 rounded-lg transition-colors border border-transparent" title="Protegido por Cierre">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
                        </button>`
-                    : `<button onclick="window.obsequiosModule.deleteObsequio('${r.id}')" class="text-red-500 p-3 hover:bg-red-50 rounded-lg transition-colors border border-transparent hover:border-red-200" title="Eliminar y Revertir Stock">
+                    : `<button onclick="window.obsequiosModule.deleteObsequio('${escJS(r.id)}')" class="text-red-500 p-3 hover:bg-red-50 rounded-lg transition-colors border border-transparent hover:border-red-200" title="Eliminar y Revertir Stock">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                        </button>`;
 
@@ -602,13 +604,13 @@
                             ${statusBadge}
                             ${vendedorBadge}
                         </div>
-                        <div class="text-blue-900 font-black text-base mb-0.5 leading-tight">${r.clienteNombre}</div>
-                        <div class="text-gray-700 font-medium">${r.productoNombre}</div> 
+                        <div class="text-blue-900 font-black text-base mb-0.5 leading-tight">${escHTML(r.clienteNombre)}</div>
+                        <div class="text-gray-700 font-medium">${escHTML(r.productoNombre)}</div> 
                         <div class="mt-1.5 flex items-center flex-wrap gap-2">
-                            <span class="font-black text-gray-800 bg-gray-100 px-2 py-1 rounded border border-gray-200 text-xs">${r.cantidadCajas} CAJAS</span>
-                            ${r.vaciosRecibidos > 0 ? `<span class="text-[11px] font-bold text-green-700 bg-green-50 px-2 py-1 rounded border border-green-200">✓ Recibió ${r.vaciosRecibidos} vacíos</span>` : ''}
+                            <span class="font-black text-gray-800 bg-gray-100 px-2 py-1 rounded border border-gray-200 text-xs">${escHTML(r.cantidadCajas)} CAJAS</span>
+                            ${r.vaciosRecibidos > 0 ? `<span class="text-[11px] font-bold text-green-700 bg-green-50 px-2 py-1 rounded border border-green-200">✓ Recibió ${escHTML(r.vaciosRecibidos)} vacíos</span>` : ''}
                         </div>
-                        ${r.observacion ? `<div class="mt-2 text-xs text-gray-700 bg-yellow-50 p-2 rounded border border-yellow-200 italic w-full"><b>Nota:</b> ${r.observacion}</div>` : ''}
+                        ${r.observacion ? `<div class="mt-2 text-xs text-gray-700 bg-yellow-50 p-2 rounded border border-yellow-200 italic w-full"><b>Nota:</b> ${escHTML(r.observacion)}</div>` : ''}
                     </div>
                     ${actionButton}
                 </div>
@@ -616,7 +618,7 @@
             }).join('');
         } catch(e) {
             console.error("Error buscando obsequios:", e);
-            list.innerHTML = `<p class="text-red-500 text-center font-bold bg-red-50 p-4 rounded-lg">Error de conexión: ${e.message}</p>`;
+            list.innerHTML = `<p class="text-red-500 text-center font-bold bg-red-50 p-4 rounded-lg">Error de conexión: ${escHTML(e.message)}</p>`;
         }
     }
 
@@ -631,7 +633,7 @@
 
         const targetUserId = r.vendedorId || r.userId || _userId;
 
-        _showModal('Eliminar Registro', `¿Borrar el obsequio de <br><b class="text-blue-600">${r.cantidadCajas} Cajas</b> a <br><b class="text-gray-800">${r.clienteNombre}</b>?<br><br><span class="text-red-600 text-xs font-bold">⚠️ Esta acción devolverá automáticamente el producto al stock del vendedor y revertirá los vacíos.</span>`, async () => {
+        _showModal('Eliminar Registro', `¿Borrar el obsequio de <br><b class="text-blue-600">${escHTML(r.cantidadCajas)} Cajas</b> a <br><b class="text-gray-800">${escHTML(r.clienteNombre)}</b>?<br><br><span class="text-red-600 text-xs font-bold">⚠️ Esta acción devolverá automáticamente el producto al stock del vendedor y revertirá los vacíos.</span>`, async () => {
             _showModal('Progreso', 'Revirtiendo transacción...', null, '', null, false);
             try {
                 const iRef = _doc(_db, `artifacts/${_appId}/users/${targetUserId}/inventario`, r.productoId);
@@ -673,7 +675,7 @@
                 handleSearchObsequios();
             } catch(e) {
                 console.error(e);
-                _showModal('Error', `Fallo al revertir el obsequio: ${e.message}`);
+                _showModal('Error', `Fallo al revertir el obsequio: ${escHTML(e.message)}`);
             }
         }, 'Sí, Eliminar y Restaurar', null, true);
     }

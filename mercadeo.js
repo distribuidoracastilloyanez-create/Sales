@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ═══════════════════════════════════════════════════════════════════════
 // MÓDULO EJECUCIÓN Y MERCADEO
 //
@@ -223,9 +225,9 @@
                 (c.nombrePersonal || '').toLowerCase().includes(t) ||
                 (c.codigoCEP || '').toString().toLowerCase().includes(t)).slice(0, 20);
             drop.innerHTML = res.map(c => `
-                <button type="button" data-id="${c.id}" class="mk-cli w-full text-left px-2.5 py-2 text-xs hover:bg-slate-50 border-b border-slate-100">
-                    <span class="font-semibold text-slate-800">${c.nombreComercial || c.nombrePersonal || '(sin nombre)'}</span>
-                    <span class="block text-[10px] text-slate-400">${c.codigoCEP ? 'CEP ' + c.codigoCEP : ''}${c.sector ? ' · ' + c.sector : ''}</span>
+                <button type="button" data-id="${escHTML(c.id)}" class="mk-cli w-full text-left px-2.5 py-2 text-xs hover:bg-slate-50 border-b border-slate-100">
+                    <span class="font-semibold text-slate-800">${escHTML(c.nombreComercial || c.nombrePersonal || '(sin nombre)')}</span>
+                    <span class="block text-[10px] text-slate-400">${c.codigoCEP ? escHTML('CEP ' + c.codigoCEP) : ''}${c.sector ? escHTML(' · ' + c.sector) : ''}</span>
                 </button>`).join('') || '<p class="text-[11px] text-slate-400 p-2">Sin resultados</p>';
             drop.classList.remove('hidden');
             drop.querySelectorAll('.mk-cli').forEach(b => b.addEventListener('click', () => {
@@ -240,7 +242,7 @@
         if (!cont) return;
         cont.innerHTML = _cfg.gestiones.map((g, i) => `
             <button type="button" data-i="${i}" class="mk-gest w-full text-left px-3 py-2.5 border rounded-lg text-xs transition ${_sel.gestion === i ? 'bg-[#16305C] text-white border-[#16305C] font-bold' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'}">
-                ${g.nombre}${g.marca ? `<span class="block text-[10px] ${_sel.gestion === i ? 'text-slate-300' : 'text-slate-400'}">Marca: ${g.marca}</span>` : ''}
+                ${escHTML(g.nombre)}${g.marca ? `<span class="block text-[10px] ${_sel.gestion === i ? 'text-slate-300' : 'text-slate-400'}">Marca: ${escHTML(g.marca)}</span>` : ''}
             </button>`).join('');
         cont.querySelectorAll('.mk-gest').forEach(b => b.addEventListener('click', () => {
             _sel.gestion = Number(b.dataset.i);
@@ -364,7 +366,7 @@
         cont.innerHTML = opts.map((l, i) => `
             <button type="button" data-i="${i}" class="mk-layout px-2 py-2 border rounded-lg text-[10px] font-bold transition ${i === 0 ? 'bg-[#16305C] text-white border-[#16305C]' : 'bg-white text-slate-600 border-slate-300'}">
                 ${miniatura(l)}
-                <span class="block mt-1 leading-tight">${l.nombre}</span>
+                <span class="block mt-1 leading-tight">${escHTML(l.nombre)}</span>
             </button>`).join('');
         cont.querySelectorAll('.mk-layout').forEach(b => b.addEventListener('click', async () => {
             cont.querySelectorAll('.mk-layout').forEach((x, j) => {
@@ -504,7 +506,7 @@
         if (!cont) return;
         cont.innerHTML = _imgsCollage.map((img, i) => `
             <button type="button" data-i="${i}" class="mk-ord relative rounded-lg overflow-hidden border-2 ${_intercambioOrigen === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-300'} transition">
-                <img src="${img.src}" class="w-full h-14 object-cover">
+                <img src="${escURL(img.src)}" class="w-full h-14 object-cover">
                 <span class="absolute top-0.5 left-0.5 bg-[#16305C]/80 text-white text-[9px] font-black rounded px-1">${i + 1}</span>
             </button>`).join('');
         cont.querySelectorAll('.mk-ord').forEach(b => b.addEventListener('click', async () => {
@@ -818,26 +820,26 @@
                     ${c.items.map(h => {
                         const fh = new Date(h.fecha);
                         const fs = isNaN(fh.getTime()) ? '' : fh.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' });
-                        return `<button type="button" data-id="${h.id}" class="mk-hist-item text-left border border-slate-200 rounded-lg overflow-hidden hover:border-slate-400 transition">
-                            <img src="${miniDe(h)}" loading="lazy" class="w-full h-16 object-cover bg-slate-100">
+                        return `<button type="button" data-id="${escHTML(h.id)}" class="mk-hist-item text-left border border-slate-200 rounded-lg overflow-hidden hover:border-slate-400 transition">
+                            <img src="${escURL(miniDe(h))}" loading="lazy" class="w-full h-16 object-cover bg-slate-100">
                             <div class="p-1">
-                                <div class="text-[9px] font-semibold text-slate-700 truncate">${h.gestion || ''}</div>
-                                <div class="text-[9px] text-slate-400">${fs}${nombreUsuario(h.creadoPor) ? ' · ' + nombreUsuario(h.creadoPor).split(' ')[0] : ''}</div>
+                                <div class="text-[9px] font-semibold text-slate-700 truncate">${escHTML(h.gestion || '')}</div>
+                                <div class="text-[9px] text-slate-400">${fs}${nombreUsuario(h.creadoPor) ? escHTML(' · ' + nombreUsuario(h.creadoPor).split(' ')[0]) : ''}</div>
                             </div>
                         </button>`;
                     }).join('')}
                 </div>` : '';
             return `<div class="border border-slate-200 rounded-lg mb-1.5 overflow-hidden ${abierto ? 'border-slate-400' : ''}">
-                <button type="button" data-cli="${c.nombre.replace(/"/g, '&quot;')}" class="mk-cli-row w-full text-left flex items-center gap-2 p-2 hover:bg-slate-50 transition">
-                    <img src="${miniDe(c.items[0])}" loading="lazy" class="w-11 h-11 object-cover rounded border border-slate-200 shrink-0 bg-slate-100">
+                <button type="button" data-cli="${escHTML(c.nombre.replace(/"/g, '&quot;'))}" class="mk-cli-row w-full text-left flex items-center gap-2 p-2 hover:bg-slate-50 transition">
+                    <img src="${escURL(miniDe(c.items[0]))}" loading="lazy" class="w-11 h-11 object-cover rounded border border-slate-200 shrink-0 bg-slate-100">
                     <div class="min-w-0 flex-1">
-                        <div class="text-xs font-semibold text-slate-800 truncate">${c.nombre}</div>
+                        <div class="text-xs font-semibold text-slate-800 truncate">${escHTML(c.nombre)}</div>
                         <div class="text-[10px] text-slate-500">${c.items.length} ejecución(es) · última: ${ultimaStr}</div>
                     </div>
                     <span class="text-slate-400 text-xs shrink-0">${abierto ? '▲' : '▼'}</span>
                 </button>
                 ${abierto ? `<div class="px-2 pb-1.5">
-                    <button type="button" data-limpiar="${c.nombre.replace(/"/g, '&quot;')}" class="mk-limpiar w-full py-1.5 text-[10px] font-bold text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition">Limpiar historial de este cliente</button>
+                    <button type="button" data-limpiar="${escHTML(c.nombre.replace(/"/g, '&quot;'))}" class="mk-limpiar w-full py-1.5 text-[10px] font-bold text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition">Limpiar historial de este cliente</button>
                 </div>` : ''}
                 ${detalle}
             </div>`;
@@ -890,7 +892,7 @@
             <div class="bg-white w-full max-w-sm rounded-xl overflow-hidden shadow-2xl">
                 <div class="bg-red-600 text-white px-4 py-3">
                     <div class="font-bold text-sm">Limpiar historial</div>
-                    <div class="text-[11px] text-red-100 truncate">${nombre}</div>
+                    <div class="text-[11px] text-red-100 truncate">${escHTML(nombre)}</div>
                 </div>
                 <div class="p-4">
                     <p class="text-xs text-slate-600 mb-3">Este cliente tiene <strong>${items.length} ejecución(es)</strong> archivadas. Las imágenes se borran definitivamente.</p>
@@ -960,17 +962,17 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
                 <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
-                    <div class="font-bold text-sm truncate">${h.clienteNombre || ''}</div>
-                    <div class="text-[11px] text-slate-300">${fechaStr}</div>
-                    ${nombreUsuario(h.creadoPor) ? `<div class="text-[10px] text-slate-400 truncate">Registrado por ${nombreUsuario(h.creadoPor)}</div>` : ''}
+                    <div class="font-bold text-sm truncate">${escHTML(h.clienteNombre || '')}</div>
+                    <div class="text-[11px] text-slate-300">${escHTML(fechaStr)}</div>
+                    ${nombreUsuario(h.creadoPor) ? `<div class="text-[10px] text-slate-400 truncate">Registrado por ${escHTML(nombreUsuario(h.creadoPor))}</div>` : ''}
                 </div>
                 <div class="p-3 overflow-y-auto flex-1">
-                    <img src="${h.url}" class="w-full rounded-lg border border-slate-200">
-                    <pre class="mt-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] text-slate-700 whitespace-pre-wrap font-sans">${h.texto || ''}</pre>
+                    <img src="${escURL(h.url)}" class="w-full rounded-lg border border-slate-200">
+                    <pre class="mt-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] text-slate-700 whitespace-pre-wrap font-sans">${escHTML(h.texto || '')}</pre>
                 </div>
                 <div class="p-3 border-t shrink-0">
                     <div class="grid grid-cols-3 gap-2">
-                        <a href="${h.url}" target="_blank" rel="noopener" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-xs text-center">Abrir imagen</a>
+                        <a href="${escURL(h.url)}" target="_blank" rel="noopener" class="py-2.5 bg-[#16305C] text-white rounded-lg font-bold text-xs text-center">Abrir imagen</a>
                         <button id="mkVerCompartir" class="py-2.5 bg-emerald-600 text-white rounded-lg font-bold text-xs">Compartir</button>
                         <button id="mkVerCerrar" class="py-2.5 bg-slate-100 text-slate-600 rounded-lg font-bold text-xs">Cerrar</button>
                     </div>
@@ -983,7 +985,7 @@
         document.getElementById('mkVerCompartir').addEventListener('click', () => compartirEjecucion(h));
         document.getElementById('mkVerBorrar').addEventListener('click', () => {
             _showModal('Eliminar ejecución',
-                `¿Eliminar definitivamente esta gestión de <strong>${h.clienteNombre || ''}</strong>?<br><br>Se borra también la imagen del almacenamiento. Esta acción no se puede deshacer.`,
+                `¿Eliminar definitivamente esta gestión de <strong>${escHTML(h.clienteNombre || '')}</strong>?<br><br>Se borra también la imagen del almacenamiento. Esta acción no se puede deshacer.`,
                 async () => {
                     const ok = await borrarEjecucion(h);
                     ov.remove();
@@ -1049,7 +1051,7 @@
                 console.warn('Compartir ejecución:', e);
                 _showModal('No se pudo compartir',
                     'Intenta con <strong>"Abrir imagen"</strong> para descargarla y enviarla manualmente.' +
-                    `<br><br><span class="text-xs text-slate-500">${(e && e.message) || ''}</span>`);
+                    `<br><br><span class="text-xs text-slate-500">${escHTML((e && e.message) || '')}</span>`);
             }
         } finally {
             if (btn) { btn.disabled = false; btn.textContent = 'Compartir'; }
@@ -1066,15 +1068,15 @@
 
         const filaGestion = (g, i) => `
             <div class="flex items-center gap-1.5 px-2 py-1.5 border-b border-slate-100">
-                <input type="text" value="${(g.nombre || '').replace(/"/g, '&quot;')}" data-i="${i}" data-campo="nombre" class="mk-g-inp flex-1 min-w-0 text-xs border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
-                <input type="text" value="${(g.marca || '').replace(/"/g, '&quot;')}" data-i="${i}" data-campo="marca" placeholder="Marca" class="mk-g-inp w-24 shrink-0 text-[11px] border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
-                <button data-i="${i}" class="mk-g-del text-[10px] text-red-500 font-bold shrink-0">Quitar</button>
+                <input type="text" value="${escHTML((g.nombre || '').replace(/"/g, '&quot;'))}" data-i="${escHTML(i)}" data-campo="nombre" class="mk-g-inp flex-1 min-w-0 text-xs border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
+                <input type="text" value="${escHTML((g.marca || '').replace(/"/g, '&quot;'))}" data-i="${escHTML(i)}" data-campo="marca" placeholder="Marca" class="mk-g-inp w-24 shrink-0 text-[11px] border border-transparent hover:border-slate-300 focus:border-slate-400 rounded px-1 py-1 outline-none">
+                <button data-i="${escHTML(i)}" class="mk-g-del text-[10px] text-red-500 font-bold shrink-0">Quitar</button>
             </div>`;
 
         const campoEquipo = (k, etiqueta) => `
             <div class="flex items-center gap-2 py-1">
-                <span class="w-12 shrink-0 text-[11px] font-bold text-slate-500">${etiqueta}</span>
-                <input type="text" value="${(_cfg.equipo[k] || '').replace(/"/g, '&quot;')}" data-k="${k}" class="mk-e-inp flex-1 min-w-0 text-xs border border-slate-300 rounded px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400">
+                <span class="w-12 shrink-0 text-[11px] font-bold text-slate-500">${escHTML(etiqueta)}</span>
+                <input type="text" value="${escHTML((_cfg.equipo[k] || '').replace(/"/g, '&quot;'))}" data-k="${escHTML(k)}" class="mk-e-inp flex-1 min-w-0 text-xs border border-slate-300 rounded px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400">
             </div>`;
 
         ov.innerHTML = `

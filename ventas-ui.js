@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 (function() {
     // Helper interno para formateo de moneda en la vista
     function _formatCurrency(value, currency, tasaCOP, tasaBs) {
@@ -80,8 +82,8 @@
                         <div class="grid grid-cols-3 gap-2"> 
                             ${tiposVacio.map(tipo => `
                                 <div> 
-                                    <label for="vacios-${tipo.replace(/\s+/g, '-')}" class="text-xs mb-1 block">${tipo}</label> 
-                                    <input type="number" min="0" value="0" id="vacios-${tipo.replace(/\s+/g, '-')}" class="w-16 p-1 text-center border rounded-md" data-tipo-vacio="${tipo}" oninput="window.ventasModule.handleTipoVacioChange(event)"> 
+                                    <label for="vacios-${escHTML(tipo.replace(/\s+/g, '-'))}" class="text-xs mb-1 block">${escHTML(tipo)}</label> 
+                                    <input type="number" min="0" value="0" id="vacios-${escHTML(tipo.replace(/\s+/g, '-'))}" class="w-16 p-1 text-center border rounded-md" data-tipo-vacio="${escHTML(tipo)}" oninput="window.ventasModule.handleTipoVacioChange(event)"> 
                                 </div>
                             `).join('')} 
                         </div> 
@@ -126,7 +128,7 @@
                 const curHeaderVal = prod[sortKey] || `Sin ${sortKey}`; 
                 if (curHeaderVal !== lastHeaderKey) { 
                     lastHeaderKey = curHeaderVal; 
-                    html += `<tr class="bg-gray-100"><td colspan="4" class="py-1 px-2 font-bold sticky top-[calc(theme(height.10))] z-[9]">${lastHeaderKey}</td></tr>`; 
+                    html += `<tr class="bg-gray-100"><td colspan="4" class="py-1 px-2 font-bold sticky top-[calc(theme(height.10))] z-[9]">${escHTML(lastHeaderKey)}</td></tr>`; 
                 }
 
                 const vPor = prod.ventaPor || { und: true };
@@ -139,7 +141,7 @@
                     // visible (precio anterior tachado + insignia con el porcentaje).
                     const dto = (prod._acDescuento || []).find(d => d.tipo === type);
                     const badge = dto
-                        ? ` <span class="text-[9px] bg-amber-500 text-white px-1 py-0.5 rounded font-bold whitespace-nowrap align-middle">-${dto.porcentaje}%</span>`
+                        ? ` <span class="text-[9px] bg-amber-500 text-white px-1 py-0.5 rounded font-bold whitespace-nowrap align-middle">-${escHTML(dto.porcentaje)}%</span>`
                         : '';
                     const tachado = dto
                         ? `<span class="block text-[10px] text-gray-400 line-through font-normal">${_formatCurrency(dto.original, currentCurrency, tasaCOP, tasaBs)}</span>`
@@ -147,19 +149,19 @@
                     return `
                     <tr class="border-b hover:bg-gray-50${dto ? ' bg-amber-50/60' : ''}">
                         <td class="py-2 px-2 text-center align-middle"> 
-                            <input type="number" min="0" max="${maxQty}" value="${currentQty}" 
+                            <input type="number" min="0" max="${escHTML(maxQty)}" value="${escHTML(currentQty)}" 
                                    class="w-16 p-1 text-center border rounded-md font-bold text-gray-800 focus:ring-2 focus:ring-blue-500" 
-                                   data-product-id="${prod.id}" 
+                                   data-product-id="${escHTML(prod.id)}" 
                                    data-tipo-venta="${type}" 
                                    oninput="window.ventasModule.handleQuantityChange(event)"> 
                         </td> 
                         <td class="py-2 px-2 text-left align-middle font-medium text-gray-700"> 
-                            ${descText} <span class="text-xs text-gray-500">${prod.marca || 'S/M'}</span>${badge}
+                            ${escHTML(descText)} <span class="text-xs text-gray-500">${escHTML(prod.marca || 'S/M')}</span>${badge}
                         </td> 
                         <td class="py-2 px-2 text-left align-middle font-bold ${dto ? 'text-amber-700' : 'text-gray-900'} price-toggle" onclick="window.ventasModule.toggleMoneda()">
                             ${tachado}${_formatCurrency(price, currentCurrency, tasaCOP, tasaBs)}
                         </td> 
-                        <td class="py-2 px-1 text-center align-middle text-xs font-semibold text-gray-500">${stockText}</td>
+                        <td class="py-2 px-1 text-center align-middle text-xs font-semibold text-gray-500">${escHTML(stockText)}</td>
                     </tr>`;
                 };
 
@@ -212,19 +214,19 @@
                 return `
                 <div class="flex items-center justify-between gap-2 py-1">
                     <div class="min-w-0">
-                        <div class="text-[11px] font-semibold text-gray-700 truncate">${m}</div>
+                        <div class="text-[11px] font-semibold text-gray-700 truncate">${escHTML(m)}</div>
                         <div class="text-[9px] text-gray-400">Disponible: ${dispVta} ${etiqUnidad}</div>
                     </div>
-                    <input type="number" min="0" inputmode="numeric" value="${valVta}" data-pid="${prod.id}" data-modelo="${m}"
+                    <input type="number" min="0" inputmode="numeric" value="${valVta}" data-pid="${escHTML(prod.id)}" data-modelo="${escHTML(m)}"
                            class="vd-mod-inline w-14 p-1 text-center border rounded-md text-xs font-bold text-gray-800 focus:ring-2 focus:ring-indigo-500 outline-none">
                 </div>`;
             }).join('');
 
-            return `<tr class="border-b bg-indigo-50/40" data-modrow="${prod.id}"><td colspan="4" class="py-2 pr-3 pl-8">
+            return `<tr class="border-b bg-indigo-50/40" data-modrow="${escHTML(prod.id)}"><td colspan="4" class="py-2 pr-3 pl-8">
                 <div class="border-l-2 border-indigo-300 pl-3">
                     <div class="flex items-center justify-between mb-1">
                         <span class="text-[10px] font-bold text-indigo-800 uppercase tracking-wide">Modelos</span>
-                        <span class="vd-mod-estado text-[10px] font-bold ${completo ? 'text-green-600' : 'text-amber-600'}" data-pid="${prod.id}">
+                        <span class="vd-mod-estado text-[10px] font-bold ${completo ? 'text-green-600' : 'text-amber-600'}" data-pid="${escHTML(prod.id)}">
                             ${completo ? 'Completo' : `Asigna ${totalAsignar} ${etiqUnidad}`}
                         </span>
                     </div>
@@ -277,8 +279,8 @@
 
                 productosHTML += `
                      <tr class="align-top">
-                        <td class="py-2 pr-2 text-left" style="width: 55%;"><div style="line-height: 1.2;">${desc}</div></td>
-                        <td class="py-2 px-2 text-center" style="width: 15%;">${qtyText}</td>
+                        <td class="py-2 pr-2 text-left" style="width: 55%;"><div style="line-height: 1.2;">${escHTML(desc)}</div></td>
+                        <td class="py-2 px-2 text-center" style="width: 15%;">${escHTML(qtyText)}</td>
                         <td class="py-2 px-2 text-right" style="width: 15%;">${priceText}</td>
                         <td class="py-2 pl-2 text-right font-bold" style="width: 15%;">$${subtotal.toFixed(2)}</td>
                     </tr>`;
@@ -289,7 +291,7 @@
             if (tiposConDev.length > 0) {
                 vaciosHTML += `<div class="text-3xl mt-6 border-t border-black border-dashed pt-4"> <p>VACÍOS DEVUELTOS:</p> <table class="w-full text-3xl mt-2"><tbody>`;
                 tiposConDev.forEach(([t, c]) => {
-                    vaciosHTML += `<tr><td class="py-1 pr-2 text-left" style="width: 70%;">${t}</td><td class="py-1 pl-2 text-right" style="width: 30%;">${c} CJ</td></tr>`;
+                    vaciosHTML += `<tr><td class="py-1 pr-2 text-left" style="width: 70%;">${escHTML(t)}</td><td class="py-1 pl-2 text-right" style="width: 30%;">${escHTML(c)} CJ</td></tr>`;
                 });
                 vaciosHTML += `</tbody></table></div>`;
             }
@@ -308,7 +310,7 @@
             if (prestados.length > 0) {
                 prestadosHTML += `<div class="text-3xl mt-4 border-t border-black border-dashed pt-4"> <p>VACÍOS PRESTADOS:</p> <table class="w-full text-3xl mt-2"><tbody>`;
                 prestados.forEach(p => {
-                    prestadosHTML += `<tr><td class="py-1 pr-2 text-left" style="width: 70%;">${p.tipo}</td><td class="py-1 pl-2 text-right" style="width: 30%;">${p.cant} CJ</td></tr>`;
+                    prestadosHTML += `<tr><td class="py-1 pr-2 text-left" style="width: 70%;">${escHTML(p.tipo)}</td><td class="py-1 pl-2 text-right" style="width: 30%;">${escHTML(p.cant)} CJ</td></tr>`;
                 });
                 prestadosHTML += `</tbody></table></div>`;
             }
@@ -332,7 +334,7 @@
                     </div>
                     <div class="text-3xl mt-8">
                         <p>FECHA: ${fecha}</p>
-                        <p>CLIENTE: ${clienteNombre}</p>
+                        <p>CLIENTE: ${escHTML(clienteNombre)}</p>
                     </div>
                     <table class="w-full text-3xl mt-6">
                         <thead>
@@ -355,7 +357,7 @@
 
                     <div class="text-center mt-16">
                         <p class="border-t border-black w-96 mx-auto"></p>
-                        <p class="mt-4 text-3xl">${clienteNombrePersonal}</p>
+                        <p class="mt-4 text-3xl">${escHTML(clienteNombrePersonal)}</p>
                     </div>
                     <hr class="border-dashed border-black mt-6">
                 </div>`;
@@ -537,8 +539,8 @@
                     <div id="venta-header-section" class="mb-4">
                         ${window.Comun.cabeceraCard('Editando Registro', 'Modificación de una operación ya guardada', 'backToVentasBtn')}
                         <div class="p-4 bg-gray-100 rounded-lg border border-gray-200 shadow-sm"> 
-                            <p><span class="font-medium">Cliente:</span> <span class="font-bold text-gray-800">${venta.clienteNombre || 'N/A'}</span></p> 
-                            <p class="text-sm"><span class="font-medium">Fecha:</span> ${venta.fecha?.toDate ? venta.fecha.toDate().toLocaleString('es-ES', { timeZone: 'America/Caracas' }) : 'N/A'}</p> 
+                            <p><span class="font-medium">Cliente:</span> <span class="font-bold text-gray-800">${escHTML(venta.clienteNombre || 'N/A')}</span></p> 
+                            <p class="text-sm"><span class="font-medium">Fecha:</span> ${venta.fecha?.toDate ? escHTML(venta.fecha.toDate().toLocaleString('es-ES', { timeZone: 'America/Caracas' })) : 'N/A'}</p> 
                             
                             <div class="mt-3">
                                 <label for="editTipoOperacion" class="text-xs font-bold text-gray-600 block mb-1">Tipo de Operación Registrada:</label>
@@ -554,8 +556,8 @@
                         <div class="grid grid-cols-3 gap-2"> 
                             ${tiposVacio.map(t => `
                                 <div>
-                                    <label for="vacios-${t.replace(/\s+/g,'-')}" class="text-xs mb-1 block font-medium">${t}</label>
-                                    <input type="number" min="0" value="${venta.vaciosDevueltosPorTipo ? (venta.vaciosDevueltosPorTipo[t] || 0) : 0}" id="vacios-${t.replace(/\s+/g,'-')}" class="w-16 p-1.5 text-center border border-gray-300 rounded-md focus:ring-2 focus:ring-cyan-500 font-bold text-gray-800" data-tipo-vacio="${t}" oninput="window.ventasModule.handleTipoVacioChange(event)">
+                                    <label for="vacios-${escHTML(t.replace(/\s+/g,'-'))}" class="text-xs mb-1 block font-medium">${escHTML(t)}</label>
+                                    <input type="number" min="0" value="${venta.vaciosDevueltosPorTipo ? (escHTML(venta.vaciosDevueltosPorTipo[t] || 0)) : 0}" id="vacios-${escHTML(t.replace(/\s+/g,'-'))}" class="w-16 p-1.5 text-center border border-gray-300 rounded-md focus:ring-2 focus:ring-cyan-500 font-bold text-gray-800" data-tipo-vacio="${escHTML(t)}" oninput="window.ventasModule.handleTipoVacioChange(event)">
                                 </div>
                             `).join('')} 
                         </div> 
@@ -657,12 +659,12 @@
                     totalHtml += `<div class="text-[11px] text-gray-500 mb-1 space-y-0.5">`;
                     rubrosKeys.forEach(rk => {
                         if (subtotales[rk] > 0) {
-                            totalHtml += `<div class="text-right whitespace-nowrap"><span class="font-medium">${rk}:</span> <span class="text-gray-700">$${subtotales[rk].toFixed(2)}</span></div>`;
+                            totalHtml += `<div class="text-right whitespace-nowrap"><span class="font-medium">${escHTML(rk)}:</span> <span class="text-gray-700">$${subtotales[rk].toFixed(2)}</span></div>`;
                         }
                     });
                     totalHtml += `</div><div class="font-black text-gray-900 border-t border-gray-200 pt-1 text-right text-base whitespace-nowrap">Total: $${gTotal.toFixed(2)}</div>`;
                 } else if (rubrosKeys.length === 1 && subtotales[rubrosKeys[0]] > 0) {
-                    totalHtml = `<div class="text-[10px] text-gray-400 text-right mb-0.5 uppercase tracking-wide font-bold whitespace-nowrap">${rubrosKeys[0]}</div>
+                    totalHtml = `<div class="text-[10px] text-gray-400 text-right mb-0.5 uppercase tracking-wide font-bold whitespace-nowrap">${escHTML(rubrosKeys[0])}</div>
                                  <div class="font-black text-gray-900 text-right text-base whitespace-nowrap">Total: $${gTotal.toFixed(2)}</div>`;
                 } else {
                     totalHtml = `<div class="font-black text-gray-900 text-right text-base whitespace-nowrap">Total: $${gTotal.toFixed(2)}</div>`;
@@ -672,7 +674,7 @@
                 html += `
                 <tr class="${rowBg} transition-colors">
                     <td class="py-3 px-3 align-middle">
-                        <div class="font-bold text-gray-900">${v.clienteNombre || 'N/A'}</div>
+                        <div class="font-bold text-gray-900">${escHTML(v.clienteNombre || 'N/A')}</div>
                         <div class="text-[11px] text-gray-500 font-medium">${fF}</div>
                         ${rowBadge}
                     </td>
@@ -682,11 +684,11 @@
                     </td>
                     <td class="py-2 px-3 align-middle">
                         <div class="flex flex-col sm:flex-row items-center justify-center gap-1.5 w-full">
-                            <button onclick="window.ventasModule.showPastSaleOptions('${v.id}','ticket')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition">Ver</button>
-                            ${esPreventa ? '' : `<button onclick="window.ventasModule.editVenta('${v.id}')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition text-gray-900">Edit</button>`}
+                            <button onclick="window.ventasModule.showPastSaleOptions('${escJS(v.id)}','ticket')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition">Ver</button>
+                            ${esPreventa ? '' : `<button onclick="window.ventasModule.editVenta('${escJS(v.id)}')" class="w-full sm:w-auto px-3 py-1.5 bg-[#16305C] text-white text-xs font-bold rounded shadow-sm hover:bg-[#0F2346] transition text-gray-900">Edit</button>`}
                             ${esPreventa
                                 ? `<span class="w-full sm:w-auto px-2 py-1.5 bg-gray-100 text-gray-400 text-[10px] font-bold rounded text-center leading-tight" title="Anular desde Pre-Venta → Estado del Pedido">Anular en Pre-Venta</span>`
-                                : `<button onclick="window.ventasModule.deleteVenta('${v.id}')" class="w-full sm:w-auto px-3 py-1.5 bg-red-600 text-white text-xs font-bold rounded shadow-sm hover:bg-red-700 transition">Del</button>`}
+                                : `<button onclick="window.ventasModule.deleteVenta('${escJS(v.id)}')" class="w-full sm:w-auto px-3 py-1.5 bg-red-600 text-white text-xs font-bold rounded shadow-sm hover:bg-red-700 transition">Del</button>`}
                         </div>
                     </td>
                 </tr>`;

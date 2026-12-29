@@ -39,7 +39,7 @@
                 try { await window.cargarLibreria(nombre); return true; }
                 catch (e) {
                     console.error(e);
-                    if (window.showModal) window.showModal('Sin conexión', e.message);
+                    if (window.showModal) window.showModal('Sin conexión', escHTML(e.message));
                     return false;
                 }
             };
@@ -342,7 +342,7 @@
             if (!sinRed) return true;
             const manual = localStorage.getItem('manualOfflineMode') === 'true';
             window.showModal('Se necesita conexión',
-                `<strong>${nombreFuncion}</strong> necesita consultar el servidor, así que no está disponible sin internet.<br><br>` +
+                `<strong>${escHTML(nombreFuncion)}</strong> necesita consultar el servidor, así que no está disponible sin internet.<br><br>` +
                 (manual
                     ? 'Estás en <strong>Modo Offline (Manual)</strong>. Desactívalo desde el menú principal para usar esta función.'
                     : 'Vuelve a intentarlo cuando tengas señal.'));
@@ -397,11 +397,11 @@
         window.showModal = function(title, message, onConfirm = null, confirmText = 'Confirmar', onCancel = null, triggerConfirmLogic = false) {
             modalContent.innerHTML = `
                 <div class="text-center">
-                    <h3 class="text-xl font-bold text-gray-800 mb-4">${title}</h3>
+                    <h3 class="text-xl font-bold text-gray-800 mb-4">${escHTML(title)}</h3>
                     <div class="text-gray-600 mb-6 text-sm md:text-base">${message}</div>
                     <div class="flex flex-col sm:flex-row justify-center gap-3 mt-6">
                         <button id="closeModalBtn" class="w-full sm:w-auto px-5 py-2.5 bg-gray-300 text-gray-800 rounded-lg hover:bg-gray-400 transition duration-200">Cerrar</button>
-                        ${onConfirm ? `<button id="confirmBtn" class="w-full sm:w-auto px-5 py-2.5 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] transition duration-200">${confirmText}</button>` : ''}
+                        ${onConfirm ? `<button id="confirmBtn" class="w-full sm:w-auto px-5 py-2.5 bg-[#16305C] text-white rounded-lg hover:bg-[#0F2346] transition duration-200">${escHTML(confirmText)}</button>` : ''}
                     </div>
                 </div>
             `;
@@ -436,9 +436,9 @@
         window.showAddItemModal = async function(collectionName, itemName, elementId) {
             modalContent.innerHTML = `
                 <div class="text-center">
-                    <h3 class="text-xl font-bold text-gray-800 mb-4">Agregar Nuevo ${itemName}</h3>
+                    <h3 class="text-xl font-bold text-gray-800 mb-4">Agregar Nuevo ${escHTML(itemName)}</h3>
                     <form id="addItemForm" class="space-y-4">
-                        <input type="text" id="newItemInput" placeholder="Nombre del ${itemName}" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-[#BBD2EE]" required>
+                        <input type="text" id="newItemInput" placeholder="Nombre del ${escHTML(itemName)}" class="w-full px-4 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-[#BBD2EE]" required>
                         <button type="submit" class="w-full px-4 py-2 bg-[#16305C] text-white rounded-lg">Agregar</button>
                     </form>
                     <p id="addItemMessage" class="text-sm mt-2 h-4"></p>
@@ -487,7 +487,7 @@
                     : `artifacts/${appId}/users/${userId}/${collectionPath}`;
                 const snap  = await getDocs(collection(db, fullPath));
                 const items = snap.docs.map(d => d.data().name).sort((a, b) => a.localeCompare(b));
-                select.innerHTML = `<option value="">Seleccione un ${itemName}</option>`;
+                select.innerHTML = `<option value="">Seleccione un ${escHTML(itemName)}</option>`;
                 items.forEach(name => {
                     const opt = document.createElement('option');
                     opt.value = name; opt.textContent = name;
@@ -983,7 +983,7 @@
             const pend = window.totalPendientesSync ? window.totalPendientesSync() : 0;
             if (pend > 0) {
                 window.showModal('Hay trabajo sin subir',
-                    `Tienes <strong>${pend} registro(s)</strong> guardados solo en este dispositivo que todavía no llegan al servidor.<br><br>` +
+                    `Tienes <strong>${escHTML(pend)} registro(s)</strong> guardados solo en este dispositivo que todavía no llegan al servidor.<br><br>` +
                     `Lo recomendable es <strong>conectarte a internet y esperar</strong> a que el aviso naranja desaparezca antes de cerrar sesión.<br><br>` +
                     `¿Cerrar sesión de todos modos?`,
                     () => signOut(auth), 'Cerrar sesión de todos modos');

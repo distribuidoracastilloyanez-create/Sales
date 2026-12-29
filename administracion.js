@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ============================================================
 // Módulo: Administración (solo admin)
 //   1. Inventario total consolidado (multi-vendedor)
@@ -477,8 +479,8 @@
         if (selM && !marcas.includes(selM)) selM = '';
 
         const fill = (el, arr, label, sel) => {
-            el.innerHTML = `<option value="">${label}</option>` +
-                arr.map(v => `<option value="${v}" ${v === sel ? 'selected' : ''}>${v}</option>`).join('');
+            el.innerHTML = `<option value="">${escHTML(label)}</option>` +
+                arr.map(v => `<option value="${escHTML(v)}" ${v === sel ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
         };
         fill(elR, rubros, 'Rubro', selR);
         fill(elS, segs, 'Segmento', selS);
@@ -593,7 +595,7 @@
         }
         cont.innerHTML = sel.map(uid => {
             const u = _usersCache.find(x => x.id === uid);
-            return `<span class="text-xs text-white px-2 py-1 rounded-full font-medium" style="background:#16305C">${u ? nombreVendedor(u) : uid}</span>`;
+            return `<span class="text-xs text-white px-2 py-1 rounded-full font-medium" style="background:#16305C">${u ? escHTML(nombreVendedor(u)) : escHTML(uid)}</span>`;
         }).join('');
     }
 
@@ -609,9 +611,9 @@
                 <div class="p-3 max-h-[60vh] overflow-y-auto space-y-1">
                     ${_usersCache.map(u => `
                         <label class="flex items-center gap-2 p-2 rounded hover:bg-gray-50 cursor-pointer border border-gray-100">
-                            <input type="checkbox" class="vend-cb w-4 h-4" value="${u.id}" ${sel.has(u.id) ? 'checked' : ''}>
-                            <span class="text-sm text-gray-800">${nombreVendedor(u)}</span>
-                            <span class="text-[10px] text-gray-400 ml-auto">${u.email || ''}</span>
+                            <input type="checkbox" class="vend-cb w-4 h-4" value="${escHTML(u.id)}" ${sel.has(u.id) ? 'checked' : ''}>
+                            <span class="text-sm text-gray-800">${escHTML(nombreVendedor(u))}</span>
+                            <span class="text-[10px] text-gray-400 ml-auto">${escHTML(u.email || '')}</span>
                         </label>`).join('')}
                 </div>
                 <div class="p-3 border-t flex gap-2">
@@ -740,7 +742,7 @@
             const seg = p.segmento || 'Sin segmento';
             if (seg !== lastSeg) {
                 lastSeg = seg;
-                html += `<tr><td colspan="3" class="bg-gray-100 py-1 px-2 font-bold text-gray-700 text-xs uppercase border-y border-gray-300">${seg}</td></tr>`;
+                html += `<tr><td colspan="3" class="bg-gray-100 py-1 px-2 font-bold text-gray-700 text-xs uppercase border-y border-gray-300">${escHTML(seg)}</td></tr>`;
             }
             const mayor = formatUnidadMayor(p, p.totalUnidades);
             const agotado = p.totalUnidades <= 0;
@@ -750,13 +752,13 @@
             const alerta = agotado ? '<span class="text-[9px] bg-red-200 text-red-800 px-1 rounded ml-1">AGOTADO</span>'
                           : (bajo ? '<span class="text-[9px] bg-amber-200 text-amber-800 px-1 rounded ml-1">BAJO</span>' : '');
 
-            html += `<tr class="border-b border-gray-100 hover:bg-blue-50 cursor-pointer ${rowCls}" data-id="${p.id}">
+            html += `<tr class="border-b border-gray-100 hover:bg-blue-50 cursor-pointer ${rowCls}" data-id="${escHTML(p.id)}">
                 <td class="py-2 px-2">
-                    <div class="font-medium text-gray-800 text-xs leading-tight">${p.presentacion || 'Producto'}${alerta}</div>
-                    <div class="text-[10px] text-gray-400">${p.marca || ''}</div>
+                    <div class="font-medium text-gray-800 text-xs leading-tight">${escHTML(p.presentacion || 'Producto')}${alerta}</div>
+                    <div class="text-[10px] text-gray-400">${escHTML(p.marca || '')}</div>
                 </td>
-                <td class="py-2 px-2 text-center font-bold ${existCls}">${mayor}</td>
-                <td class="py-2 px-2 text-center text-gray-500 text-xs">${p.totalUnidades}</td>
+                <td class="py-2 px-2 text-center font-bold ${existCls}">${escHTML(mayor)}</td>
+                <td class="py-2 px-2 text-center text-gray-500 text-xs">${escHTML(p.totalUnidades)}</td>
             </tr>`;
         });
         html += '</tbody></table>';
@@ -782,22 +784,22 @@
             const u = _usersCache.find(x => x.id === uid);
             const cant = desglose[uid] || 0;
             return `<div class="flex justify-between items-center py-2 border-b border-gray-100">
-                <span class="text-sm text-gray-700">${u ? nombreVendedor(u) : uid}</span>
-                <span class="text-sm font-bold text-gray-900">${formatUnidadMayor(p, cant)} <span class="text-[10px] text-gray-400">(${cant} und)</span></span>
+                <span class="text-sm text-gray-700">${u ? escHTML(nombreVendedor(u)) : escHTML(uid)}</span>
+                <span class="text-sm font-bold text-gray-900">${escHTML(formatUnidadMayor(p, cant))} <span class="text-[10px] text-gray-400">(${escHTML(cant)} und)</span></span>
             </div>`;
         }).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden">
                 <div class="bg-blue-600 text-white px-4 py-3">
-                    <div class="font-bold text-sm">${p.presentacion || 'Producto'}</div>
-                    <div class="text-xs opacity-80">${p.marca || ''}</div>
+                    <div class="font-bold text-sm">${escHTML(p.presentacion || 'Producto')}</div>
+                    <div class="text-xs opacity-80">${escHTML(p.marca || '')}</div>
                 </div>
                 <div class="p-4">
                     <p class="text-xs font-bold text-gray-500 uppercase mb-2">Desglose por vendedor</p>
                     ${filas}
                     <div class="flex justify-between items-center pt-2 mt-1">
                         <span class="text-sm font-black text-gray-800">TOTAL</span>
-                        <span class="text-base font-black text-blue-700">${formatUnidadMayor(p, p.totalUnidades)}</span>
+                        <span class="text-base font-black text-blue-700">${escHTML(formatUnidadMayor(p, p.totalUnidades))}</span>
                     </div>
                 </div>
                 <div class="p-3 border-t"><button id="desgCerrar" class="w-full py-2 bg-gray-100 text-gray-600 rounded font-bold text-sm">Cerrar</button></div>
@@ -964,7 +966,7 @@
         }
         cont.innerHTML = sel.map(uid => {
             const u = _usersCache.find(x => x.id === uid);
-            return `<span class="text-xs bg-green-600 text-white px-2 py-1 rounded-full font-medium">${u ? nombreVendedor(u) : uid}</span>`;
+            return `<span class="text-xs bg-green-600 text-white px-2 py-1 rounded-full font-medium">${u ? escHTML(nombreVendedor(u)) : escHTML(uid)}</span>`;
         }).join('');
     }
 
@@ -980,8 +982,8 @@
                 <div class="p-3 max-h-[60vh] overflow-y-auto space-y-1">
                     ${_usersCache.map(u => `
                         <label class="flex items-center gap-2 p-2 rounded hover:bg-gray-50 cursor-pointer border border-gray-100">
-                            <input type="checkbox" class="vendA-cb w-4 h-4" value="${u.id}" ${sel.has(u.id) ? 'checked' : ''}>
-                            <span class="text-sm text-gray-800">${nombreVendedor(u)}</span>
+                            <input type="checkbox" class="vendA-cb w-4 h-4" value="${escHTML(u.id)}" ${sel.has(u.id) ? 'checked' : ''}>
+                            <span class="text-sm text-gray-800">${escHTML(nombreVendedor(u))}</span>
                         </label>`).join('')}
                 </div>
                 <div class="p-3 border-t flex gap-2">
@@ -1266,14 +1268,14 @@
         list.forEach((p, i) => {
             const pct = (p.unidades / maxU) * 100;
             const mayor = formatUnidadMayor(p, p.unidades);
-            html += `<tr class="border-b border-gray-100 hover:bg-green-50 cursor-pointer" data-id="${p.id}">
-                <td class="py-2 px-2 text-gray-400 font-bold text-xs">${i + 1}</td>
+            html += `<tr class="border-b border-gray-100 hover:bg-green-50 cursor-pointer" data-id="${escHTML(p.id)}">
+                <td class="py-2 px-2 text-gray-400 font-bold text-xs">${escHTML(i + 1)}</td>
                 <td class="py-2 px-2">
-                    <div class="font-medium text-gray-800 text-xs leading-tight">${p.presentacion || 'Producto'}</div>
-                    <div class="text-[10px] text-gray-400">${p.marca || ''}${p.segmento ? ' · ' + p.segmento : ''}</div>
+                    <div class="font-medium text-gray-800 text-xs leading-tight">${escHTML(p.presentacion || 'Producto')}</div>
+                    <div class="text-[10px] text-gray-400">${escHTML(p.marca || '')}${p.segmento ? escHTML(' · ' + p.segmento) : ''}</div>
                     <div class="w-full bg-gray-100 rounded-full h-1 mt-1"><div class="bg-green-500 h-1 rounded-full" style="width:${pct}%"></div></div>
                 </td>
-                <td class="py-2 px-2 text-center font-bold text-green-700">${mayor}<div class="text-[9px] text-gray-400 font-normal">${p.unidades.toLocaleString('es-VE')} und</div></td>
+                <td class="py-2 px-2 text-center font-bold text-green-700">${escHTML(mayor)}<div class="text-[9px] text-gray-400 font-normal">${escHTML(p.unidades.toLocaleString('es-VE'))} und</div></td>
                 <td class="py-2 px-2 text-right text-gray-600 text-xs">$${p.monto.toFixed(2)}</td>
             </tr>`;
         });
@@ -1303,8 +1305,8 @@
                 <span class="text-[10px] text-gray-400 w-4 text-right">${i + 1}</span>
                 <div class="flex-1 min-w-0">
                     <div class="flex justify-between items-center mb-0.5">
-                        <span class="text-[10px] text-gray-700 truncate">${nombre}</span>
-                        <span class="text-[10px] font-bold text-green-700 shrink-0 ml-1">${formatUnidadMayor(p, p.unidades)}</span>
+                        <span class="text-[10px] text-gray-700 truncate">${escHTML(nombre)}</span>
+                        <span class="text-[10px] font-bold text-green-700 shrink-0 ml-1">${escHTML(formatUnidadMayor(p, p.unidades))}</span>
                     </div>
                     <div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-green-500 h-2 rounded-full transition-all" style="width:${pct}%"></div></div>
                 </div>
@@ -1327,15 +1329,15 @@
                 const diaMax = dias.reduce((a, b) => (porDia[b] > (porDia[a] || 0) ? b : a), dias[0]);
                 temporalHtml = `
                 <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 mt-2">
-                    <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Ventas por día (unidades) · pico: ${diaMax.split('-')[2]}/${diaMax.split('-')[1]}</p>
+                    <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Ventas por día (unidades) · pico: ${escHTML(diaMax.split('-')[2])}/${escHTML(diaMax.split('-')[1])}</p>
                     <div class="flex items-end gap-0.5 h-24 overflow-x-auto">
                         ${dias.map(dia => {
                             const h = (porDia[dia] / maxDia) * 100;
                             const [yy, mm, dd] = dia.split('-');
                             const esPico = dia === diaMax;
                             return `<div class="flex flex-col items-center justify-end h-full" style="min-width:14px;flex:1">
-                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t transition-all hover:bg-green-700" style="height:${h}%" title="${dd}/${mm}: ${porDia[dia].toLocaleString('es-VE')} und"></div>
-                                <span class="text-[7px] text-gray-400 mt-0.5">${dd}</span>
+                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t transition-all hover:bg-green-700" style="height:${h}%" title="${escHTML(dd)}/${escHTML(mm)}: ${escHTML(porDia[dia].toLocaleString('es-VE'))} und"></div>
+                                <span class="text-[7px] text-gray-400 mt-0.5">${escHTML(dd)}</span>
                             </div>`;
                         }).join('')}
                     </div>
@@ -1359,8 +1361,8 @@
                             const mNum = Number(mes.split('-')[1]);
                             const esPico = mes === mesMax;
                             return `<div class="flex-1 flex flex-col items-center justify-end h-full">
-                                <span class="text-[8px] font-bold text-green-700 mb-0.5">${porMes[mes] >= 1000 ? (porMes[mes]/1000).toFixed(1)+'k' : porMes[mes]}</span>
-                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t transition-all hover:bg-green-700" style="height:${h}%" title="${MESES[mNum-1]}: ${porMes[mes].toLocaleString('es-VE')} und"></div>
+                                <span class="text-[8px] font-bold text-green-700 mb-0.5">${porMes[mes] >= 1000 ? (porMes[mes]/1000).toFixed(1)+'k' : escHTML(porMes[mes])}</span>
+                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t transition-all hover:bg-green-700" style="height:${h}%" title="${MESES[mNum-1]}: ${escHTML(porMes[mes].toLocaleString('es-VE'))} und"></div>
                                 <span class="text-[8px] text-gray-400 mt-0.5">${MESES[mNum-1]}</span>
                             </div>`;
                         }).join('')}
@@ -1372,7 +1374,7 @@
 
         chart.innerHTML = `
             <div class="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Top ${top.length} — Más salida${_anaLabel ? ' · ' + _anaLabel : ''}</p>
+                <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Top ${top.length} — Más salida${_anaLabel ? escHTML(' · ' + _anaLabel) : ''}</p>
                 <div class="space-y-1.5">${topHtml}</div>
             </div>
             ${temporalHtml}`;
@@ -1394,19 +1396,19 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
                 <div class="bg-green-600 text-white px-4 py-3">
-                    <div class="font-bold text-sm">${p.presentacion || 'Producto'}</div>
-                    <div class="text-xs opacity-80">${p.marca || ''} · salida por día</div>
+                    <div class="font-bold text-sm">${escHTML(p.presentacion || 'Producto')}</div>
+                    <div class="text-xs opacity-80">${escHTML(p.marca || '')} · salida por día</div>
                 </div>
                 <div class="p-4">
-                    <p class="text-[10px] text-gray-500 mb-2">Día con más salida: <span class="font-bold text-green-700">${diaMax.split('-')[2]}</span> (${formatUnidadMayor(p, p.porDia[diaMax])})</p>
+                    <p class="text-[10px] text-gray-500 mb-2">Día con más salida: <span class="font-bold text-green-700">${escHTML(diaMax.split('-')[2])}</span> (${escHTML(formatUnidadMayor(p, p.porDia[diaMax]))})</p>
                     <div class="flex items-end gap-0.5 h-32">
                         ${dias.map(dia => {
                             const h = (p.porDia[dia] / maxDia) * 100;
                             const d = dia.split('-')[2];
                             const esPico = dia === diaMax;
                             return `<div class="flex-1 flex flex-col items-center justify-end h-full">
-                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t hover:bg-green-700" style="height:${h}%" title="Día ${d}: ${formatUnidadMayor(p, p.porDia[dia])}"></div>
-                                <span class="text-[7px] text-gray-400 mt-0.5">${d}</span>
+                                <div class="w-full ${esPico ? 'bg-green-600' : 'bg-green-400'} rounded-t hover:bg-green-700" style="height:${h}%" title="Día ${escHTML(d)}: ${escHTML(formatUnidadMayor(p, p.porDia[dia]))}"></div>
+                                <span class="text-[7px] text-gray-400 mt-0.5">${escHTML(d)}</span>
                             </div>`;
                         }).join('')}
                     </div>
@@ -1438,9 +1440,9 @@
                 <div class="p-2 border-b shrink-0 space-y-2">
                     <input type="text" id="exclSearch" placeholder="Buscar producto..." class="w-full text-sm border border-gray-300 rounded p-2 focus:ring-2 focus:ring-red-400 outline-none">
                     <div class="grid grid-cols-3 gap-1.5">
-                        <select id="exclFRubro" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Rubro</option>${rubros.map(r => `<option value="${r}">${r}</option>`).join('')}</select>
-                        <select id="exclFSeg" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Segmento</option>${segs.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
-                        <select id="exclFMarca" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Marca</option>${marcas.map(m => `<option value="${m}">${m}</option>`).join('')}</select>
+                        <select id="exclFRubro" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Rubro</option>${rubros.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}</select>
+                        <select id="exclFSeg" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Segmento</option>${segs.map(s => `<option value="${escHTML(s)}">${escHTML(s)}</option>`).join('')}</select>
+                        <select id="exclFMarca" class="text-xs border border-gray-300 rounded p-1.5 bg-white focus:ring-2 focus:ring-red-400 outline-none"><option value="">Marca</option>${marcas.map(m => `<option value="${escHTML(m)}">${escHTML(m)}</option>`).join('')}</select>
                     </div>
                 </div>
                 <div id="exclList" class="p-2 overflow-y-auto flex-1 space-y-1"></div>
@@ -1462,8 +1464,8 @@
                 (!term || (p.presentacion || '').toLowerCase().includes(term) || (p.marca || '').toLowerCase().includes(term)));
             list.innerHTML = filt.map(p => `
                 <label class="flex items-center gap-2 p-2 rounded hover:bg-gray-50 cursor-pointer border border-gray-100">
-                    <input type="checkbox" class="excl-cb w-4 h-4" value="${p.id}" ${excl.has(p.id) ? 'checked' : ''}>
-                    <span class="text-xs text-gray-800 flex-1">${p.presentacion || 'Producto'} <span class="text-gray-400">${p.marca || ''}</span></span>
+                    <input type="checkbox" class="excl-cb w-4 h-4" value="${escHTML(p.id)}" ${excl.has(p.id) ? 'checked' : ''}>
+                    <span class="text-xs text-gray-800 flex-1">${escHTML(p.presentacion || 'Producto')} <span class="text-gray-400">${escHTML(p.marca || '')}</span></span>
                 </label>`).join('') || '<p class="text-center text-gray-400 text-xs py-4">Sin resultados.</p>';
             list.querySelectorAll('.excl-cb').forEach(cb => cb.addEventListener('change', () => {
                 if (cb.checked) excl.add(cb.value); else excl.delete(cb.value);
@@ -1661,22 +1663,22 @@
             const mayor = formatUnidadMayor(p, p.existencia);
             return `<div class="flex items-center justify-between py-2 px-2 border-b border-gray-100">
                 <div class="min-w-0">
-                    <div class="font-medium text-gray-800 text-xs leading-tight truncate">${p.presentacion || 'Producto'}</div>
-                    <div class="text-[10px] text-gray-400">${p.marca || ''}${p.segmento ? ' · ' + p.segmento : ''}</div>
+                    <div class="font-medium text-gray-800 text-xs leading-tight truncate">${escHTML(p.presentacion || 'Producto')}</div>
+                    <div class="text-[10px] text-gray-400">${escHTML(p.marca || '')}${p.segmento ? escHTML(' · ' + p.segmento) : ''}</div>
                 </div>
                 <div class="text-right shrink-0 ml-2">
-                    <div class="text-xs font-bold ${color}">${mayor}</div>
-                    <div class="text-[9px] text-gray-400">vendió ${p.vendido.toLocaleString('es-VE')} und/6m</div>
+                    <div class="text-xs font-bold ${escHTML(color)}">${escHTML(mayor)}</div>
+                    <div class="text-[9px] text-gray-400">vendió ${escHTML(p.vendido.toLocaleString('es-VE'))} und/6m</div>
                 </div>
             </div>`;
         };
 
         // Secciones: cada una con su color, ícono y etiqueta de prioridad
         const seccion = (titulo, items, cfg, vacio) => `
-            <div class="border ${cfg.border} rounded-lg overflow-hidden">
-                <div class="${cfg.headBg} px-3 py-2 flex items-center justify-between">
-                    <span class="text-xs font-bold ${cfg.headText} uppercase tracking-wide">${cfg.icon} ${titulo}</span>
-                    <span class="text-xs font-black ${cfg.countText}">${items.length}</span>
+            <div class="border ${escHTML(cfg.border)} rounded-lg overflow-hidden">
+                <div class="${escHTML(cfg.headBg)} px-3 py-2 flex items-center justify-between">
+                    <span class="text-xs font-bold ${escHTML(cfg.headText)} uppercase tracking-wide">${escHTML(cfg.icon)} ${titulo}</span>
+                    <span class="text-xs font-black ${escHTML(cfg.countText)}">${items.length}</span>
                 </div>
                 <div class="max-h-[26vh] overflow-y-auto">
                     ${items.length ? items.map(p => cardProducto(p, cfg.itemText)).join('') : `<p class="text-center text-gray-400 text-xs py-4">${vacio}</p>`}
@@ -2092,7 +2094,7 @@
         (_clientesCache || []).forEach(cl => { if (cl.nombreComercial) nombres.add(cl.nombreComercial); });
         (_cxcCache || []).forEach(cx => { if (cx.name) nombres.add(cx.name.trim()); });
         const orden = [...nombres].sort((a, b) => a.localeCompare(b));
-        dl.innerHTML = orden.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
+        dl.innerHTML = orden.map(n => `<option value="${escHTML(n.replace(/"/g, '&quot;'))}"></option>`).join('');
     }
 
     // Devuelve el nombre del cliente elegido en el selector previo, o '' si es "todos"
@@ -2150,10 +2152,10 @@
         _cliVolData.forEach(c => Object.keys(c.productos || {}).forEach(pid => idsComprados.add(pid)));
         const prods = [...idsComprados].map(pid => _masterCache[pid]).filter(Boolean);
         let opts = '<option value="">— elegir —</option>';
-        if (tipo === 'rubro') [...new Set(prods.map(p => p.rubro).filter(Boolean))].sort().forEach(v => opts += `<option value="${v}">${v}</option>`);
-        else if (tipo === 'segmento') [...new Set(prods.map(p => p.segmento).filter(Boolean))].sort().forEach(v => opts += `<option value="${v}">${v}</option>`);
-        else if (tipo === 'marca') [...new Set(prods.map(p => p.marca).filter(Boolean))].sort().forEach(v => opts += `<option value="${v}">${v}</option>`);
-        else if (tipo === 'producto') prods.sort(_sortFn).forEach(p => opts += `<option value="${p.id}">${p.presentacion || 'Producto'} · ${p.marca || ''}</option>`);
+        if (tipo === 'rubro') [...new Set(prods.map(p => p.rubro).filter(Boolean))].sort().forEach(v => opts += `<option value="${escHTML(v)}">${escHTML(v)}</option>`);
+        else if (tipo === 'segmento') [...new Set(prods.map(p => p.segmento).filter(Boolean))].sort().forEach(v => opts += `<option value="${escHTML(v)}">${escHTML(v)}</option>`);
+        else if (tipo === 'marca') [...new Set(prods.map(p => p.marca).filter(Boolean))].sort().forEach(v => opts += `<option value="${escHTML(v)}">${escHTML(v)}</option>`);
+        else if (tipo === 'producto') prods.sort(_sortFn).forEach(p => opts += `<option value="${escHTML(p.id)}">${escHTML(p.presentacion || 'Producto')} · ${escHTML(p.marca || '')}</option>`);
         wrap.innerHTML = `<select id="cliVolAlcanceValor" class="${cls}" onchange="void 0">${opts}</select>`;
         // El listener del valor se delega porque el elemento se recrea
         const sel = document.getElementById('cliVolAlcanceValor');
@@ -2291,7 +2293,7 @@
         if (!sel) return;
         const zonas = [...new Set(_cliVolData.map(c => c.zona).filter(Boolean))].sort();
         sel.innerHTML = '<option value="">Todas las zonas</option>' +
-            zonas.map(z => `<option value="${z}">${z}</option>`).join('');
+            zonas.map(z => `<option value="${escHTML(z)}">${escHTML(z)}</option>`).join('');
     }
 
     // Recalcula el ranking según alcance + métrica elegidos (en memoria, sin releer)
@@ -2381,7 +2383,7 @@
             estrella.classList.remove('hidden');
             estrella.innerHTML = `<div class="bg-gradient-to-r from-yellow-50 to-amber-50 border border-amber-300 rounded-lg p-3">
                 <p class="text-[10px] font-bold text-amber-800 uppercase mb-2">⭐ Clientes estrella (alto volumen + excelente pago)</p>
-                ${estrellas.map(c => `<div class="flex justify-between items-center py-1 text-xs"><span class="font-medium text-gray-800">${c.nombre}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</span><span class="font-bold text-amber-700">${fmtValor(c)}</span></div>`).join('')}
+                ${estrellas.map(c => `<div class="flex justify-between items-center py-1 text-xs"><span class="font-medium text-gray-800">${escHTML(c.nombre)}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</span><span class="font-bold text-amber-700">${escHTML(fmtValor(c))}</span></div>`).join('')}
             </div>`;
         } else estrella.classList.add('hidden');
 
@@ -2390,7 +2392,7 @@
             riesgo.classList.remove('hidden');
             riesgo.innerHTML = `<div class="bg-red-50 border border-red-300 rounded-lg p-3">
                 <p class="text-[10px] font-bold text-red-800 uppercase mb-2">⚠️ Clientes en riesgo (te compran mucho pero pagan mal)</p>
-                ${riesgos.map(c => `<div class="flex justify-between items-center py-1 text-xs"><span class="font-medium text-gray-800">${c.nombre}</span><span class="text-right"><span class="font-bold text-red-700">${fmtValor(c)}</span> <span class="text-[9px] text-gray-500">· ${c.pago.diasProm.toFixed(0)}d</span></span></div>`).join('')}
+                ${riesgos.map(c => `<div class="flex justify-between items-center py-1 text-xs"><span class="font-medium text-gray-800">${escHTML(c.nombre)}</span><span class="text-right"><span class="font-bold text-red-700">${escHTML(fmtValor(c))}</span> <span class="text-[9px] text-gray-500">· ${c.pago.diasProm.toFixed(0)}d</span></span></div>`).join('')}
             </div>`;
         } else riesgo.classList.add('hidden');
 
@@ -2400,16 +2402,16 @@
             const maxV = Math.max(...top.map(valorDe), 1);
             chart.classList.remove('hidden');
             chart.innerHTML = `<div class="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Top ${top.length} clientes · ${rango.label}</p>
+                <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Top ${top.length} clientes · ${escHTML(rango.label)}</p>
                 <div class="space-y-1.5">${top.map((c, i) => {
                     const pct = (valorDe(c) / maxV) * 100;
                     const nombre = c.nombre.length > 22 ? c.nombre.slice(0, 22) + '…' : c.nombre;
-                    return `<div class="flex items-center gap-2"><span class="text-[10px] text-gray-400 w-4 text-right">${i+1}</span><div class="flex-1 min-w-0"><div class="flex justify-between items-center mb-0.5"><span class="text-[10px] text-gray-700 truncate">${nombre}</span><span class="text-[10px] font-bold text-purple-700 shrink-0 ml-1">${fmtValor(c)}</span></div><div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-purple-500 h-2 rounded-full" style="width:${pct}%"></div></div></div></div>`;
+                    return `<div class="flex items-center gap-2"><span class="text-[10px] text-gray-400 w-4 text-right">${i+1}</span><div class="flex-1 min-w-0"><div class="flex justify-between items-center mb-0.5"><span class="text-[10px] text-gray-700 truncate">${escHTML(nombre)}</span><span class="text-[10px] font-bold text-purple-700 shrink-0 ml-1">${escHTML(fmtValor(c))}</span></div><div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-purple-500 h-2 rounded-full" style="width:${pct}%"></div></div></div></div>`;
                 }).join('')}</div></div>`;
         } else chart.classList.add('hidden');
 
         // Tabla (clic para ver productos del cliente)
-        const badge = (p) => p ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-${p.califColor}-100 text-${p.califColor}-700 font-bold">${p.califIcon}</span>` : '<span class="text-[9px] text-gray-300">—</span>';
+        const badge = (p) => p ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-${escHTML(p.califColor)}-100 text-${escHTML(p.califColor)}-700 font-bold">${escHTML(p.califIcon)}</span>` : '<span class="text-[9px] text-gray-300">—</span>';
         wrap.classList.remove('hidden');
         if (!lista.length) {
             wrap.innerHTML = '<p class="text-center text-gray-400 py-6 text-sm">Ningún cliente coincide con la búsqueda.</p>';
@@ -2417,7 +2419,7 @@
             let html = `<table class="min-w-full text-sm"><thead class="bg-gray-200 sticky top-0"><tr class="text-xs uppercase text-gray-600"><th class="py-2 px-2 text-left">#</th><th class="py-2 px-2 text-left">Cliente</th><th class="py-2 px-2 text-center">Volumen</th><th class="py-2 px-2 text-center">Pago</th></tr></thead><tbody>`;
             lista.forEach((c, i) => {
                 const idx = listaFull.indexOf(c);
-                html += `<tr class="border-b border-gray-100 hover:bg-purple-50 cursor-pointer" data-idx="${idx}"><td class="py-2 px-2 text-gray-400 font-bold text-xs">${i+1}</td><td class="py-2 px-2"><div class="font-medium text-gray-800 text-xs">${c.nombre}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</div><div class="text-[9px] text-purple-400">toca para ver productos</div></td><td class="py-2 px-2 text-center font-bold text-purple-700 text-xs">${fmtValor(c)}</td><td class="py-2 px-2 text-center">${badge(c.pago)}</td></tr>`;
+                html += `<tr class="border-b border-gray-100 hover:bg-purple-50 cursor-pointer" data-idx="${idx}"><td class="py-2 px-2 text-gray-400 font-bold text-xs">${escHTML(i+1)}</td><td class="py-2 px-2"><div class="font-medium text-gray-800 text-xs">${escHTML(c.nombre)}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</div><div class="text-[9px] text-purple-400">toca para ver productos</div></td><td class="py-2 px-2 text-center font-bold text-purple-700 text-xs">${escHTML(fmtValor(c))}</td><td class="py-2 px-2 text-center">${badge(c.pago)}</td></tr>`;
             });
             html += '</tbody></table>';
             wrap.innerHTML = html;
@@ -2444,11 +2446,11 @@
         ov.className = 'fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center p-4';
         const filas = prods.map(p => `
             <div class="flex items-center justify-between py-2 px-2 border-b border-gray-100">
-                <div class="min-w-0"><div class="font-medium text-gray-800 text-xs truncate">${p.presentacion || 'Producto'}</div><div class="text-[10px] text-gray-400">${p.marca || ''}${p.segmento ? ' · ' + p.segmento : ''}</div></div>
-                <div class="text-right shrink-0 ml-2"><div class="text-xs font-bold text-purple-700">${formatUnidadMayor(p, p.unidades)}</div><div class="text-[9px] text-gray-400">$${p.monto.toFixed(2)} · ${p.unidades.toLocaleString('es-VE')} und</div></div>
+                <div class="min-w-0"><div class="font-medium text-gray-800 text-xs truncate">${escHTML(p.presentacion || 'Producto')}</div><div class="text-[10px] text-gray-400">${escHTML(p.marca || '')}${p.segmento ? escHTML(' · ' + p.segmento) : ''}</div></div>
+                <div class="text-right shrink-0 ml-2"><div class="text-xs font-bold text-purple-700">${escHTML(formatUnidadMayor(p, p.unidades))}</div><div class="text-[9px] text-gray-400">$${p.monto.toFixed(2)} · ${escHTML(p.unidades.toLocaleString('es-VE'))} und</div></div>
             </div>`).join('');
         ov.innerHTML = `<div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
-            <div class="bg-purple-600 text-white px-4 py-3 shrink-0"><div class="font-bold text-sm">${c.nombre}</div><div class="text-xs opacity-80">Productos que compra · ${prods.length} distintos</div></div>
+            <div class="bg-purple-600 text-white px-4 py-3 shrink-0"><div class="font-bold text-sm">${escHTML(c.nombre)}</div><div class="text-xs opacity-80">Productos que compra · ${prods.length} distintos</div></div>
             <div class="overflow-y-auto flex-1">${filas || '<p class="text-center text-gray-400 text-xs py-6">Sin detalle de productos.</p>'}</div>
             <div class="p-3 border-t shrink-0 flex gap-2">
                 <button id="cliProdHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial y tickets</button>
@@ -2543,7 +2545,7 @@
                 <p class="text-[10px] font-bold text-gray-500 uppercase mb-2">Distribución · ${tipoCalif === 'compromiso' ? 'Compromiso de pago' : 'Tiempo promedio'}</p>
                 <div class="space-y-1.5">${claves.map(k => {
                     const pct = totalC ? (dist[k] / totalC) * 100 : 0;
-                    return `<div class="flex items-center gap-2"><span class="text-[10px] w-16 text-gray-700">${iconos[k]} ${k}</span><div class="flex-1 bg-gray-200 rounded-full h-2.5"><div class="bg-${colores[k]}-500 h-2.5 rounded-full" style="width:${pct}%"></div></div><span class="text-[10px] font-bold text-gray-600 w-8 text-right">${dist[k]}</span></div>`;
+                    return `<div class="flex items-center gap-2"><span class="text-[10px] w-16 text-gray-700">${iconos[k]} ${escHTML(k)}</span><div class="flex-1 bg-gray-200 rounded-full h-2.5"><div class="bg-${colores[k]}-500 h-2.5 rounded-full" style="width:${pct}%"></div></div><span class="text-[10px] font-bold text-gray-600 w-8 text-right">${escHTML(dist[k])}</span></div>`;
                 }).join('')}</div></div>`;
         } else chart.classList.add('hidden');
 
@@ -2570,9 +2572,9 @@
                     const txt = (d === null || d === undefined) ? 'sin pagos' : d + 'd';
                     const col = (d === null || d === undefined) ? 'text-gray-400'
                               : d <= 8 ? 'text-green-600' : d <= 21 ? 'text-amber-600' : 'text-red-600';
-                    celdaUltPago = `<td class="py-2 px-2 text-center font-bold text-xs ${col}">${txt}</td>`;
+                    celdaUltPago = `<td class="py-2 px-2 text-center font-bold text-xs ${col}">${escHTML(txt)}</td>`;
                 }
-                html += `<tr class="border-b border-gray-100 hover:bg-purple-50 cursor-pointer" data-idx="${idx}"><td class="py-2 px-2 text-gray-400 font-bold text-xs">${i+1}</td><td class="py-2 px-2"><div class="font-medium text-gray-800 text-xs">${c.nombre}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</div></td><td class="py-2 px-2 text-center"><span class="text-[10px] px-1.5 py-0.5 rounded bg-${ca.color}-100 text-${ca.color}-700 font-bold whitespace-nowrap">${ca.icon} ${ca.calif}</span></td><td class="py-2 px-2 text-center font-bold text-gray-700 text-xs">${dato}</td>${celdaUltPago}<td class="py-2 px-2 text-center text-[10px] text-gray-500">${c.numFacturas}</td></tr>`;
+                html += `<tr class="border-b border-gray-100 hover:bg-purple-50 cursor-pointer" data-idx="${idx}"><td class="py-2 px-2 text-gray-400 font-bold text-xs">${escHTML(i+1)}</td><td class="py-2 px-2"><div class="font-medium text-gray-800 text-xs">${escHTML(c.nombre)}${c.tieneADC ? ' <span class="text-[8px] bg-purple-200 text-purple-700 px-1 rounded">ADC</span>' : ''}</div></td><td class="py-2 px-2 text-center"><span class="text-[10px] px-1.5 py-0.5 rounded bg-${escHTML(ca.color)}-100 text-${escHTML(ca.color)}-700 font-bold whitespace-nowrap">${escHTML(ca.icon)} ${escHTML(ca.calif)}</span></td><td class="py-2 px-2 text-center font-bold text-gray-700 text-xs">${dato}</td>${celdaUltPago}<td class="py-2 px-2 text-center text-[10px] text-gray-500">${escHTML(c.numFacturas)}</td></tr>`;
             });
             html += '</tbody></table>';
             wrap.innerHTML = html;
@@ -2594,7 +2596,7 @@
         ov.innerHTML = `
             <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
                 <div class="bg-[#16305C] text-white px-4 py-3 shrink-0">
-                    <div class="font-bold text-sm">${c.nombre}</div>
+                    <div class="font-bold text-sm">${escHTML(c.nombre)}</div>
                     <div class="text-[11px] text-slate-300">Compras y pagos en orden cronológico</div>
                 </div>
                 <div class="px-4 pt-3 shrink-0 flex gap-1.5">
@@ -2657,18 +2659,18 @@
                     const lupa = (esCompra && e.compra) ? btnLupa(idxEv, 'Ver el ticket de esta venta')
                                : (e.ventaPosible ? btnLupa(idxEv, 'Ver la venta que coincide') : '');
                     const aviso = e.ventaPosible
-                        ? `<div class="text-[10px] text-amber-700 font-semibold mt-0.5">⚠ Coincide con una venta del ${_ddmm(e.ventaPosible.fecha)} por $${_fmtM(e.ventaPosible.monto)} que no está facturada en el CXC. Puede ser esa venta marcada con otra letra.</div>`
+                        ? `<div class="text-[10px] text-amber-700 font-semibold mt-0.5">⚠ Coincide con una venta del ${_ddmm(e.ventaPosible.fecha)} por $${escHTML(_fmtM(e.ventaPosible.monto))} que no está facturada en el CXC. Puede ser esa venta marcada con otra letra.</div>`
                         : '';
                     htmlFilas += `
                         <div class="flex items-start gap-2 py-1.5 border-l-2 ${e.ventaPosible ? 'border-amber-500 bg-amber-50/60' : borde} pl-2 mb-1">
                             <div class="w-14 shrink-0 text-[11px] text-slate-500 font-semibold">${_ddmm(e.fecha)}</div>
                             <div class="flex-1 min-w-0">
-                                <div class="text-xs font-semibold ${color}">${e.etiqueta}${e.origen === 'CXC' ? ' <span class="text-[9px] font-bold text-slate-400">(CXC)</span>' : ''}</div>
-                                ${e.detalle ? `<div class="text-[10px] text-slate-400 truncate">${e.detalle}</div>` : ''}
+                                <div class="text-xs font-semibold ${color}">${escHTML(e.etiqueta)}${e.origen === 'CXC' ? ' <span class="text-[9px] font-bold text-slate-400">(CXC)</span>' : ''}</div>
+                                ${e.detalle ? `<div class="text-[10px] text-slate-400 truncate">${escHTML(e.detalle)}</div>` : ''}
                                 ${aviso}
                             </div>
                             <div class="shrink-0 flex items-center">
-                                <span class="text-xs font-black ${color}">${signo}$${_fmtM(e.monto)}</span>
+                                <span class="text-xs font-black ${color}">${signo}$${escHTML(_fmtM(e.monto))}</span>
                                 ${lupa}
                             </div>
                         </div>`;
@@ -2677,11 +2679,11 @@
                 cuerpo.innerHTML = `
                     <div class="grid grid-cols-2 gap-2 mb-2 text-center">
                         <div class="bg-slate-50 rounded p-2">
-                            <div class="text-sm font-black text-slate-800">$${totC.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+                            <div class="text-sm font-black text-slate-800">$${escHTML(totC.toLocaleString('en-US', { maximumFractionDigits: 0 }))}</div>
                             <div class="text-[9px] text-slate-500 uppercase">Total comprado</div>
                         </div>
                         <div class="bg-emerald-50 rounded p-2">
-                            <div class="text-sm font-black text-emerald-700">$${totP.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+                            <div class="text-sm font-black text-emerald-700">$${escHTML(totP.toLocaleString('en-US', { maximumFractionDigits: 0 }))}</div>
                             <div class="text-[9px] text-emerald-600 uppercase">Total pagado</div>
                         </div>
                     </div>
@@ -2755,13 +2757,13 @@
             const dataUrl = canvas.toDataURL('image/png');
             const fechaTxt = compra.fecha.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric' });
             const avisoPago = eventoPago
-                ? `<div class="text-left text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded-lg p-2 mb-3">En el CXC hay un movimiento <b>${eventoPago.etiqueta}</b> por <b>$${eventoPago.monto.toFixed(2)}</b> que coincide con esta venta, y la venta no aparece facturada en el CXC. Verifique y corrija el CXC de origen.</div>`
+                ? `<div class="text-left text-xs bg-amber-50 border border-amber-300 text-amber-800 rounded-lg p-2 mb-3">En el CXC hay un movimiento <b>${escHTML(eventoPago.etiqueta)}</b> por <b>$${eventoPago.monto.toFixed(2)}</b> que coincide con esta venta, y la venta no aparece facturada en el CXC. Verifique y corrija el CXC de origen.</div>`
                 : '';
             _showModal('Ticket de venta', `
                 ${avisoPago}
-                <div class="text-xs text-slate-500 mb-2">${fechaTxt} · ${compra.vendedor || ''} · $${compra.monto.toFixed(2)}</div>
+                <div class="text-xs text-slate-500 mb-2">${fechaTxt} · ${escHTML(compra.vendedor || '')} · $${compra.monto.toFixed(2)}</div>
                 <div class="flex justify-center items-center w-full bg-gray-100 rounded p-1 mb-4 border border-gray-300">
-                    <img src="${dataUrl}" class="w-full max-h-[55vh] object-contain shadow-sm rounded" alt="Ticket de venta" />
+                    <img src="${escURL(dataUrl)}" class="w-full max-h-[55vh] object-contain shadow-sm rounded" alt="Ticket de venta" />
                 </div>
                 <button id="admTicketCompartir" class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow transition-colors">Compartir Ticket</button>
                 <button id="admTicketFacturar" class="w-full mt-2 py-2.5 bg-[#EEF3FA] hover:bg-[#DCE7F5] text-[#16305C] font-bold rounded-lg border border-[#BBD2EE] transition-colors">Facturar esta venta →</button>
@@ -2828,19 +2830,19 @@
             const col = f.dias <= 8 ? 'green' : f.dias <= 15 ? 'blue' : f.dias <= 21 ? 'amber' : 'red';
             const fecha = f.fecha.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit' });
             return `<div class="flex flex-col items-center justify-end h-full" style="flex:1;min-width:12px">
-                <div class="w-full bg-${col}-500 rounded-t hover:opacity-75" style="height:${h}%" title="${fecha}: ${f.dias}d${f.cancelada ? '' : ' (activa)'}"></div>
+                <div class="w-full bg-${col}-500 rounded-t hover:opacity-75" style="height:${h}%" title="${fecha}: ${escHTML(f.dias)}d${f.cancelada ? '' : ' (activa)'}"></div>
             </div>`;
         }).join('');
 
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
                 <div class="bg-purple-600 text-white px-4 py-3 shrink-0">
-                    <div class="font-bold text-sm">${c.nombre}${c.tieneADC ? ' <span class="text-[8px] bg-white/30 px-1 rounded align-middle">ADC</span>' : ''}</div>
-                    <div class="text-xs opacity-80">Tiempo prom.: ${c.califIcon} ${c.calif} (${c.diasProm.toFixed(1)}d) · Compromiso: ${c.compromiso ? c.compromiso.califIcon + ' ' + c.compromiso.calif : '—'}</div>
+                    <div class="font-bold text-sm">${escHTML(c.nombre)}${c.tieneADC ? ' <span class="text-[8px] bg-white/30 px-1 rounded align-middle">ADC</span>' : ''}</div>
+                    <div class="text-xs opacity-80">Tiempo prom.: ${escHTML(c.califIcon)} ${escHTML(c.calif)} (${c.diasProm.toFixed(1)}d) · Compromiso: ${c.compromiso ? escHTML(c.compromiso.califIcon + ' ' + c.compromiso.calif) : '—'}</div>
                 </div>
                 <div class="p-4 overflow-y-auto">
                     <div class="grid grid-cols-3 gap-2 mb-3 text-center">
-                        <div class="bg-gray-50 rounded p-2"><div class="text-base font-black text-gray-800">${c.numFacturas}</div><div class="text-[9px] text-gray-500 uppercase">Ventas</div></div>
+                        <div class="bg-gray-50 rounded p-2"><div class="text-base font-black text-gray-800">${escHTML(c.numFacturas)}</div><div class="text-[9px] text-gray-500 uppercase">Ventas</div></div>
                         <div class="bg-gray-50 rounded p-2"><div class="text-base font-black text-gray-800">$${c.totalFacturado.toFixed(0)}</div><div class="text-[9px] text-gray-500 uppercase">Facturado</div></div>
                         <div class="bg-gray-50 rounded p-2"><div class="text-base font-black text-${c.compromiso && c.compromiso.saldoPendiente > 0.01 ? 'red' : 'green'}-700">$${c.compromiso ? c.compromiso.saldoPendiente.toFixed(0) : '0'}</div><div class="text-[9px] text-gray-500 uppercase">Debe hoy</div></div>
                     </div>
@@ -2849,7 +2851,7 @@
                     <div class="flex items-end gap-0.5 h-28 mb-2">${barras}</div>
                     <div class="text-[9px] text-gray-400 text-center">Verde ≤8d · Azul ≤15d · Ámbar ≤21d · Rojo &gt;21d</div>
                     <p class="text-[10px] text-gray-500 mt-2">Pendiente actual: <strong>${c.compromiso ? (c.compromiso.pendientePct*100).toFixed(1) : 0}%</strong> de lo despachado en el ciclo activo</p>
-                    <p class="text-[10px] text-gray-500 mt-1">Último pago: <strong>${c.compromiso && c.compromiso.diasDesdeUltimoAbono !== null && c.compromiso.diasDesdeUltimoAbono !== undefined ? 'hace ' + c.compromiso.diasDesdeUltimoAbono + ' día(s)' : 'sin abonos registrados'}</strong></p>
+                    <p class="text-[10px] text-gray-500 mt-1">Último pago: <strong>${c.compromiso && c.compromiso.diasDesdeUltimoAbono !== null && c.compromiso.diasDesdeUltimoAbono !== undefined ? escHTML('hace ' + c.compromiso.diasDesdeUltimoAbono + ' día(s)') : 'sin abonos registrados'}</strong></p>
                 </div>
                 <div class="p-3 border-t shrink-0 flex gap-2">
                     <button id="cliDetHist" class="flex-1 py-2 bg-[#16305C] text-white rounded font-bold text-sm hover:bg-[#0F2346] transition">Historial y tickets</button>
@@ -3239,7 +3241,7 @@
             const on = sel.has(z);
             const cls = on ? 'text-white border-transparent' : 'bg-white text-gray-500 border-gray-300';
             const sty = on ? ` style="background:${AZUL}"` : '';
-            return `<button class="cd-zona-chip text-[10px] font-bold px-2 py-1 rounded-full border transition ${cls}"${sty} data-zona="${z.replace(/"/g,'&quot;')}">${z}</button>`;
+            return `<button class="cd-zona-chip text-[10px] font-bold px-2 py-1 rounded-full border transition ${cls}"${sty} data-zona="${escHTML(z.replace(/"/g,'&quot;'))}">${escHTML(z)}</button>`;
         }).join('') || '<span class="text-[10px] text-gray-400">Sin zonas</span>';
         cont.querySelectorAll('.cd-zona-chip').forEach(el => el.addEventListener('click', () => {
             const z = el.dataset.zona;
@@ -3259,7 +3261,7 @@
             if (est === 1) { cls = 'bg-green-600 text-white border-green-600'; txt = '✓ ' + ch.label; }
             else if (est === 2) { cls = 'bg-red-500 text-white border-red-500'; txt = '✗ ' + ch.label; }
             else { cls = 'bg-white text-gray-500 border-gray-300'; txt = ch.label; }
-            return `<button class="cd-chip text-[11px] font-bold px-2 py-1 rounded-full border transition ${cls}" data-key="${ch.key}">${txt}</button>`;
+            return `<button class="cd-chip text-[11px] font-bold px-2 py-1 rounded-full border transition ${cls}" data-key="${escHTML(ch.key)}">${escHTML(txt)}</button>`;
         }).join('');
         cont.querySelectorAll('.cd-chip').forEach(el => el.addEventListener('click', () => {
             const k = el.dataset.key;
@@ -3353,15 +3355,15 @@
         cont.innerHTML = `<p class="text-[10px] text-gray-400 mb-1">${lista.length} cliente(s) · toca para ver la ficha</p>
             <div id="cdCards" class="space-y-1.5 max-h-[52vh] overflow-y-auto">
             ${lista.map(c => `
-                <div class="border border-gray-200 rounded-lg p-2 hover:bg-cyan-50 cursor-pointer cd-card" data-id="${c.id}">
+                <div class="border border-gray-200 rounded-lg p-2 hover:bg-cyan-50 cursor-pointer cd-card" data-id="${escHTML(c.id)}">
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
-                            <div class="font-bold text-gray-800 text-xs truncate">${c.nombreComercial}</div>
-                            <div class="text-[10px] text-gray-400 truncate">${c.nombrePersonal || '—'}${c.zona ? ' · ' + c.zona : ''}</div>
+                            <div class="font-bold text-gray-800 text-xs truncate">${escHTML(c.nombreComercial)}</div>
+                            <div class="text-[10px] text-gray-400 truncate">${escHTML(c.nombrePersonal || '—')}${c.zona ? escHTML(' · ' + c.zona) : ''}</div>
                         </div>
                         <div class="shrink-0 text-right">
-                            <div class="text-[10px] font-bold ${c.completitud === 100 ? 'text-green-600' : c.completitud >= 60 ? 'text-amber-600' : 'text-red-500'}">${c.completitud}%</div>
-                            <div class="text-[9px] ${c.diasSinComprar === null ? 'text-gray-400' : c.diasSinComprar > 21 ? 'text-red-500' : c.diasSinComprar >= 15 ? 'text-amber-600' : 'text-gray-500'}">${c.diasSinComprar === null ? 'sin compras' : 'compró hace ' + c.diasSinComprar + 'd'}</div>
+                            <div class="text-[10px] font-bold ${c.completitud === 100 ? 'text-green-600' : c.completitud >= 60 ? 'text-amber-600' : 'text-red-500'}">${escHTML(c.completitud)}%</div>
+                            <div class="text-[9px] ${c.diasSinComprar === null ? 'text-gray-400' : c.diasSinComprar > 21 ? 'text-red-500' : c.diasSinComprar >= 15 ? 'text-amber-600' : 'text-gray-500'}">${c.diasSinComprar === null ? 'sin compras' : escHTML('compró hace ' + c.diasSinComprar + 'd')}</div>
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-1 mt-1.5">
@@ -3407,14 +3409,14 @@
                 const txt = dias === null ? 'Nunca ha comprado' : `Hace ${dias} día(s)`;
                 const col = dias === null ? 'text-gray-400' : dias > 21 ? 'text-red-600' : dias >= 15 ? 'text-amber-600' : 'text-gray-600';
                 const fecha = c.ultimaCompra ? c.ultimaCompra.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
-                return `<div class="border border-gray-200 rounded-lg p-2 hover:bg-cyan-50 cursor-pointer cd-card" data-id="${c.id}">
+                return `<div class="border border-gray-200 rounded-lg p-2 hover:bg-cyan-50 cursor-pointer cd-card" data-id="${escHTML(c.id)}">
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
-                            <div class="font-bold text-gray-800 text-xs truncate">${c.nombreComercial}</div>
-                            <div class="text-[10px] text-gray-400 truncate">${c.zona || '—'}${c.telefono ? ' · ' + c.telefono : ''}</div>
+                            <div class="font-bold text-gray-800 text-xs truncate">${escHTML(c.nombreComercial)}</div>
+                            <div class="text-[10px] text-gray-400 truncate">${escHTML(c.zona || '—')}${c.telefono ? escHTML(' · ' + c.telefono) : ''}</div>
                         </div>
                         <div class="shrink-0 text-right">
-                            <div class="text-[11px] font-bold ${col}">${txt}</div>
+                            <div class="text-[11px] font-bold ${col}">${escHTML(txt)}</div>
                             <div class="text-[9px] text-gray-400">últ: ${fecha}</div>
                         </div>
                     </div>
@@ -3443,12 +3445,12 @@
             ${problemas.map(p => `
                 <div class="border border-amber-200 bg-amber-50 rounded-lg p-2">
                     <div class="flex items-center gap-1.5 mb-1">
-                        <span>${p.icono}</span>
-                        <span class="font-bold text-xs text-amber-800">${p.titulo}</span>
+                        <span>${escHTML(p.icono)}</span>
+                        <span class="font-bold text-xs text-amber-800">${escHTML(p.titulo)}</span>
                     </div>
-                    <div class="text-[11px] text-gray-600 mb-1.5">${p.detalle}</div>
+                    <div class="text-[11px] text-gray-600 mb-1.5">${escHTML(p.detalle)}</div>
                     <div class="flex flex-wrap gap-1">
-                        ${p.clientes.map(c => `<button class="text-[10px] bg-white border border-amber-300 rounded px-1.5 py-0.5 hover:bg-amber-100 cd-err-cli" data-id="${c.id}">${c.nombreComercial}${c.zona ? ' · ' + c.zona : ''}</button>`).join('')}
+                        ${p.clientes.map(c => `<button class="text-[10px] bg-white border border-amber-300 rounded px-1.5 py-0.5 hover:bg-amber-100 cd-err-cli" data-id="${escHTML(c.id)}">${escHTML(c.nombreComercial)}${c.zona ? escHTML(' · ' + c.zona) : ''}</button>`).join('')}
                     </div>
                 </div>`).join('')}
             </div>`;
@@ -3469,7 +3471,7 @@
         const fila = (label, valor, ok) => `
             <div class="flex items-center justify-between py-1.5 border-b border-gray-100">
                 <span class="text-[11px] text-gray-500">${label}</span>
-                <span class="text-xs font-semibold ${ok === false ? 'text-red-400' : 'text-gray-800'} text-right">${valor}</span>
+                <span class="text-xs font-semibold ${ok === false ? 'text-red-400' : 'text-gray-800'} text-right">${escHTML(valor)}</span>
             </div>`;
 
         const fecha = c.ultimaCompra ? c.ultimaCompra.toLocaleDateString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: 'long', year: 'numeric' }) : 'Sin registro';
@@ -3483,10 +3485,10 @@
             <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
                 <div id="cdFichaCapturable" class="overflow-y-auto">
                     <div class="bg-gradient-to-r from-cyan-600 to-cyan-700 text-white px-4 py-3">
-                        <div class="font-bold text-base">${c.nombreComercial}</div>
-                        <div class="text-xs opacity-90">${c.nombrePersonal || 'Sin nombre personal'}</div>
+                        <div class="font-bold text-base">${escHTML(c.nombreComercial)}</div>
+                        <div class="text-xs opacity-90">${escHTML(c.nombrePersonal || 'Sin nombre personal')}</div>
                         <div class="mt-1.5 inline-flex items-center gap-1 text-[10px] bg-white/20 px-2 py-0.5 rounded-full">
-                            Completitud de datos: <strong>${c.completitud}%</strong>
+                            Completitud de datos: <strong>${escHTML(c.completitud)}%</strong>
                         </div>
                     </div>
                     <div class="p-4">

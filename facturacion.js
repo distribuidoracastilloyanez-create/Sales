@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // --- Módulo de Simulación de Facturación Fiscal v4 ---
 // Novedades v4:
 //  · Selector de tipo de simulación: Venta Individual o Venta Mensual
@@ -282,7 +284,7 @@
     function cargarVentaDesdeCXC(v) {
         const productos = (v.productos || []).map(p => ({
             id:              p.id || '',
-            marca:           p.marca || '',
+            marca:           escHTML(p.marca || ''),
             segmento:        p.segmento || '',
             presentacion:    p.presentacion || '',
             rubro:           p.rubro || (p.id && _productosCache[p.id] ? _productosCache[p.id].rubro : '') || '',
@@ -547,8 +549,8 @@
 
             rowsHtml += `
                 <tr class="border-b border-gray-100 hover:bg-gray-50">
-                    <td class="px-3 py-1.5 text-xs text-gray-800">${desc}</td>
-                    <td class="px-3 py-1.5 text-xs text-center font-bold text-gray-700 whitespace-nowrap">${cantidades.join(' + ')}</td>
+                    <td class="px-3 py-1.5 text-xs text-gray-800">${escHTML(desc)}</td>
+                    <td class="px-3 py-1.5 text-xs text-center font-bold text-gray-700 whitespace-nowrap">${escHTML(cantidades.join(' + '))}</td>
                     <td class="px-3 py-1.5 text-xs text-right font-bold text-green-700 whitespace-nowrap">$${totalProd.toFixed(2)}</td>
                 </tr>`;
         });
@@ -579,7 +581,7 @@
                     ${productosOmitidos.map(p => {
                         const d = [p.marca, p.segmento, p.presentacion].filter(s => s && !['S/M','S/S'].includes(s)).join(' · ') || 'Producto';
                         return `<li class="text-xs text-amber-700 flex items-center gap-1.5">
-                            <span class="text-amber-400">✕</span> <span class="line-through">${d}</span>
+                            <span class="text-amber-400">✕</span> <span class="line-through">${escHTML(d)}</span>
                         </li>`;
                     }).join('')}
                 </ul>
@@ -631,7 +633,7 @@
                     </div>
                     <select id="simRubro" class="shrink-0 px-2 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-purple-400 outline-none max-w-[130px]">
                         <option value="">Todos</option>
-                        ${rubros.map(r => `<option value="${r}">${r}</option>`).join('')}
+                        ${rubros.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                     </select>
                 </div>
 
@@ -686,7 +688,7 @@
                 const curHeaderVal = prod.segmento || 'Sin segmento';
                 if (curHeaderVal !== lastHeaderKey) {
                     lastHeaderKey = curHeaderVal;
-                    html += `<tr><td colspan="3" class="py-1.5 px-2 font-bold text-gray-700 bg-gray-200 border-y border-gray-300 uppercase text-xs tracking-wide">${lastHeaderKey}</td></tr>`;
+                    html += `<tr><td colspan="3" class="py-1.5 px-2 font-bold text-gray-700 bg-gray-200 border-y border-gray-300 uppercase text-xs tracking-wide">${escHTML(lastHeaderKey)}</td></tr>`;
                 }
 
                 const vp = prod.ventaPor || { und: true };
@@ -696,12 +698,12 @@
                 const createRow = (tipo, currentQty, price, descText) => `
                     <tr class="border-b hover:bg-gray-50">
                         <td class="py-2 px-2 text-center align-middle">
-                            <input type="number" min="0" value="${currentQty}" inputmode="numeric"
+                            <input type="number" min="0" value="${escHTML(currentQty)}" inputmode="numeric"
                                 class="sim-qty w-16 p-1 text-center border rounded-md font-bold text-gray-800 focus:ring-2 focus:ring-purple-500 outline-none"
-                                data-id="${prod.id}" data-tipo="${tipo}">
+                                data-id="${escHTML(prod.id)}" data-tipo="${tipo}">
                         </td>
                         <td class="py-2 px-2 text-left align-middle font-medium text-gray-700">
-                            ${descText} <span class="text-xs text-gray-500">${prod.marca || 'S/M'}</span>
+                            ${escHTML(descText)} <span class="text-xs text-gray-500">${escHTML(prod.marca || 'S/M')}</span>
                         </td>
                         <td class="py-2 px-2 text-left align-middle font-bold text-gray-900">$${parseFloat(price || 0).toFixed(2)}</td>
                     </tr>`;
@@ -779,7 +781,7 @@
 
             productos.push({
                 id,
-                marca:        cat.marca || '',
+                marca:        escHTML(cat.marca || ''),
                 segmento:     cat.segmento || '',
                 presentacion: cat.presentacion || '',
                 rubro:        cat.rubro || '',
@@ -838,8 +840,8 @@
             div.className = 'p-3 border-b hover:bg-blue-50 cursor-pointer text-sm text-gray-800 transition flex flex-wrap items-center gap-1';
             const badge = c.aplicaRetencion
                 ? `<span class="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold uppercase">Retención</span>` : '';
-            div.innerHTML = `<span class="font-bold truncate max-w-[60%]">${c.nombreComercial}</span>
-                             <span class="text-xs text-gray-500">(${c.rif || 'Sin RIF'})</span>${badge}`;
+            div.innerHTML = `<span class="font-bold truncate max-w-[60%]">${escHTML(c.nombreComercial)}</span>
+                             <span class="text-xs text-gray-500">(${escHTML(c.rif || 'Sin RIF')})</span>${badge}`;
             div.onclick = () => {
                 _clienteSeleccionado = c;
                 document.getElementById('facClientSearch').classList.add('hidden');
@@ -847,7 +849,7 @@
                 document.getElementById('facClientSelected').classList.remove('hidden');
                 const badge2 = c.aplicaRetencion
                     ? `<span class="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold ml-1">Retención</span>` : '';
-                document.getElementById('facClientName').innerHTML = c.nombreComercial + badge2;
+                document.getElementById('facClientName').innerHTML = escHTML(c.nombreComercial) + badge2;
                 cargarVentasCliente(c);
             };
             dd.appendChild(div);
@@ -1106,7 +1108,7 @@
                     alicuota:         esExento ? '' : String(alic),
                     precioUnitarioBs: precioUnitBs,
                     totalBs:          totalLineaBs,
-                    marca:            p.marca || '',
+                    marca:            escHTML(p.marca || ''),
                     segmento:         p.segmento || '',
                     presentacion:     p.presentacion || ''
                 };
@@ -1237,7 +1239,7 @@
 </style>
 
 <div id="facTopBar">
-    <span class="fac-tit">${_clienteSeleccionado.nombreComercial}</span>
+    <span class="fac-tit">${escHTML(_clienteSeleccionado.nombreComercial)}</span>
     <div class="fac-bw">
         <button class="fac-b comp" id="btnFacComp">📤 Compartir</button>
         <button class="fac-b desc" id="btnFacDesc">⬇Guardar</button>
@@ -1302,7 +1304,7 @@
             }
         } catch (err) {
             console.error('Error capturando factura:', err);
-            if (_showModal) _showModal('Error', 'No se pudo generar la imagen: ' + err.message);
+            if (_showModal) _showModal('Error', escHTML('No se pudo generar la imagen: ' + err.message));
             else console.error('No se pudo generar la imagen:', err.message);
         } finally {
             btn.innerHTML = orig;
@@ -1457,11 +1459,11 @@
                             const asignado = _cfgFactSel[fmtKey][fk];
                             return `
                             <div class="flex items-center gap-2 mb-1.5">
-                                <div class="w-36 shrink-0 text-[11px] text-gray-500 leading-tight">${fl.desc}${fl.unidades ? ' · ' + fl.unidades + ' und' : ''}${fl.lts ? ' · ' + fl.lts : ''}</div>
-                                <button data-fmt="${fmtKey}" data-fila="${fk}" class="cfg-fact-btn flex-1 min-w-0 text-left px-2.5 py-2 border rounded-lg text-[11px] transition ${asignado ? 'border-indigo-300 bg-indigo-50 text-indigo-800 font-semibold' : 'border-gray-300 bg-gray-50 text-gray-400'}">
-                                    ${asignado ? _cfgFactNombreProd(asignado) : '— Automático —'}
+                                <div class="w-36 shrink-0 text-[11px] text-gray-500 leading-tight">${escHTML(fl.desc)}${fl.unidades ? escHTML(' · ' + fl.unidades + ' und') : ''}${fl.lts ? escHTML(' · ' + fl.lts) : ''}</div>
+                                <button data-fmt="${fmtKey}" data-fila="${escHTML(fk)}" class="cfg-fact-btn flex-1 min-w-0 text-left px-2.5 py-2 border rounded-lg text-[11px] transition ${asignado ? 'border-indigo-300 bg-indigo-50 text-indigo-800 font-semibold' : 'border-gray-300 bg-gray-50 text-gray-400'}">
+                                    ${asignado ? escHTML(_cfgFactNombreProd(asignado)) : '— Automático —'}
                                 </button>
-                                ${asignado ? `<button data-fmt="${fmtKey}" data-fila="${fk}" class="cfg-fact-quitar shrink-0 w-7 h-7 rounded bg-gray-100 text-gray-500 hover:bg-red-100 hover:text-red-600 text-sm font-bold" title="Volver a automático">&times;</button>` : ''}
+                                ${asignado ? `<button data-fmt="${fmtKey}" data-fila="${escHTML(fk)}" class="cfg-fact-quitar shrink-0 w-7 h-7 rounded bg-gray-100 text-gray-500 hover:bg-red-100 hover:text-red-600 text-sm font-bold" title="Volver a automático">&times;</button>` : ''}
                             </div>`;
                         }).join('')}
                     </div>`).join('')}
@@ -1503,7 +1505,7 @@
         const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b));
         const llenar = (sel, valores, etiqueta) => {
             const prev = sel.value;
-            sel.innerHTML = `<option value="">${etiqueta}</option>` + valores.map(v => `<option value="${v}" ${v === prev ? 'selected' : ''}>${v}</option>`).join('');
+            sel.innerHTML = `<option value="">${etiqueta}</option>` + valores.map(v => `<option value="${escHTML(v)}" ${v === prev ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
         };
         const filtrar = () => {
             const q = ($b.value || '').toLowerCase().trim();
@@ -1522,9 +1524,9 @@
             llenar($m, uniq(base.filter(p => (!$r.value || p.rubro === $r.value) && (!$s.value || p.segmento === $s.value)).map(p => p.marca)), 'Marca: todas');
             const res = filtrar();
             $l.innerHTML = res.length ? res.slice(0, 300).map(p => `
-                <button data-id="${p.id}" class="cfp-item w-full text-left px-4 py-2.5 hover:bg-indigo-50 transition">
-                    <div class="text-sm font-medium text-gray-800">${p.presentacion || ''}</div>
-                    <div class="text-[11px] text-gray-400">${[p.rubro, p.segmento, p.marca].filter(Boolean).join(' · ')}</div>
+                <button data-id="${escHTML(p.id)}" class="cfp-item w-full text-left px-4 py-2.5 hover:bg-indigo-50 transition">
+                    <div class="text-sm font-medium text-gray-800">${escHTML(p.presentacion || '')}</div>
+                    <div class="text-[11px] text-gray-400">${escHTML([p.rubro, p.segmento, p.marca].filter(Boolean).join(' · '))}</div>
                 </button>`).join('') : '<p class="text-sm text-gray-400 text-center py-6">Sin resultados.</p>';
             $l.querySelectorAll('.cfp-item').forEach(el => el.addEventListener('click', () => {
                 _cfgFactSel[fmtKey][filaKey] = el.dataset.id;
@@ -1731,15 +1733,15 @@
                 }
                 const desc = f.descOverride || f.desc;
                 const cantStr = f.cantidad > 0
-                    ? f.cantidad.toLocaleString('es-VE') + (f.unidad && f.unidad !== 'Cj' ? '&nbsp;' + f.unidad : '')
+                    ? escHTML(f.cantidad.toLocaleString('es-VE')) + (f.unidad && f.unidad !== 'Cj' ? '&nbsp;' + escHTML(f.unidad) : '')
                     : '';
                 rows += `
-                    <td style="${B}padding:3px 5px;font-size:9.5px;font-weight:700;text-align:center;text-transform:uppercase;height:18px;">${desc}</td>
-                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${f.lts}</td>
-                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${f.ltsCaja}</td>
+                    <td style="${B}padding:3px 5px;font-size:9.5px;font-weight:700;text-align:center;text-transform:uppercase;height:18px;">${escHTML(desc)}</td>
+                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${escHTML(f.lts)}</td>
+                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${escHTML(f.ltsCaja)}</td>
                     <td style="${B}padding:3px 4px;font-size:10px;text-align:center;font-weight:900;">${cantStr}</td>
-                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;">${f.precioBs > 0 ? fBs(f.precioBs) : ''}</td>
-                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;font-weight:700;">${f.montoBs > 0 ? fBs(f.montoBs) : ''}</td>
+                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;">${f.precioBs > 0 ? escHTML(fBs(f.precioBs)) : ''}</td>
+                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;font-weight:700;">${f.montoBs > 0 ? escHTML(fBs(f.montoBs)) : ''}</td>
                 `;
                 rows += '</tr>';
             });
@@ -1757,11 +1759,11 @@
         const filaRetencion = cliente.aplicaRetencion ? `
             <tr>
                 <td style="${B}font-size:8px;padding:3px 6px;color:#9b0000;font-weight:700;text-align:right;">RETENCIÓN I.V.A. (75%) &nbsp; Bs.</td>
-                <td style="${B}text-align:right;padding:3px 6px;font-weight:900;font-size:10px;color:#9b0000;">&minus;${fBs(retBs)}</td>
+                <td style="${B}text-align:right;padding:3px 6px;font-weight:900;font-size:10px;color:#9b0000;">&minus;${escHTML(fBs(retBs))}</td>
             </tr>
             <tr style="background:#e8e8e8;">
                 <td style="border:2px solid #1a1a1a;font-size:9.5px;padding:4px 6px;font-weight:900;text-align:right;letter-spacing:0.5px;">TOTAL A PAGAR &nbsp; Bs.</td>
-                <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${fBs(totalPagarBs)}</td>
+                <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${escHTML(fBs(totalPagarBs))}</td>
             </tr>` : '';
 
         const chkBox = `<span style="display:inline-block;width:11px;height:11px;border:1.5px solid #333;
@@ -1771,7 +1773,7 @@
             <div style="text-align:center;font-size:9px;font-weight:900;color:#1a3560;
                         border:1.5px dashed #1a3560;padding:2px 6px;margin-top:4px;
                         text-transform:uppercase;letter-spacing:1px;">
-                Consolidado Mensual · ${nombreMes}
+                Consolidado Mensual · ${escHTML(nombreMes)}
             </div>` : '';
 
         const depositoCols = () => `
@@ -1872,17 +1874,17 @@
             <th style="border:1px solid #666;text-align:center;font-size:7px;padding:2px;background:#ebebeb;width:33%;">AÑO</th>
           </tr>
           <tr>
-            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${day}</td>
-            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${month}</td>
-            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${year}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${escHTML(day)}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${escHTML(month)}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:17px;font-weight:900;padding:2px;">${escHTML(year)}</td>
           </tr>
         </table>
       </td>
       <td style="${B}padding:6px;width:24%;vertical-align:top;text-align:center;">
-        <div style="font-size:10px;font-weight:900;">CONTROL N° <span style="color:#c00000;font-size:12px;letter-spacing:1px;">${numControl}</span></div>
+        <div style="font-size:10px;font-weight:900;">CONTROL N° <span style="color:#c00000;font-size:12px;letter-spacing:1px;">${escHTML(numControl)}</span></div>
         <div style="border-top:1px solid #999;margin:6px 0;"></div>
         <div style="font-size:11px;font-weight:900;letter-spacing:0.5px;">FACTURA GUÍA</div>
-        <div style="font-size:15px;font-weight:900;color:#c00000;letter-spacing:2px;margin-top:2px;">N° ${numFactura}</div>
+        <div style="font-size:15px;font-weight:900;color:#c00000;letter-spacing:2px;margin-top:2px;">N° ${escHTML(numFactura)}</div>
         <div style="border-top:1px solid #999;margin:6px 0;"></div>
         <div style="font-size:7px;font-weight:700;text-align:left;">PROVIENE DE LA GUÍA N°: <span style="border-bottom:1px solid #999;display:inline-block;min-width:60px;"></span></div>
       </td>
@@ -1899,18 +1901,18 @@
     <tr>
       <td style="${B}padding:4px 8px;width:65%;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">Nombre y Apellido o Razón Social:&nbsp;</span>
-        <span style="font-size:12px;font-weight:900;">${cliente.nombreComercial}</span>
+        <span style="font-size:12px;font-weight:900;">${escHTML(cliente.nombreComercial)}</span>
       </td>
       <td style="${B}padding:4px 8px;width:35%;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">N° RIF, Cédula o Pasaporte:&nbsp;</span>
-        <span style="font-size:11px;font-weight:900;">${cliente.rif || 'N/A'}</span>
+        <span style="font-size:11px;font-weight:900;">${escHTML(cliente.rif || 'N/A')}</span>
       </td>
     </tr>
     <tr>
       <td style="${B}padding:4px 8px;" colspan="2">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">Domicilio Fiscal:&nbsp;</span>
-        <span style="font-size:10px;font-weight:700;">${cliente.sector || cliente.sectorNombre || cliente.domicilio || 'N/A'}</span>
-        ${cliente.telefono ? `<span style="font-size:8.5px;color:#555;"> &nbsp;|&nbsp; Tel: ${cliente.telefono}</span>` : ''}
+        <span style="font-size:10px;font-weight:700;">${escHTML(cliente.sector || cliente.sectorNombre || cliente.domicilio || 'N/A')}</span>
+        ${cliente.telefono ? `<span style="font-size:8.5px;color:#555;"> &nbsp;|&nbsp; Tel: ${escHTML(cliente.telefono)}</span>` : ''}
       </td>
     </tr>
   </table>
@@ -1963,7 +1965,7 @@
           <tr>
             <td style="${B}padding:4px 8px;vertical-align:bottom;">
               <div style="display:flex;gap:16px;font-size:7.5px;border-top:1px dashed #bbb;padding-top:6px;">
-                <div><span style="color:#555;">Tasa BCV aplicada:</span> <strong style="color:#1a3560;font-size:9.5px;">Bs. ${fBs(tasaBs)}</strong></div>
+                <div><span style="color:#555;">Tasa BCV aplicada:</span> <strong style="color:#1a3560;font-size:9.5px;">Bs. ${escHTML(fBs(tasaBs))}</strong></div>
                 <div><span style="color:#555;">Ref. USD:</span> <strong style="color:#1a3560;font-size:9.5px;">$${fUSD(totalPagar)}</strong></div>
               </div>
             </td>
@@ -1974,7 +1976,7 @@
         <table style="width:100%;border-collapse:collapse;">
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;width:70%;">SUB-TOTAL &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(subTotalBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(subTotalBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;color:#555;text-align:right;">ADICIONES AL PRECIO &nbsp; Bs.</td>
@@ -1986,23 +1988,23 @@
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">SUB-TOTAL &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(subTotalBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(subTotalBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">MONTO TOTAL EXENTO, EXONERADO O NO GRAVADO &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(exentoBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(exentoBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">MONTO TOTAL DE LA BASE IMPONIBLE DEL I.V.A. SEGÚN ALÍCUOTA <strong>16</strong>% &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(baseBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(baseBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">MONTO DEL I.V.A. SEGÚN ALÍCUOTA <strong>16</strong>% &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(ivaBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(ivaBs))}</td>
           </tr>
           <tr style="${cliente.aplicaRetencion ? '' : 'background:#e8e8e8;'}">
             <td style="border:2px solid #1a1a1a;font-size:9.5px;padding:4px 6px;font-weight:900;text-align:right;letter-spacing:0.5px;">VALOR TOTAL DE LA VENTA &nbsp; Bs.</td>
-            <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${fBs(totalVentaBs)}</td>
+            <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${escHTML(fBs(totalVentaBs))}</td>
           </tr>
           ${filaRetencion}
         </table>
@@ -2025,7 +2027,7 @@
     </tr>
     <tr>
       ${['ENTREGADOS','DEVUELTOS','DIFERENCIA','TOTAL Bs.','ENTREGADOS','DEVUELTOS','DIFERENCIA','TOTAL Bs.','ENTREGADOS','DEVUELTOS','DIFERENCIA','TOTAL Bs.']
-        .map(h => `<th style="border:1px solid #999;padding:2px;font-size:6px;background:#f7f7f7;">${h}</th>`).join('')}
+        .map(h => `<th style="border:1px solid #999;padding:2px;font-size:6px;background:#f7f7f7;">${escHTML(h)}</th>`).join('')}
     </tr>
     <tr>
       <td style="${B}padding:4px;height:16px;"></td>
@@ -2091,14 +2093,14 @@
                 const alicStr = f.montoBs > 0 ? (f.exento ? 'E' : (f.alicuota || '16') + '%') : '';
                 const eStr = (f.montoBs > 0 && f.exento) ? 'E' : '';
                 rows += `
-                    <td style="${B}padding:3px 5px;font-size:9.5px;font-weight:700;text-align:center;text-transform:uppercase;height:17px;">${desc}</td>
-                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;font-weight:700;">${f.unidades || ''}</td>
-                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${f.lts || ''}</td>
-                    <td style="${B}padding:3px 4px;font-size:10px;text-align:center;font-weight:900;">${f.cantidad > 0 ? f.cantidad.toLocaleString('es-VE') : ''}</td>
+                    <td style="${B}padding:3px 5px;font-size:9.5px;font-weight:700;text-align:center;text-transform:uppercase;height:17px;">${escHTML(desc)}</td>
+                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;font-weight:700;">${escHTML(f.unidades || '')}</td>
+                    <td style="${B}padding:3px 3px;font-size:9px;text-align:center;white-space:nowrap;font-weight:700;">${escHTML(f.lts || '')}</td>
+                    <td style="${B}padding:3px 4px;font-size:10px;text-align:center;font-weight:900;">${f.cantidad > 0 ? escHTML(f.cantidad.toLocaleString('es-VE')) : ''}</td>
                     <td style="${B}padding:3px 3px;font-size:8px;text-align:center;">${eStr}</td>
-                    <td style="${B}padding:3px 3px;font-size:8px;text-align:center;">${f.montoBs > 0 ? (f.exento ? '' : (f.alicuota || '16')) : ''}</td>
-                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;">${f.precioBs > 0 ? fBs(f.precioBs) : ''}</td>
-                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;font-weight:700;">${f.montoBs > 0 ? fBs(f.montoBs) : ''}</td>
+                    <td style="${B}padding:3px 3px;font-size:8px;text-align:center;">${f.montoBs > 0 ? (f.exento ? '' : (escHTML(f.alicuota || '16'))) : ''}</td>
+                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;">${f.precioBs > 0 ? escHTML(fBs(f.precioBs)) : ''}</td>
+                    <td style="${B}padding:3px 6px;font-size:10px;text-align:right;font-weight:700;">${f.montoBs > 0 ? escHTML(fBs(f.montoBs)) : ''}</td>
                 `;
                 rows += '</tr>';
             });
@@ -2115,18 +2117,18 @@
         const filaRetencion = cliente.aplicaRetencion ? `
             <tr>
                 <td style="${B}font-size:8px;padding:3px 6px;color:#9b0000;font-weight:700;text-align:right;">RETENCIÓN I.V.A. (75%) &nbsp; Bs.</td>
-                <td style="${B}text-align:right;padding:3px 6px;font-weight:900;font-size:10px;color:#9b0000;">&minus;${fBs(retBs)}</td>
+                <td style="${B}text-align:right;padding:3px 6px;font-weight:900;font-size:10px;color:#9b0000;">&minus;${escHTML(fBs(retBs))}</td>
             </tr>
             <tr style="background:#e8e8e8;">
                 <td style="border:2px solid #1a1a1a;font-size:9.5px;padding:4px 6px;font-weight:900;text-align:right;letter-spacing:0.5px;">TOTAL A PAGAR &nbsp; Bs.</td>
-                <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${fBs(totalPagarBs)}</td>
+                <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${escHTML(fBs(totalPagarBs))}</td>
             </tr>` : '';
 
         const mensualBadge = esMensual ? `
             <div style="text-align:center;font-size:9px;font-weight:900;color:#1a3560;
                         border:1.5px dashed #1a3560;padding:2px 6px;margin-top:4px;
                         text-transform:uppercase;letter-spacing:1px;">
-                Consolidado Mensual · ${nombreMes}
+                Consolidado Mensual · ${escHTML(nombreMes)}
             </div>` : '';
 
         return `
@@ -2173,9 +2175,9 @@
             <th style="border:1px solid #666;text-align:center;font-size:7px;padding:2px;background:#ebebeb;width:33%;">AÑO</th>
           </tr>
           <tr>
-            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${day}</td>
-            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${month}</td>
-            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${year}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${escHTML(day)}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${escHTML(month)}</td>
+            <td style="border:1px solid #666;text-align:center;font-size:16px;font-weight:900;padding:2px;">${escHTML(year)}</td>
           </tr>
         </table>
       </td>
@@ -2192,12 +2194,12 @@
     <tr>
       <td style="${B}padding:5px 12px;width:50%;vertical-align:middle;">
         <span style="font-size:11px;font-weight:900;">CONTROL N° 00 &nbsp;</span>
-        <span style="font-size:14px;font-weight:900;color:#c00000;letter-spacing:1px;">${numControl}</span>
+        <span style="font-size:14px;font-weight:900;color:#c00000;letter-spacing:1px;">${escHTML(numControl)}</span>
       </td>
       <td style="${B}padding:5px 12px;width:50%;vertical-align:middle;text-align:right;">
         <span style="font-size:11px;font-weight:900;">FACTURA</span>
         <span style="font-size:8px;font-weight:700;"> SERIE "A" &nbsp;</span>
-        <span style="font-size:15px;font-weight:900;color:#c00000;letter-spacing:1px;">N° ${numFactura}</span>
+        <span style="font-size:15px;font-weight:900;color:#c00000;letter-spacing:1px;">N° ${escHTML(numFactura)}</span>
       </td>
     </tr>
   </table>
@@ -2207,21 +2209,21 @@
     <tr>
       <td style="${B}padding:5px 8px;width:65%;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">Nombre y Apellido o Razón Social:&nbsp;</span>
-        <span style="font-size:12px;font-weight:900;">${cliente.nombreComercial}</span>
+        <span style="font-size:12px;font-weight:900;">${escHTML(cliente.nombreComercial)}</span>
       </td>
       <td style="${B}padding:5px 8px;width:35%;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">N° RIF, Cédula o Pasaporte:&nbsp;</span>
-        <span style="font-size:11px;font-weight:900;">${cliente.rif || 'N/A'}</span>
+        <span style="font-size:11px;font-weight:900;">${escHTML(cliente.rif || 'N/A')}</span>
       </td>
     </tr>
     <tr>
       <td style="${B}padding:5px 8px;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">Domicilio Fiscal:&nbsp;</span>
-        <span style="font-size:10px;font-weight:700;">${cliente.sector || cliente.sectorNombre || cliente.domicilio || 'N/A'}</span>
+        <span style="font-size:10px;font-weight:700;">${escHTML(cliente.sector || cliente.sectorNombre || cliente.domicilio || 'N/A')}</span>
       </td>
       <td style="${B}padding:5px 8px;">
         <span style="font-size:7px;color:#555;text-transform:uppercase;">Condiciones de Pago:&nbsp;</span>
-        <span style="font-size:9px;font-weight:700;">${cliente.condicionesPago || 'CONTADO'}</span>
+        <span style="font-size:9px;font-weight:700;">${escHTML(cliente.condicionesPago || 'CONTADO')}</span>
       </td>
     </tr>
   </table>
@@ -2254,7 +2256,7 @@
           </div>
           <div style="font-size:16px;font-weight:900;color:#c00000;letter-spacing:2px;margin-top:12px;">ORIGINAL</div>
           <div style="margin-top:14px;font-size:7.5px;border-top:1px dashed #bbb;padding-top:6px;text-align:left;">
-            <div><span style="color:#555;">Tasa BCV:</span> <strong style="color:#1a3560;font-size:9px;">Bs. ${fBs(tasaBs)}</strong></div>
+            <div><span style="color:#555;">Tasa BCV:</span> <strong style="color:#1a3560;font-size:9px;">Bs. ${escHTML(fBs(tasaBs))}</strong></div>
             <div><span style="color:#555;">Ref. USD:</span> <strong style="color:#1a3560;font-size:9px;">$${fUSD(totalPagar)}</strong></div>
           </div>
         </div>
@@ -2263,7 +2265,7 @@
         <table style="width:100%;border-collapse:collapse;">
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;width:72%;">Monto Total de Bienes o Servicios Exentos o Exonerados del I.V.A. &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(exentoBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(exentoBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;color:#555;text-align:right;">Adiciones al precio por concepto de: &nbsp; Bs.</td>
@@ -2275,15 +2277,15 @@
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">Monto Total de La Base Imponible del I.V.A. según Alícuota <strong>16</strong>% &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(baseBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(baseBs))}</td>
           </tr>
           <tr>
             <td style="${B}font-size:8px;padding:3px 6px;text-align:right;">Monto Total del Impuesto al Valor Agregado según Alícuota <strong>16</strong>% &nbsp; Bs.</td>
-            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${fBs(ivaBs)}</td>
+            <td style="${B}text-align:right;padding:3px 6px;font-weight:700;font-size:10px;">${escHTML(fBs(ivaBs))}</td>
           </tr>
           <tr style="${cliente.aplicaRetencion ? '' : 'background:#e8e8e8;'}">
             <td style="border:2px solid #1a1a1a;font-size:9.5px;padding:4px 6px;font-weight:900;text-align:right;letter-spacing:0.5px;">Valor Total de la Venta de Los Bienes &nbsp; Bs.</td>
-            <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${fBs(totalVentaBs)}</td>
+            <td style="border:2px solid #1a1a1a;text-align:right;padding:4px 6px;font-weight:900;font-size:12px;">${escHTML(fBs(totalVentaBs))}</td>
           </tr>
           ${filaRetencion}
         </table>

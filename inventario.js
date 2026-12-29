@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // --- Módulo de Inventario ---
 
 (function() {
@@ -113,7 +115,7 @@
         
         if (vPor.und) {
             // REGLA 1: Si se vende por unidades, forzar mostrar siempre en unidades.
-            return `<span class="font-bold ${prefixColor}">${baseUnits} Und</span>`;
+            return `<span class="font-bold ${prefixColor}">${escHTML(baseUnits)} Und</span>`;
         } else {
             // REGLA 2: Si NO se vende por unidades, mostrar Cajas/Paquetes exactos y ocultar residuos.
             if (vPor.cj && p.unidadesPorCaja > 1) {
@@ -124,7 +126,7 @@
                 return `<span class="font-bold ${baseUnits < 0 ? 'text-red-600' : 'text-blue-700'}">${paqs} Pq</span>`;
             }
             // Fallback por si la configuración está corrupta
-            return `<span class="font-bold ${prefixColor}">${baseUnits} Und</span>`;
+            return `<span class="font-bold ${prefixColor}">${escHTML(baseUnits)} Und</span>`;
         }
     }
 
@@ -308,7 +310,7 @@
         }
 
         const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-        document.getElementById('codFRubro').innerHTML = '<option value="">Rubro</option>' + uniq(_codProds.map(p => p.rubro)).map(v => `<option>${v}</option>`).join('');
+        document.getElementById('codFRubro').innerHTML = '<option value="">Rubro</option>' + uniq(_codProds.map(p => p.rubro)).map(v => `<option>${escHTML(v)}</option>`).join('');
         ['codFRubro', 'codFSegmento', 'codFMarca', 'codFEstado'].forEach(id =>
             document.getElementById(id).addEventListener('change', renderCodLista));
         document.getElementById('codBuscar').addEventListener('input', renderCodLista);
@@ -327,9 +329,9 @@
 
         // Filtros en cascada
         document.getElementById('codFSegmento').innerHTML = '<option value="">Segmento</option>' +
-            uniq(_codProds.filter(p => !rv || p.rubro === rv).map(p => p.segmento)).map(v => `<option ${v === sv ? 'selected' : ''}>${v}</option>`).join('');
+            uniq(_codProds.filter(p => !rv || p.rubro === rv).map(p => p.segmento)).map(v => `<option ${v === sv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
         document.getElementById('codFMarca').innerHTML = '<option value="">Marca</option>' +
-            uniq(_codProds.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv)).map(p => p.marca)).map(v => `<option ${v === mv ? 'selected' : ''}>${v}</option>`).join('');
+            uniq(_codProds.filter(p => (!rv || p.rubro === rv) && (!sv || p.segmento === sv)).map(p => p.marca)).map(v => `<option ${v === mv ? 'selected' : ''}>${escHTML(v)}</option>`).join('');
 
         const valorDe = (p) => (_codCambios[p.id] !== undefined ? _codCambios[p.id] : (p.codigoPolar || ''));
 
@@ -364,10 +366,10 @@
             return `
             <div class="flex items-center gap-2 px-2.5 py-1.5 ${cambiado ? 'bg-amber-50' : ''}">
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs font-semibold text-slate-800 truncate">${p.presentacion || ''}</div>
-                    <div class="text-[10px] text-slate-400 truncate">${[p.rubro, p.segmento, p.marca].filter(Boolean).join(' · ')}</div>
+                    <div class="text-xs font-semibold text-slate-800 truncate">${escHTML(p.presentacion || '')}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${escHTML([p.rubro, p.segmento, p.marca].filter(Boolean).join(' · '))}</div>
                 </div>
-                <input type="text" value="${val}" data-id="${p.id}" placeholder="Cod P."
+                <input type="text" value="${escHTML(val)}" data-id="${escHTML(p.id)}" placeholder="Cod P."
                        class="cod-inp w-28 shrink-0 px-2 py-1.5 border border-slate-300 rounded text-xs font-bold text-center uppercase outline-none focus:ring-2 focus:ring-slate-400">
             </div>`;
         }).join('');
@@ -406,7 +408,7 @@
         if (repetidos.length) {
             _showModal('Códigos repetidos',
                 `El Cod P. debe ser único. Se encontraron códigos asignados a más de un producto:<br><br>` +
-                repetidos.slice(0, 6).map(r => `<div class="text-xs"><strong>${r.codigo}</strong>: ${r.a} / ${r.b}</div>`).join('') +
+                repetidos.slice(0, 6).map(r => `<div class="text-xs"><strong>${escHTML(r.codigo)}</strong>: ${escHTML(r.a)} / ${escHTML(r.b)}</div>`).join('') +
                 `<br>Corrige esos códigos antes de guardar.`);
             return;
         }
@@ -527,7 +529,7 @@
         const avisoFallos = _diagFallos.length
             ? `<div class="mb-3 p-3 rounded-lg border border-amber-300 bg-amber-50 text-[12px] text-amber-900 leading-snug">
                    <strong>Diagnóstico incompleto.</strong> No se pudo leer el inventario de:
-                   ${_diagFallos.join(', ')}. Revise la conexión y vuelva a ejecutarlo.
+                   ${escHTML(_diagFallos.join(', '))}. Revise la conexión y vuelva a ejecutarlo.
                </div>`
             : '';
 
@@ -543,12 +545,12 @@
         const fila = (h) => `
             <div class="flex items-center gap-2 py-2 border-b border-gray-100">
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs font-semibold text-gray-800 truncate">${h.nombre}</div>
-                    <div class="text-[10px] text-gray-500 truncate">${h.vendedor}${h.fechaEliminado ? ' · eliminado el ' + h.fechaEliminado : ''}</div>
-                    <div class="text-[9px] text-gray-300 truncate">${h.productoId}</div>
+                    <div class="text-xs font-semibold text-gray-800 truncate">${escHTML(h.nombre)}</div>
+                    <div class="text-[10px] text-gray-500 truncate">${escHTML(h.vendedor)}${h.fechaEliminado ? escHTML(' · eliminado el ' + h.fechaEliminado) : ''}</div>
+                    <div class="text-[9px] text-gray-300 truncate">${escHTML(h.productoId)}</div>
                 </div>
                 <div class="shrink-0 text-right">
-                    <div class="text-xs font-black ${h.cantidad ? 'text-amber-600' : 'text-gray-400'}">${h.cantidad} und</div>
+                    <div class="text-xs font-black ${h.cantidad ? 'text-amber-600' : 'text-gray-400'}">${escHTML(h.cantidad)} und</div>
                 </div>
             </div>`;
         cont.innerHTML = avisoFallos + `
@@ -601,7 +603,7 @@
         const currentSearch = _lastFilters.searchTerm || '';
         return `
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 p-4 border rounded-lg bg-white shadow-sm">
-                <input type="text" id="${prefix}-search-input" placeholder="Buscar por Nombre, Marca o Segmento..." class="md:col-span-4 w-full px-4 py-3 border rounded-lg text-sm bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition" value="${currentSearch}">
+                <input type="text" id="${prefix}-search-input" placeholder="Buscar por Nombre, Marca o Segmento..." class="md:col-span-4 w-full px-4 py-3 border rounded-lg text-sm bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition" value="${escHTML(currentSearch)}">
                 <div>
                     <label for="${prefix}-filter-rubro" class="text-xs font-bold text-gray-500 uppercase tracking-wider">Rubro</label>
                     <select id="${prefix}-filter-rubro" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm bg-gray-50 outline-none focus:ring-2 focus:ring-blue-500"><option value="">Todos</option></select>
@@ -851,7 +853,7 @@
                 html += `
                     <tr class="bg-blue-50/90 border-t-2 border-blue-200">
                         <td colspan="${numCols}" class="py-2.5 px-4 font-extrabold text-blue-900 sticky top-[44px] z-10 backdrop-blur-sm shadow-sm tracking-wide">
-                            📁 ${currentGroup}
+                            📁 ${escHTML(currentGroup)}
                         </td>
                     </tr>
                 `;
@@ -860,14 +862,14 @@
             const vPor = p.ventaPor || {und:true};
             const pre = p.precios || {und: p.precioPorUnidad || 0};
             
-            let labelPres = p.presentacion || 'N/A';
+            let labelPres = escHTML(p.presentacion || 'N/A');
             let labelPrecio = '$0.00';
 
             if (vPor.cj && p.unidadesPorCaja > 1) {
-                labelPres += ` <span class="text-gray-400 text-xs">(${p.unidadesPorCaja}u)</span>`;
+                labelPres += ` <span class="text-gray-400 text-xs">(${escHTML(p.unidadesPorCaja)}u)</span>`;
                 labelPrecio = `<span class="text-gray-500 text-xs">Cj</span> $${(pre.cj || 0).toFixed(2)}`;
             } else if (vPor.paq && p.unidadesPorPaquete > 1) {
-                labelPres += ` <span class="text-gray-400 text-xs">(${p.unidadesPorPaquete}u)</span>`;
+                labelPres += ` <span class="text-gray-400 text-xs">(${escHTML(p.unidadesPorPaquete)}u)</span>`;
                 labelPrecio = `<span class="text-gray-500 text-xs">Pq</span> $${(pre.paq || 0).toFixed(2)}`;
             } else {
                 labelPrecio = `<span class="text-gray-500 text-xs">Un</span> $${(pre.und || 0).toFixed(2)}`;
@@ -885,10 +887,10 @@
                     const val = _precioValorDe(p, x.k);
                     const editado = !!(_precioCambios[p.id] && _precioCambios[p.id][x.k] !== undefined);
                     return `<div class="flex items-center justify-end gap-1 py-0.5">
-                                <span class="text-[10px] font-bold text-gray-400 w-5 text-right">${x.lab}</span>
+                                <span class="text-[10px] font-bold text-gray-400 w-5 text-right">${escHTML(x.lab)}</span>
                                 <span class="text-xs text-gray-400">$</span>
                                 <input type="number" step="0.01" min="0" inputmode="decimal"
-                                       value="${val.toFixed(2)}" data-pid="${p.id}" data-pk="${x.k}"
+                                       value="${val.toFixed(2)}" data-pid="${escHTML(p.id)}" data-pk="${escHTML(x.k)}"
                                        class="precio-inp w-20 px-1.5 py-1 border rounded text-sm font-bold text-right outline-none focus:ring-2 focus:ring-emerald-400 ${editado ? 'border-amber-500 bg-amber-50' : 'border-gray-300'}">
                             </div>`;
                   }).join('');
@@ -907,11 +909,11 @@
                 <tr class="hover:bg-amber-50 transition-colors duration-150">
                     <td class="py-3 px-4 font-semibold text-gray-800">
                         ${labelPres}
-                        <span class="block sm:hidden text-xs text-gray-500 font-normal mt-0.5">${p.marca || 'S/M'}</span>
-                        ${p.manejaModelos && p.modelos && p.modelos.length ? `<div class="text-[10px] text-indigo-600 font-normal mt-0.5">Modelos: ${p.modelos.map(m => `${m} <b>${(p.modelosStock && p.modelosStock[m]) || 0}</b>`).join(' · ')}</div>` : ''}
+                        <span class="block sm:hidden text-xs text-gray-500 font-normal mt-0.5">${escHTML(p.marca || 'S/M')}</span>
+                        ${p.manejaModelos && p.modelos && p.modelos.length ? `<div class="text-[10px] text-indigo-600 font-normal mt-0.5">Modelos: ${p.modelos.map(m => `${escHTML(m)} <b>${escHTML((p.modelosStock && p.modelosStock[m]) || 0)}</b>`).join(' · ')}</div>` : ''}
                     </td>
-                    <td class="py-3 px-4 text-gray-600 hidden sm:table-cell">${p.marca || 'S/M'}</td>
-                    <td class="py-3 px-4 text-center">${p.codigoPolar ? `<span class="font-bold text-gray-700">${p.codigoPolar}</span>` : '<span class="text-gray-300">—</span>'}</td>
+                    <td class="py-3 px-4 text-gray-600 hidden sm:table-cell">${escHTML(p.marca || 'S/M')}</td>
+                    <td class="py-3 px-4 text-center">${p.codigoPolar ? `<span class="font-bold text-gray-700">${escHTML(p.codigoPolar)}</span>` : '<span class="text-gray-300">—</span>'}</td>
                     <td class="py-2 px-3 font-bold text-gray-900 text-right">${celdaPrecio}</td>
                     <td class="py-3 px-4 text-center text-gray-500">
                         ${stockDisplayHtml}
@@ -925,8 +927,8 @@
                     ${!readOnly ? `
                     <td class="py-3 px-4">
                         <div class="flex justify-center space-x-2">
-                            <button onclick="window.inventarioModule.editProducto('${p.id}')" class="px-3 py-1.5 bg-[#16305C] text-white font-medium text-xs rounded hover:bg-[#0F2346] shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 transition-all">Editar</button>
-                            <button onclick="window.inventarioModule.deleteProducto('${p.id}')" class="px-3 py-1.5 bg-red-500 text-white font-medium text-xs rounded hover:bg-red-600 shadow-sm focus:outline-none focus:ring-2 focus:ring-red-400 transition-all">Borrar</button>
+                            <button onclick="window.inventarioModule.editProducto('${escJS(p.id)}')" class="px-3 py-1.5 bg-[#16305C] text-white font-medium text-xs rounded hover:bg-[#0F2346] shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 transition-all">Editar</button>
+                            <button onclick="window.inventarioModule.deleteProducto('${escJS(p.id)}')" class="px-3 py-1.5 bg-red-500 text-white font-medium text-xs rounded hover:bg-red-600 shadow-sm focus:outline-none focus:ring-2 focus:ring-red-400 transition-all">Borrar</button>
                         </div>
                     </td>
                     ` : ''}
@@ -1198,7 +1200,7 @@
                 const segTitle = document.createElement('div');
                 segTitle.className = 'segmento-title p-2 bg-blue-100/50 flex items-center font-bold text-blue-900 border-b border-blue-200 cursor-move hover:bg-blue-100 transition-colors';
                 segTitle.innerHTML = `<span class="mr-2 drag-handle-seg px-2 py-0.5 bg-white rounded shadow-sm text-gray-500 pointer-events-none text-xs">↕</span>
-                                      <span class="uppercase tracking-wider pointer-events-none text-sm">📁 ${segName}</span>`;
+                                      <span class="uppercase tracking-wider pointer-events-none text-sm">📁 ${escHTML(segName)}</span>`;
                 segCont.appendChild(segTitle);
 
                 const marcasList = document.createElement('ul');
@@ -1214,7 +1216,7 @@
                     const marcaTitle = document.createElement('div');
                     marcaTitle.className = 'marca-title font-semibold text-gray-800 cursor-move mb-2 flex items-center bg-gray-100 p-1.5 rounded border border-gray-200 text-sm';
                     marcaTitle.innerHTML = `<span class="mr-2 drag-handle-mar px-2 py-0.5 bg-white rounded shadow-sm text-gray-400 pointer-events-none text-xs">↕</span>
-                                            <span class="pointer-events-none truncate">🏷${marcaName}</span>`;
+                                            <span class="pointer-events-none truncate">🏷${escHTML(marcaName)}</span>`;
                     li.appendChild(marcaTitle);
 
                     const prodList = document.createElement('ul');
@@ -1229,7 +1231,7 @@
                         
                         pLi.innerHTML = `
                             <span class="mr-2 drag-handle-prod px-1.5 py-0.5 bg-gray-100 rounded text-gray-400 pointer-events-none">⋮</span>
-                            <span class="flex-grow font-medium text-gray-700 pointer-events-none truncate" title="${p.presentacion}">${p.presentacion}</span>
+                            <span class="flex-grow font-medium text-gray-700 pointer-events-none truncate" title="${escHTML(p.presentacion)}">${escHTML(p.presentacion)}</span>
                         `;
                         prodList.appendChild(pLi);
                     });
@@ -1246,7 +1248,7 @@
 
         } catch (error) {
             console.error("Error al renderizar jerarquía:", error);
-            container.innerHTML = `<p class="text-red-500 text-center font-bold p-6 text-sm">Error: ${error.message}</p>`;
+            container.innerHTML = `<p class="text-red-500 text-center font-bold p-6 text-sm">Error: ${escHTML(error.message)}</p>`;
         }
     }
 
@@ -1439,7 +1441,7 @@
 
         } catch (error) {
             console.error("Error al guardar orden:", error);
-            _showModal('Error', `Fallo al guardar: ${error.message}`, showInventarioSubMenu);
+            _showModal('Error', `Fallo al guardar: ${escHTML(error.message)}`, showInventarioSubMenu);
         }
     }
 
@@ -1447,7 +1449,7 @@
         const rubroValue = document.getElementById('ordenarRubroFilter')?.value;
         if (!rubroValue) return;
 
-        _showModal('Confirmación Crítica', `¿Desea hacer una LIMPIEZA PROFUNDA y restablecer todo el rubro "${rubroValue}" a su orden alfabético original?`, async () => {
+        _showModal('Confirmación Crítica', `¿Desea hacer una LIMPIEZA PROFUNDA y restablecer todo el rubro "${escHTML(rubroValue)}" a su orden alfabético original?`, async () => {
             _showModal('Progreso', 'Borrando coordenadas y restableciendo...', null, '', null, false);
             
             // 1. APAGAR LISTENERS PARA EVITAR COLAPSO QUIC
@@ -1493,7 +1495,7 @@
 
             } catch (error) {
                 console.error("Error al resetear:", error);
-                _showModal('Error', `Fallo al restablecer: ${error.message}`, showInventarioSubMenu);
+                _showModal('Error', `Fallo al restablecer: ${escHTML(error.message)}`, showInventarioSubMenu);
             }
         }, 'Sí, Limpiar y Restablecer');
     }
@@ -1597,7 +1599,7 @@
             }
         } catch (err) {
             console.error("Error agregando producto:", err);
-            _showModal('Error', `No se pudo agregar: ${err.message}`);
+            _showModal('Error', `No se pudo agregar: ${escHTML(err.message)}`);
         }
     }
 
@@ -1653,7 +1655,7 @@
         const cont = document.getElementById('modelosLista');
         if (!cont) return;
         cont.innerHTML = _modelosForm.map((m, i) =>
-            `<span class="inline-flex items-center gap-1 bg-indigo-100 text-indigo-800 text-sm font-medium px-2.5 py-1 rounded-full">${m}<button type="button" data-i="${i}" class="modelo-del text-indigo-500 hover:text-indigo-800 font-bold leading-none">&times;</button></span>`
+            `<span class="inline-flex items-center gap-1 bg-indigo-100 text-indigo-800 text-sm font-medium px-2.5 py-1 rounded-full">${escHTML(m)}<button type="button" data-i="${i}" class="modelo-del text-indigo-500 hover:text-indigo-800 font-bold leading-none">&times;</button></span>`
         ).join('');
         cont.querySelectorAll('.modelo-del').forEach(b => b.addEventListener('click', () => {
             _modelosForm.splice(parseInt(b.dataset.i, 10), 1);
@@ -1733,7 +1735,7 @@
         // Recordar dónde estaba la lista para regresar al mismo punto al guardar
         _listaScrollTop = document.getElementById('productosListContainer')?.scrollTop || 0;
         if (!window.esAdmin()) { _showModal('Acceso Denegado', 'Solo administradores pueden editar definiciones.'); return; } const prod = _inventarioCache.find(p => p.id === productId); if (!prod) { _showModal('Error', 'Producto no encontrado en caché.'); return; } if (_floatingControls) _floatingControls.classList.add('hidden');
-        _mainContent.innerHTML = `<div class="p-3 sm:p-4 pt-6"> <div class="container mx-auto max-w-2xl"> <div class="bg-white rounded-xl shadow-lg overflow-hidden text-center">${window.Comun.cabecera('Editar Producto', 'Cambios se propagan al inventario de los vendedores', 'backToModifyDeleteBtn')} <div class="p-4 sm:p-6"> <form id="editProductoForm" class="space-y-4 text-left"> <div class="grid grid-cols-1 md:grid-cols-2 gap-4"> <div> <label for="rubro">Rubro:</label> <div class="flex items-center space-x-2"> <select id="rubro" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('rubros','Rubro')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="segmento">Segmento:</label> <div class="flex items-center space-x-2"> <select id="segmento" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('segmentos','Segmento')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="marca">Marca:</label> <div class="flex items-center space-x-2"> <select id="marca" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('marcas','Marca')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="presentacion">Presentación:</label> <input type="text" id="presentacion" class="w-full px-4 py-2 border rounded-lg" required> </div> <div> <label for="codigoPolar">Cod P. (Código Polar):</label> <input type="text" id="codigoPolar" value="${prod.codigoPolar || ''}" placeholder="Opcional" class="w-full px-4 py-2 border rounded-lg uppercase"> <p class="text-[10px] text-gray-500 mt-1">Se guarda en mayúsculas.</p> </div> </div> <div class="border-t pt-4 mt-4"> <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4"> <div> <label class="block mb-2 font-medium">Venta por:</label> <div id="ventaPorContainer" class="flex space-x-4"> <label class="flex items-center"><input type="checkbox" id="ventaPorUnd" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Und.</span></label> <label class="flex items-center"><input type="checkbox" id="ventaPorPaq" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Paq.</span></label> <label class="flex items-center"><input type="checkbox" id="ventaPorCj" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Cj.</span></label> </div> </div> <div class="mt-4 md:mt-0"> <label class="flex items-center cursor-pointer"> <input type="checkbox" id="manejaVaciosCheck" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2 font-medium">Maneja Vacío</span> </label> <div id="tipoVacioContainer" class="mt-2 hidden"> <label for="tipoVacioSelect" class="block text-sm font-medium">Tipo:</label> <select id="tipoVacioSelect" class="w-full mt-1 px-2 py-1 border rounded-lg text-sm bg-gray-50"> <option value="">Seleccione...</option> <option value="1/4 - 1/3">1/4 - 1/3</option> <option value="ret 350 ml">Ret 350 ml</option> <option value="ret 1.25 Lts">Ret 1.25 Lts</option> </select> </div> </div> </div> <div id="manejaModelosBlock" class="mt-4 border-t pt-4"> <label class="flex items-center cursor-pointer"> <input type="checkbox" id="manejaModelosCheck" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"> <span class="ml-2 font-medium">Maneja modelos (ej: plumita, tornillo, vermicelli, dedal)</span> </label> <div id="modelosContainer" class="mt-2 hidden"> <div class="flex items-center gap-2"> <input type="text" id="modeloInput" placeholder="Nombre del modelo" class="flex-1 px-3 py-2 border rounded-lg text-sm"> <button type="button" id="modeloAddBtn" class="px-4 py-2 bg-[#16305C] text-white rounded-lg text-sm font-bold hover:bg-[#0F2346]">+</button> </div> <div id="modelosLista" class="flex flex-wrap gap-2 mt-2"></div> <p class="text-[10px] text-gray-500 mt-1">Agrega cada modelo y presiona +. El stock por modelo se asigna en la Recarga.</p> </div> </div> <div id="empaquesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4"></div> <div id="preciosContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4"></div> </div> <div class="border-t pt-4 mt-4"> <div class="grid grid-cols-1 md:grid-cols-2 gap-4"> <div> <label for="cantidadActual" class="block font-medium">Stock Actual (Und. Base):</label> <input type="number" id="cantidadActual" value="${prod.cantidadUnidades||0}" class="w-full mt-1 px-4 py-2 border rounded-lg bg-gray-100 text-gray-500 cursor-not-allowed" readonly title="La cantidad se modifica en 'Ajuste Masivo'"> <p class="text-[10px] text-gray-500 mt-1">Modificar en "Recarga" o "Ajuste Masivo".</p> </div> <div> <label for="ivaTipo" class="block font-medium">IVA:</label> <select id="ivaTipo" class="w-full mt-1 px-4 py-2 border rounded-lg bg-white" required> <option value="16">16%</option> <option value="0">Exento 0%</option> </select> </div> </div> </div> <button type="submit" class="w-full px-6 py-3 text-white font-semibold rounded-lg shadow hover:opacity-90 transition" style="background:#16305C">Guardar Cambios y Propagar</button> </form> </div> </div> </div> </div>`;
+        _mainContent.innerHTML = `<div class="p-3 sm:p-4 pt-6"> <div class="container mx-auto max-w-2xl"> <div class="bg-white rounded-xl shadow-lg overflow-hidden text-center">${window.Comun.cabecera('Editar Producto', 'Cambios se propagan al inventario de los vendedores', 'backToModifyDeleteBtn')} <div class="p-4 sm:p-6"> <form id="editProductoForm" class="space-y-4 text-left"> <div class="grid grid-cols-1 md:grid-cols-2 gap-4"> <div> <label for="rubro">Rubro:</label> <div class="flex items-center space-x-2"> <select id="rubro" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('rubros','Rubro')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="segmento">Segmento:</label> <div class="flex items-center space-x-2"> <select id="segmento" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('segmentos','Segmento')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="marca">Marca:</label> <div class="flex items-center space-x-2"> <select id="marca" class="w-full px-4 py-2 border rounded-lg" required></select> <button type="button" onclick="window.inventarioModule.showAddCategoryModal('marcas','Marca')" class="px-3 py-2 bg-[#16305C] text-white rounded-lg text-xs hover:bg-[#0F2346]">+</button> </div> </div> <div> <label for="presentacion">Presentación:</label> <input type="text" id="presentacion" class="w-full px-4 py-2 border rounded-lg" required> </div> <div> <label for="codigoPolar">Cod P. (Código Polar):</label> <input type="text" id="codigoPolar" value="${escHTML(prod.codigoPolar || '')}" placeholder="Opcional" class="w-full px-4 py-2 border rounded-lg uppercase"> <p class="text-[10px] text-gray-500 mt-1">Se guarda en mayúsculas.</p> </div> </div> <div class="border-t pt-4 mt-4"> <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4"> <div> <label class="block mb-2 font-medium">Venta por:</label> <div id="ventaPorContainer" class="flex space-x-4"> <label class="flex items-center"><input type="checkbox" id="ventaPorUnd" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Und.</span></label> <label class="flex items-center"><input type="checkbox" id="ventaPorPaq" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Paq.</span></label> <label class="flex items-center"><input type="checkbox" id="ventaPorCj" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2">Cj.</span></label> </div> </div> <div class="mt-4 md:mt-0"> <label class="flex items-center cursor-pointer"> <input type="checkbox" id="manejaVaciosCheck" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"> <span class="ml-2 font-medium">Maneja Vacío</span> </label> <div id="tipoVacioContainer" class="mt-2 hidden"> <label for="tipoVacioSelect" class="block text-sm font-medium">Tipo:</label> <select id="tipoVacioSelect" class="w-full mt-1 px-2 py-1 border rounded-lg text-sm bg-gray-50"> <option value="">Seleccione...</option> <option value="1/4 - 1/3">1/4 - 1/3</option> <option value="ret 350 ml">Ret 350 ml</option> <option value="ret 1.25 Lts">Ret 1.25 Lts</option> </select> </div> </div> </div> <div id="manejaModelosBlock" class="mt-4 border-t pt-4"> <label class="flex items-center cursor-pointer"> <input type="checkbox" id="manejaModelosCheck" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"> <span class="ml-2 font-medium">Maneja modelos (ej: plumita, tornillo, vermicelli, dedal)</span> </label> <div id="modelosContainer" class="mt-2 hidden"> <div class="flex items-center gap-2"> <input type="text" id="modeloInput" placeholder="Nombre del modelo" class="flex-1 px-3 py-2 border rounded-lg text-sm"> <button type="button" id="modeloAddBtn" class="px-4 py-2 bg-[#16305C] text-white rounded-lg text-sm font-bold hover:bg-[#0F2346]">+</button> </div> <div id="modelosLista" class="flex flex-wrap gap-2 mt-2"></div> <p class="text-[10px] text-gray-500 mt-1">Agrega cada modelo y presiona +. El stock por modelo se asigna en la Recarga.</p> </div> </div> <div id="empaquesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4"></div> <div id="preciosContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4"></div> </div> <div class="border-t pt-4 mt-4"> <div class="grid grid-cols-1 md:grid-cols-2 gap-4"> <div> <label for="cantidadActual" class="block font-medium">Stock Actual (Und. Base):</label> <input type="number" id="cantidadActual" value="${escHTML(prod.cantidadUnidades||0)}" class="w-full mt-1 px-4 py-2 border rounded-lg bg-gray-100 text-gray-500 cursor-not-allowed" readonly title="La cantidad se modifica en 'Ajuste Masivo'"> <p class="text-[10px] text-gray-500 mt-1">Modificar en "Recarga" o "Ajuste Masivo".</p> </div> <div> <label for="ivaTipo" class="block font-medium">IVA:</label> <select id="ivaTipo" class="w-full mt-1 px-4 py-2 border rounded-lg bg-white" required> <option value="16">16%</option> <option value="0">Exento 0%</option> </select> </div> </div> </div> <button type="submit" class="w-full px-6 py-3 text-white font-semibold rounded-lg shadow hover:opacity-90 transition" style="background:#16305C">Guardar Cambios y Propagar</button> </form> </div> </div> </div> </div>`;
 
         await Promise.all([
              populateMergedDropdown('rubros', 'rubro', 'rubro', 'Rubro', prod.rubro),
@@ -1834,13 +1836,13 @@
             }
         } catch (err) { 
             console.error("Error modificando producto:", err); 
-            _showModal('Error',`Ocurrió un error al guardar: ${err.message}`); 
+            _showModal('Error',`Ocurrió un error al guardar: ${escHTML(err.message)}`); 
         }
     }
 
     function deleteProducto(productId) {
         if (!window.esAdmin()) { _showModal('Acceso Denegado', 'Solo administradores.'); return; } const prod = _inventarioCache.find(p => p.id === productId); if (!prod) { _showModal('Error', 'Producto no encontrado.'); return; }
-        _showModal('Confirmar Eliminación', `¿Estás seguro de eliminar el producto "${prod.presentacion}"? Esta acción se propagará a todos los usuarios y es IRREVERSIBLE.`, async () => { _showModal('Progreso', `Eliminando "${prod.presentacion}"...`, null, '', null, false); try { if (window.adminModule?.propagateProductChange) { await window.adminModule.propagateProductChange(productId, null); } else { await _deleteDoc(_doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, productId)); } _showModal('Éxito',`Producto "${prod.presentacion}" eliminado y propagado.`); } catch (e) { console.error("Error eliminando producto:", e); _showModal('Error', `No se pudo eliminar: ${e.message}`); } }, 'Sí, Eliminar', null, true);
+        _showModal('Confirmar Eliminación', `¿Estás seguro de eliminar el producto "${escHTML(prod.presentacion)}"? Esta acción se propagará a todos los usuarios y es IRREVERSIBLE.`, async () => { _showModal('Progreso', `Eliminando "${escHTML(prod.presentacion)}"...`, null, '', null, false); try { if (window.adminModule?.propagateProductChange) { await window.adminModule.propagateProductChange(productId, null); } else { await _deleteDoc(_doc(_db, `artifacts/${_appId}/users/${_userId}/inventario`, productId)); } _showModal('Éxito',`Producto "${escHTML(prod.presentacion)}" eliminado y propagado.`); } catch (e) { console.error("Error eliminando producto:", e); _showModal('Error', `No se pudo eliminar: ${escHTML(e.message)}`); } }, 'Sí, Eliminar', null, true);
     }
 
     async function handleDeleteAllProductos() {
@@ -1872,7 +1874,7 @@
                 } 
             } catch (error) { 
                 console.error("Error al eliminar todos los productos:", error); 
-                _showModal('Error', `Hubo un error al eliminar los productos: ${error.message}`, showInventarioSubMenu); 
+                _showModal('Error', `Hubo un error al eliminar los productos: ${escHTML(error.message)}`, showInventarioSubMenu); 
             } 
         }, 'Sí, Eliminar Todos', null, true);
     }
@@ -1937,13 +1939,13 @@
 
                     } catch (deletePropError) { 
                          console.error("Error durante eliminación/propagación de datos maestros:", deletePropError);
-                         _showModal('Error', `Ocurrió un error durante la eliminación/propagación: ${deletePropError.message}`, showInventarioSubMenu);
+                         _showModal('Error', `Ocurrió un error durante la eliminación/propagación: ${escHTML(deletePropError.message)}`, showInventarioSubMenu);
                     }
                 }, 'Sí, Eliminar No Usados', null, true); 
 
             } catch (error) { 
                 console.error("Error al verificar/eliminar datos maestros:", error);
-                _showModal('Error', `Ocurrió un error: ${error.message}`);
+                _showModal('Error', `Ocurrió un error: ${escHTML(error.message)}`);
             }
         }, 'Sí, Eliminar No Usados', null, true); 
     }
@@ -2039,7 +2041,7 @@
                 tableHTML += `
                     <tr class="bg-blue-50/90 border-t-2 border-blue-200">
                         <td colspan="4" class="py-2.5 px-4 font-extrabold text-blue-900 sticky top-[44px] z-10 backdrop-blur-sm shadow-sm tracking-wide">
-                            ${lastHeader}
+                            ${escHTML(lastHeader)}
                         </td>
                     </tr>`; 
             }
@@ -2085,8 +2087,8 @@
             tableHTML += `
                 <tr class="hover:bg-amber-50 transition-colors">
                     <td class="py-3 px-4">
-                        <p class="font-bold text-gray-800">${p.presentacion}</p>
-                        <p class="text-[11px] font-semibold uppercase text-gray-500">${p.marca||'S/M'}</p>
+                        <p class="font-bold text-gray-800">${escHTML(p.presentacion)}</p>
+                        <p class="text-[11px] font-semibold uppercase text-gray-500">${escHTML(p.marca||'S/M')}</p>
                     </td>
                     <td class="py-3 px-4 text-center align-middle ${_precioOk ? '' : 'bg-red-50'}">
                         ${_precioHtml}
@@ -2097,9 +2099,9 @@
                     <td class="py-3 px-4 text-center align-middle bg-green-50/30">
                         <div class="flex items-center justify-center">
                             <input type="number" 
-                                value="${inputValue}" 
-                                data-doc-id="${p.id}"
-                                data-factor="${factor}"
+                                value="${escHTML(inputValue)}" 
+                                data-doc-id="${escHTML(p.id)}"
+                                data-factor="${escHTML(factor)}"
                                 min="0" step="1" 
                                 placeholder="0"
                                 class="w-24 p-1.5 text-center border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 recarga-qty-input font-bold bg-white text-green-700 shadow-sm">
@@ -2112,7 +2114,7 @@
                             const sinModelo = Math.floor(_unidadesSinModelo(p) / factor);
                             const aviso = sinModelo > 0 && !_recargaModelosState[p.id]
                                 ? `<div class="text-[10px] font-semibold text-amber-700 mt-0.5">${sinModelo} ${unitLabel} en stock sin modelo</div>` : '';
-                            return `<div class="mt-1.5"><button type="button" data-doc-id="${p.id}" class="recarga-modelos-btn text-[11px] font-bold ${_recargaModelosState[p.id] ? 'text-green-600' : 'text-[#16305C]'} hover:underline">${_recargaModelosState[p.id] ? 'Modelos distribuidos' : 'Distribuir modelos'}</button>${aviso}</div>`;
+                            return `<div class="mt-1.5"><button type="button" data-doc-id="${escHTML(p.id)}" class="recarga-modelos-btn text-[11px] font-bold ${_recargaModelosState[p.id] ? 'text-green-600' : 'text-[#16305C]'} hover:underline">${_recargaModelosState[p.id] ? 'Modelos distribuidos' : 'Distribuir modelos'}</button>${aviso}</div>`;
                         })() : ''}
                     </td>
                 </tr>`;
@@ -2194,14 +2196,14 @@
         ov.className = 'fixed inset-0 z-[9999] bg-[#0F2346]/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
         const filas = modelos.map(m => `
             <div class="flex items-center justify-between gap-3 py-2 px-3 border-b border-slate-100 last:border-0">
-                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${m}</div><div class="text-[11px] text-slate-400">Actual: ${Math.floor((existing[m] || 0) / factor)} ${etiqU}</div></div>
-                <input type="number" min="0" value="${Math.round((prev[m] || 0) / factor)}" data-modelo="${m}" class="rec-mod-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-[#BBD2EE] outline-none">
+                <div class="min-w-0"><div class="text-sm font-medium text-slate-800">${escHTML(m)}</div><div class="text-[11px] text-slate-400">Actual: ${Math.floor((existing[m] || 0) / factor)} ${etiqU}</div></div>
+                <input type="number" min="0" value="${Math.round((prev[m] || 0) / factor)}" data-modelo="${escHTML(m)}" class="rec-mod-inp w-24 px-2 py-1.5 text-center border border-slate-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-[#BBD2EE] outline-none">
             </div>`).join('');
         ov.innerHTML = `
             <div class="bg-white w-full max-w-md rounded-t-xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200">
                 <div class="bg-[#16305C] text-white px-5 py-4 shrink-0">
                     <div class="text-[10px] uppercase tracking-wider text-[#BBD2EE] font-semibold">Recarga &middot; Modelos</div>
-                    <div class="font-semibold text-base truncate">${p.presentacion} &middot; ${p.marca || ''}</div>
+                    <div class="font-semibold text-base truncate">${escHTML(p.presentacion)} &middot; ${escHTML(p.marca || '')}</div>
                     <div class="text-xs text-[#DCE7F5] mt-1.5 space-y-0.5">
                         <div class="flex justify-between gap-4"><span>Recarga de hoy</span><strong>${Math.round(toAdd / factor)} ${etiqU}</strong></div>
                         ${unassignedVenta > 0 ? `<div class="flex justify-between gap-4"><span>Ya en stock sin modelo asignado</span><strong>${unassignedVenta} ${etiqU}</strong></div>` : ''}
@@ -2306,9 +2308,9 @@
                 const sumDist = dist ? Object.values(dist).reduce((a, b) => a + (b || 0), 0) : 0;
 
                 if (unitsToAdd > 0) {
-                    if (!dist || sumDist !== totalToDistribute) { modelosPendientes.push(`${p.presentacion} (${p.marca || ''})`); recargaDetalles.push(_detalle); return; }
+                    if (!dist || sumDist !== totalToDistribute) { modelosPendientes.push(`${escHTML(p.presentacion)} (${escHTML(p.marca || '')})`); recargaDetalles.push(_detalle); return; }
                 } else if (dist && sumDist > 0) {
-                    if (sumDist !== unassigned) { modelosPendientes.push(`${p.presentacion} (${p.marca || ''})`); recargaDetalles.push(_detalle); return; }
+                    if (sumDist !== unassigned) { modelosPendientes.push(`${escHTML(p.presentacion)} (${escHTML(p.marca || '')})`); recargaDetalles.push(_detalle); return; }
                 } else {
                     recargaDetalles.push(_detalle); return; // no se recarga ni redistribuye este producto
                 }
@@ -2321,14 +2323,14 @@
                 recargaDetalles.push(_detalle);
                 batch.set(invRef, { cantidadUnidades: newBaseTotal, modelosStock: newModelos }, { merge: true });
                 opsRecarga.push({ invRef, p, detalle: _detalle, unitsToAdd, modelos: true, newModelos, baseVista: currentBaseRaw, modelosVista: { ...(p.modelosStock || {}) } });
-                if (currentBaseRaw < 0) negativos.push(`${p.presentacion} (${currentBaseRaw} und)`);
+                if (currentBaseRaw < 0) negativos.push(`${escHTML(p.presentacion)} (${escHTML(currentBaseRaw)} und)`);
                 changesCount++;
             } else {
                 recargaDetalles.push(_detalle);
                 if (unitsToAdd > 0 || currentBaseRaw < 0) {
                     batch.set(invRef, { cantidadUnidades: newBaseTotal }, { merge: true });
                     opsRecarga.push({ invRef, p, detalle: _detalle, unitsToAdd, modelos: false });
-                    if (currentBaseRaw < 0) negativos.push(`${p.presentacion} (${currentBaseRaw} und)`);
+                    if (currentBaseRaw < 0) negativos.push(`${escHTML(p.presentacion)} (${escHTML(currentBaseRaw)} und)`);
                     changesCount++;
                 }
             }
@@ -2402,11 +2404,11 @@
                 
             } catch (error) {
                 if (error && error.message === 'STOCK_CAMBIO') {
-                    _showModal('Stock cambió', `El stock de <b>${error.producto}</b> cambió mientras preparabas la recarga (por ejemplo, una venta). No se guardó nada.<br><br>Vuelve a abrir la distribución de modelos de ese producto y procesa la recarga otra vez.`);
+                    _showModal('Stock cambió', `El stock de <b>${escHTML(error.producto)}</b> cambió mientras preparabas la recarga (por ejemplo, una venta). No se guardó nada.<br><br>Vuelve a abrir la distribución de modelos de ese producto y procesa la recarga otra vez.`);
                     return;
                 }
                 console.error("Error en recarga:", error);
-                _showModal('Error', `Error al procesar: ${error.message}`);
+                _showModal('Error', `Error al procesar: ${escHTML(error.message)}`);
             }
         }, 'Sí, Procesar', null, true);
     }

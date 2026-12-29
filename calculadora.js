@@ -1,3 +1,5 @@
+/* Protección de textos: respaldo por si en este equipo quedó una versión anterior de comun.js (ver comun.js, SEGURIDAD). */
+if (!window.escHTML) { window.escHTML = t => String(t == null ? '' : t).replace(/&(?!(?:amp|lt|gt|quot|nbsp|#39);)|[<>"']/g, c => `&#${c.charCodeAt(0)};`); window.escURL = u => /^(https?:|blob:|data:image\/(?!svg)|[^:]*$)/i.test(String(u || '').trim()) ? window.escHTML(u) : '#'; window.escJS = t => String(t == null ? '' : t).replace(/[\\'"\r\n]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
 // ============================================================
 // Módulo: Calculadora de Pedido a Empresa Matriz
 // v2: Orden igual al inventario (ordenSegmento/ordenMarca),
@@ -142,7 +144,7 @@
                 </div>
                 <select id="calcRubroFilter" class="shrink-0 px-2 py-1.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[130px]">
                     <option value="">Todos</option>
-                    ${rubros.map(r => `<option value="${r}">${r}</option>`).join('')}
+                    ${rubros.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                 </select>
             </div>
 
@@ -211,7 +213,7 @@
         let html = '';
         Object.entries(grupos).forEach(([rubro, prods]) => {
             if (multipleRubros) {
-                html += `<div class="text-xs font-bold text-gray-400 uppercase tracking-wider pt-2 pb-1 px-1">${rubro}</div>`;
+                html += `<div class="text-xs font-bold text-gray-400 uppercase tracking-wider pt-2 pb-1 px-1">${escHTML(rubro)}</div>`;
             }
             prods.forEach(p => {
                 const conf = _bultosConfigCache[p.id] || {};
@@ -223,19 +225,19 @@
                 html += `
                 <div class="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 hover:border-blue-300 transition">
                     <div class="flex-1 min-w-0">
-                        <div class="font-semibold text-gray-800 text-xs leading-tight truncate">${p.presentacion || 'Sin nombre'}</div>
-                        <div class="text-xs text-gray-400 leading-tight">${p.marca || ''}${p.segmento ? ' · ' + p.segmento : ''}</div>
-                        <div class="text-xs font-bold text-blue-500">${kgPorBulto} ${unidad}/bulto</div>
+                        <div class="font-semibold text-gray-800 text-xs leading-tight truncate">${escHTML(p.presentacion || 'Sin nombre')}</div>
+                        <div class="text-xs text-gray-400 leading-tight">${escHTML(p.marca || '')}${p.segmento ? escHTML(' · ' + p.segmento) : ''}</div>
+                        <div class="text-xs font-bold text-blue-500">${escHTML(kgPorBulto)} ${escHTML(unidad)}/bulto</div>
                     </div>
                     <div class="flex items-center shrink-0">
                         <input type="number" inputmode="numeric" pattern="[0-9]*"
-                            id="bultos-${p.id}" data-id="${p.id}" data-action="input"
-                            value="${cant}" min="0" step="1"
+                            id="bultos-${escHTML(p.id)}" data-id="${escHTML(p.id)}" data-action="input"
+                            value="${escHTML(cant)}" min="0" step="1"
                             class="w-16 text-center text-sm font-black text-gray-800 border border-gray-300 rounded-md py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white">
                     </div>
                     <div class="text-right w-14 shrink-0">
-                        <div class="text-xs font-bold ${kgEste > 0 ? 'text-green-600' : 'text-gray-300'} leading-tight" id="kg-${p.id}">${kgEste > 0 ? kgEste.toFixed(1) : '—'}</div>
-                        <div class="text-xs text-gray-400 leading-tight">${unidad}</div>
+                        <div class="text-xs font-bold ${kgEste > 0 ? 'text-green-600' : 'text-gray-300'} leading-tight" id="kg-${escHTML(p.id)}">${kgEste > 0 ? kgEste.toFixed(1) : '—'}</div>
+                        <div class="text-xs text-gray-400 leading-tight">${escHTML(unidad)}</div>
                     </div>
                 </div>`;
             });
@@ -347,9 +349,9 @@
             const unidad = conf.unidad || 'Kg';
             return `
             <div class="flex justify-between items-center py-0.5 border-b border-gray-100 gap-2">
-                <span class="text-gray-700 truncate flex-1 text-xs">${prod?.presentacion || 'Producto'}</span>
-                <span class="font-bold text-gray-800 shrink-0 text-xs">${cant} blt</span>
-                <span class="text-green-600 font-bold shrink-0 text-xs w-20 text-right">= ${kg.toFixed(1)} ${unidad}</span>
+                <span class="text-gray-700 truncate flex-1 text-xs">${escHTML(prod?.presentacion || 'Producto')}</span>
+                <span class="font-bold text-gray-800 shrink-0 text-xs">${escHTML(cant)} blt</span>
+                <span class="text-green-600 font-bold shrink-0 text-xs w-20 text-right">= ${kg.toFixed(1)} ${escHTML(unidad)}</span>
             </div>`;
         }).join('') + `
         <div class="flex justify-between items-center pt-1.5 mt-1">
@@ -440,7 +442,7 @@
 
             let html = '';
             Object.entries(grupos).forEach(([grupo, prods]) => {
-                html += `<div class="text-xs font-bold text-gray-400 uppercase tracking-wider pt-2 pb-0.5 px-1">${grupo}</div>`;
+                html += `<div class="text-xs font-bold text-gray-400 uppercase tracking-wider pt-2 pb-0.5 px-1">${escHTML(grupo)}</div>`;
                 prods.forEach(p => {
                     const conf = _bultosConfigCache[p.id] || {};
                     const kg = conf.kgPorBulto || '';
@@ -449,15 +451,15 @@
                     html += `
                     <div class="flex items-center gap-2 bg-gray-50 border ${configurado ? 'border-green-200' : 'border-gray-200'} rounded-lg px-2 py-1.5">
                         <div class="flex-1 min-w-0">
-                            <div class="font-semibold text-gray-800 text-xs truncate">${p.presentacion || 'Sin nombre'}</div>
-                            <div class="text-xs text-gray-400">${p.marca || ''}</div>
+                            <div class="font-semibold text-gray-800 text-xs truncate">${escHTML(p.presentacion || 'Sin nombre')}</div>
+                            <div class="text-xs text-gray-400">${escHTML(p.marca || '')}</div>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
                             <input type="number" min="0" step="0.01" placeholder="Kg/blt"
-                                data-id="${p.id}" data-field="kg"
-                                value="${kg}"
+                                data-id="${escHTML(p.id)}" data-field="kg"
+                                value="${escHTML(kg)}"
                                 class="w-20 px-2 py-1 border rounded text-sm text-center focus:outline-none focus:ring-2 focus:ring-blue-400 ${configurado ? 'border-green-400 bg-green-50' : 'border-gray-300'}">
-                            <select data-id="${p.id}" data-field="unidad"
+                            <select data-id="${escHTML(p.id)}" data-field="unidad"
                                 class="px-1 py-1 border rounded text-xs focus:outline-none focus:ring-2 focus:ring-blue-400 border-gray-300 bg-white">
                                 <option value="Kg" ${unidad === 'Kg' ? 'selected' : ''}>Kg</option>
                                 <option value="Lts" ${unidad === 'Lts' ? 'selected' : ''}>Lts</option>
@@ -488,7 +490,7 @@
                 </div>
                 <select id="configRubroFilter" class="shrink-0 px-2 py-1.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 max-w-[130px]">
                     <option value="">Todos</option>
-                    ${rubros.map(r => `<option value="${r}">${r}</option>`).join('')}
+                    ${rubros.map(r => `<option value="${escHTML(r)}">${escHTML(r)}</option>`).join('')}
                 </select>
             </div>
 
